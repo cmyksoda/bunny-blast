@@ -60,6 +60,8 @@ for y in range(24): print("".join(f"{worst[x, y]:4.0f}" if (x, y) in worst else 
 c = sorted(g[2] for g in got)
 print(f"{len(got)} of {len(poses)} views played. Video frames per picture:", ", ".join(f"{k}: {v}" for k, v in sorted(pace.items())))
 print(f"columns copied (of 28): none in {100 * sum(v == 0 for v in c) / len(c):.0f}% of views, mean {sum(c) / len(c):.1f}, 95th percentile {c[len(c) * 95 // 100]:.0f}, most {c[-1]:.0f}")
+some = [n for n in c if n]
+if some: print(f"views with copies: {len(some)} of {len(c)}. Columns copied in those: typically {some[len(some) // 2]}, mean {sum(some) / len(some):.1f}, most {some[-1]}")
 slow = [g for g in got if g[1] > 3]
 for i, f, n in slow[:8]: print("  slow: %.2f %.2f %d took %d" % (poses[i][0] / 256, poses[i][1] / 256, poses[i][2], f))
 sys.exit(bool(slow) or len(got) < len(poses))
