@@ -13,6 +13,7 @@ ICONS = (
     "icon-192.png",
     "icon-512.png",
     "icon-maskable-512.png",
+    "logo.png",
 )
 read = lambda name: open(f"{here}/{name}").read()
 page, footer = read("page.html"), read("footer.html")
