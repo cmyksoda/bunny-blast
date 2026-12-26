@@ -3,9 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="BLOOM, a first-person NES game, playable in the browser.">
-<meta name="theme-color" content="#ffc3f0">
-<title>BLOOM</title>
+<meta name="description" content="A first-person NES game about a bunny, a heart wand, and eight grumpy imps. Play it in the browser.">
+<meta name="theme-color" content="#fff3fb">
+<title>BUNNY BLAST</title>
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<!--SHARE-->
 <style>
 /*FONTS*/
 :root {
@@ -29,13 +34,14 @@ a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 2px;
 :focus-visible { outline: 3px solid var(--berry); outline-offset: 3px; }
 [hidden] { display: none !important; }
 
-.play { background: var(--paper); position: relative; padding-top: env(safe-area-inset-top); margin-bottom: 14px; }
+.play { background: var(--paper); position: relative; padding-top: calc(16px + env(safe-area-inset-top)); margin-bottom: 14px; }
 .play::after { /* the lace edge */
   content: ""; position: absolute; inset: 100% 0 auto; height: 14px;
   background: radial-gradient(circle at 14px 0, var(--paper) 13px, transparent 13.5px) 0 0 / 28px 14px repeat-x;
 }
-.screen { position: relative; width: min(100%, 768px); margin: auto; aspect-ratio: 256 / 240; background: var(--haze); }
-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+/* the outline keeps the pink picture apart from the pink page, without taking space from its pixels */
+.screen { position: relative; width: min(100% - 32px, 768px); margin: auto; aspect-ratio: 256 / 240; background: var(--haze); outline: 6px solid var(--berry); border-radius: 12px; }
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; border-radius: inherit; }
 .screen > div { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s3); text-align: center; }
 /* right over the title's PRESS START */
 #cover #go { position: absolute; left: 50%; top: 76.7%; transform: translate(-50%, -50%); min-width: 40%; }
@@ -72,15 +78,18 @@ button:active, .button:active, .held { background: var(--press); }
   .cross { width: 124px; height: 124px; } .round { gap: 8px; } .round button { width: 60px; height: 60px; }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
-  .play { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 100svh; }
-  .screen { height: 100svh; width: auto; grid-area: 1 / 2; }
+  .play { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 100svh; padding: 0; }
+  .screen { height: calc(100svh - 24px); width: auto; margin: 12px 0; grid-area: 1 / 2; }
   .pad { display: contents; }
   .cross { grid-area: 1 / 1; justify-self: center; }
   .round { grid-area: 1 / 3; justify-self: center; align-self: center; }
   .small { grid-area: 1 / 3; justify-self: center; align-self: end; flex-direction: row; margin-bottom: var(--s2); }
 }
 
+footer { background: var(--paper); padding: var(--s4) max(var(--s2), calc((100vw - 1180px) / 2)); display: grid; gap: var(--s1); }
 .words { max-width: 1240px; margin: auto; padding: var(--s4) var(--s2) var(--s5); display: grid; gap: var(--s5); }
+.stack { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
+code { font: inherit; font-weight: 800; }
 .words section { display: grid; gap: var(--s2); justify-items: start; align-content: start; min-width: 0; }
 .lead { font-size: 1.1875rem; }
 .row { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; }
@@ -93,10 +102,12 @@ ul { margin: 0; padding-left: 1.2em; max-width: 60ch; display: grid; gap: .6rem;
 li::marker { color: var(--press); }
 
 @media (min-width: 1100px) and (pointer: fine) {
-  .play { display: grid; grid-template-columns: min(768px, calc((100vh - 60px) * 256 / 240)); justify-content: start; padding: 0 0 0 max(0px, calc((100vw - 1240px) / 2)); }
-  .screen { width: 100%; }
-  .words { grid-template-columns: 1fr 1fr; padding-inline: var(--s3); }
-  .words .top { position: absolute; top: var(--s4); left: calc(max(0px, (100vw - 1240px) / 2) + min(768px, (100vh - 60px) * 256 / 240) + var(--s4)); width: 24rem; }
+  :root { --side: max(30px, calc((100vw - 1240px) / 2)); --tv: min(768px, calc((100vh - 110px) * 256 / 240)); }
+  .play { padding: 30px 0 30px var(--side); }
+  .screen { width: var(--tv); margin: 0; }
+  .words { grid-template-columns: 1fr 1fr; padding-inline: 30px; }
+  .words .top { position: absolute; top: var(--s4); left: calc(var(--side) + var(--tv) + 56px); width: 23rem; }
+  .words .top h1 { font-size: 3.5rem; }
 }
 </style>
 </head>
@@ -104,7 +115,7 @@ li::marker { color: var(--press); }
 <main>
 <section class="play" aria-label="The game">
   <div class="screen">
-    <canvas id="tv" width="256" height="240" aria-label="BLOOM running on an emulated NES"></canvas>
+    <canvas id="tv" width="256" height="240" aria-label="BUNNY BLAST running on an emulated NES"></canvas>
     <div id="cover"><button id="go">Play</button></div>
     <div id="trouble" role="alert" hidden></div>
   </div>
@@ -118,6 +129,9 @@ li::marker { color: var(--press); }
 <!--WORDS-->
 </div>
 </main>
+<footer>
+<!--FOOTER-->
+</footer>
 <script id="rom" type="application/octet-stream">/*ROM*/</script>
 <script id="nes" type="application/octet-stream">/*NES*/</script>
 <script>

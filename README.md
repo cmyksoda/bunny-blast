@@ -1,6 +1,6 @@
-# BLOOM
+# BUNNY BLAST
 
-BLOOM is a first-person game for the NTSC NES with an MMC5 cartridge, drawn at 20 pictures a second. Eight grumpy imps are loose in a pink café, and you love them until they smile.
+BUNNY BLAST is a first-person game for the NTSC NES with an MMC5 cartridge, drawn at 20 pictures a second. Eight grumpy imps are loose in a pink café, and you love them until they smile.
 
 It began as an answer to [a bounty by CommodoreKulor](https://x.com/CommodoreKulor/status/2136576394117460235), who asked for a ROM for the NES and MMC5 with free movement, floors and ceilings at different heights with their own textures, distance fog, head bob, and at least 20 fps.
 
@@ -41,7 +41,7 @@ You need Rust and [cc65](https://cc65.github.io/).
 
 The ROM lands in `project-data/build/longshot.nes`. The first build draws every tile and takes the longest.
 
-The play page also needs Python 3, `wasm-ld`, `wasm-opt`, and Rust's `wasm32-unknown-unknown` library (set `SYSROOT` if it isn't in the usual place). The scripts download TetaNES and the fonts, and the page lands in `project-data/build/bloom.html`.
+The play page also needs Python 3, `wasm-ld`, `wasm-opt`, and Rust's `wasm32-unknown-unknown` library (set `SYSROOT` if it isn't in the usual place). The scripts download TetaNES and the fonts, and the page lands in `project-data/build/site/`.
 
 ```sh
 web/build.sh
@@ -69,9 +69,9 @@ The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`.
 
 ## License
 
-BLOOM is free software under the [GNU General Public License, version 3 or later](LICENSE).
+BUNNY BLAST is free software under the [GNU General Public License, version 3 or later](LICENSE).
 
-BLOOM isn't affiliated with Nintendo or id Software.
+BUNNY BLAST isn't affiliated with Nintendo or id Software.
 
 ---
 

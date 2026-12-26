@@ -1,4 +1,4 @@
-; BLOOM: a pink, cute, Doom-style shooter for the NES + MMC5.
+; BUNNY BLAST: a pink, cute, Doom-style shooter for the NES + MMC5.
 
 .include "bake.inc"
 .include "zp.s"

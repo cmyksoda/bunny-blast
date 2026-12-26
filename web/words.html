@@ -1,5 +1,5 @@
 <section class="top">
-  <h1>BLOOM</h1>
+  <h1>BUNNY BLAST</h1>
   <p class="lead">A first-person game for the NES. Eight grumpy imps, and you have a heart wand. Love them until they smile.</p>
   <table class="controls">
     <tr><th scope="row">D-pad</th><td class="key">Arrows</td><td>Walk and turn</td></tr>
@@ -7,10 +7,11 @@
     <tr><th scope="row">A</th><td class="key">X</td><td>Send love (uses a star)</td></tr>
     <tr><th scope="row">Start</th><td class="key">Enter</td><td>Begin</td></tr>
   </table>
-  <div class="row"><a class="button" href="downloads/bloom.nes" download>Download the ROM</a><button id="mute2" class="desk" aria-pressed="false">Mute</button></div>
+  <div class="row"><a class="button" href="bunny-blast.nes" download>Download the ROM</a><button id="mute2" class="desk" aria-pressed="false">Mute</button></div>
 </section>
 <section>
   <h2>The bounty’s list</h2>
+  <p>From <a href="https://x.com/CommodoreKulor/status/2136576394117460235">CommodoreKulor’s bounty</a> for a Doom-style NES game.</p>
   <table>
     <tr><th scope="row">NES + MMC5</th><td>1 MB of program and 1 MB of tiles, the most an MMC5 can hold.</td></tr>
     <tr><th scope="row">Full movement</th><td>Walk, step sideways, and turn all the way around. You slide along walls and climb steps.</td></tr>
@@ -20,12 +21,23 @@
     <tr><th scope="row">20 fps or more</th><td>/*PACE*/</td></tr>
   </table>
 </section>
+<div class="stack">
 <section>
   <h2>Where it stops short of Doom</h2>
   <ul>
     <li>The level is a grid, so walls run in two directions only. Doom’s engine allows any angle.</li>
     <li>The 8×8 tiles were drawn ahead of time on a PC. The NES works out each view live from them.</li>
     <li>/*COPIES*/</li>
-    <li>It runs in Mesen, FCEUmm, and TetaNES (the emulator on this page). It has never been tried on a real NES.</li>
   </ul>
 </section>
+<section>
+  <h2>How this page runs it</h2>
+  <p>You’re playing the same ROM you can download. It runs in <a href="https://github.com/lukexor/tetanes">TetaNES</a>, an open-source NES emulator, built for the browser with WebAssembly. TetaNES steps the NES’s processor cycle by cycle and its picture chip dot by dot.</p>
+  <ul>
+    <li>Given the same button presses, it drew 178 of 179 pictures exactly as another emulator, Mesen, did. The last one was the moment the title screen switches off.</li>
+    <li>TetaNES 1.0.0 scrambled this game’s sprites, because it handles one MMC5 register (<code>$5130</code>) differently from Mesen and FCEUmm. This page uses a copy changed to match them.</li>
+    <li>The colors are TetaNES’s own. A real NES’s colors depend on the TV.</li>
+    <li>The ROM hasn’t run on a real NES yet, so how closely this matches the hardware is untested.</li>
+  </ul>
+</section>
+</div>

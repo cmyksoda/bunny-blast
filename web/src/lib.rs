@@ -24,7 +24,7 @@ pub unsafe extern "C" fn load(rom: *mut u8, len: usize, sample_rate: f32) -> boo
     let rom = Box::from_raw(std::ptr::slice_from_raw_parts_mut(rom, len));
     let config = Config::default().with_ram_state(RamState::AllZeros).with_filter(VideoFilter::Pixellate).with_sram_dir(None);
     let mut deck = ControlDeck::with_config(config);
-    let ok = deck.load_rom("bloom", &mut &rom[..]).is_ok();
+    let ok = deck.load_rom("bunny blast", &mut &rom[..]).is_ok();
     deck.set_sample_rate(sample_rate);
     DECK.set(Some(deck));
     ok

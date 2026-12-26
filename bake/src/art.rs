@@ -67,12 +67,6 @@ fn star(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> f64 {
     x.hypot(y) - r * rim
 }
 
-fn flower(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> f64 {
-    let (dx, dy) = (x - cx, y - cy);
-    let a = dx.atan2(-dy) * 2.5;
-    dx.hypot(dy) - r * (0.78 + 0.22 * a.cos().abs().powf(0.7))
-}
-
 /// Grumpy imp; happy once it has been loved. step: which foot is forward.
 fn imp(x: f64, y: f64, step: bool, happy: bool) -> Role {
     let line = 0.085;
@@ -358,6 +352,73 @@ pub fn sprites() -> (Vec<Tile>, Vec<Sprite>) {
 const TAGLINE: &str = "LOVE THEM UNTIL THEY SMILE";
 const START: &str = "PRESS START";
 
+const LOGO_R: f64 = 7.4;
+
+/// Distance to a letter's edge, from its middle. Strokes reach 16 up and down.
+fn fat_letter(c: char, x: f64, y: f64) -> f64 {
+    let line = |points: &[(f64, f64)]| points.windows(2).map(|w| capsule(x, y, w[0], w[1], LOGO_R)).fold(f64::MAX, f64::min);
+    match c {
+        'B' => line(&[(4.0, -9.0), (-1.0, -16.0), (-9.0, -16.0), (-9.0, 16.0), (0.0, 16.0), (6.5, 8.5), (0.0, 0.0), (4.5, -8.0)]).min(ellipse(x, y, -2.0, 0.0, 9.0, 16.0)),
+        // The bunny herself: ears up, and a round face where the letter bends
+        'U' => line(&[(-9.5, -17.0), (-9.5, 4.0)]).min(line(&[(9.5, -17.0), (9.5, 4.0)])).min(ellipse(x, y, 0.0, 9.0, 18.5, 14.5)),
+        'N' => line(&[(-11.0, 16.0), (-11.0, -16.0), (11.0, 16.0), (11.0, -16.0)]),
+        'Y' => line(&[(-12.0, -16.0), (0.0, 1.0), (12.0, -16.0)]).min(line(&[(0.0, 1.0), (0.0, 16.0)])),
+        'L' => line(&[(-8.0, -16.0), (-8.0, 16.0), (9.0, 16.0)]),
+        'A' => line(&[(-12.0, 16.0), (0.0, -16.0), (12.0, 16.0)]).min(line(&[(-7.0, 7.0), (7.0, 7.0)])),
+        'S' => line(&[(10.0, -13.0), (4.0, -16.0), (-4.0, -16.0), (-9.5, -11.5), (-8.5, -5.0), (0.0, -0.5), (8.5, 4.5), (9.5, 11.0), (4.0, 16.0), (-4.0, 16.0), (-10.0, 13.0)]),
+        'T' => line(&[(-12.0, -16.0), (12.0, -16.0)]).min(line(&[(0.0, -16.0), (0.0, 16.0)])),
+        other => panic!("the logo has no {other}"),
+    }
+}
+
+/// What the bunny's face shows over her white fur, 0 for nothing.
+fn bunny_letter(x: f64, y: f64) -> Role {
+    let ax = x.abs();
+    if capsule(ax, y, (9.5, -17.0), (9.5, -6.0), 2.8) < 0.0 { return 2; }
+    if ellipse(ax, y, 6.5, 6.5, 1.9, 2.8) < 0.0 { return 3; }
+    if ellipse(ax, y, 12.0, 12.0, 3.0, 2.0) < 0.0 { return 2; }
+    if ellipse(x, y, 0.0, 10.5, 2.2, 1.5) < 0.0 { return 2; }
+    if circle(ax, y, 2.2, 13.2, 2.2).abs() < 0.75 && y > 13.2 { return 3; }
+    0
+}
+
+/// BUNNY in pink over BLAST in purple, as one big sticker.
+fn logo_px(x: f64, y: f64) -> Option<(u8, Role)> {
+    const ROWS: [(&str, f64, u8, [f64; 5]); 2] = [
+        ("BUNNY", 46.0, 0, [39.0, 79.0, 124.0, 168.0, 213.0]),
+        ("BLAST", 102.0, 3, [48.0, 85.0, 127.0, 171.0, 214.0]),
+    ];
+    let mut best = (f64::MAX, ' ', 0, 0.0, 0.0);
+    for (word, cy, group, centers) in ROWS {
+        for (c, cx) in word.chars().zip(centers) {
+            let (px, py) = (x - cx, y - cy - 5.0 * ((cx - 128.0) / 100.0).powi(2));
+            let d = fat_letter(c, px, py);
+            if d < best.0 { best = (d, c, group, px, py); }
+        }
+    }
+    let (d, c, group, px, py) = best;
+    // White sticker rim, dark outline, then the letter
+    if d > 5.8 { return None; }
+    if d > 4.6 { return Some((group, 2)); }
+    if d > 1.3 { return Some((group, 1)); }
+    if d > -0.9 { return Some((group, 3)); }
+    if c == 'U' {
+        let role = bunny_letter(px, py);
+        return Some((group, if role > 0 { role } else { 1 }));
+    }
+    let hole = match c {
+        'B' => ellipse(px, py, -1.0, -8.0, 2.8, 2.0).min(ellipse(px, py, 0.0, 8.0, 3.4, 2.4)),
+        'A' => heart(px, py, 0.0, 5.0, 4.6),
+        _ => f64::MAX,
+    };
+    if hole < 0.0 { return Some((group, if c == 'A' { 1 } else { 3 })); }
+    // Balloon shine near the top left
+    let shine = match c { 'B' => (-12.0, -16.0), 'L' => (-10.5, -16.0), 'A' => (-3.0, -15.0), 'S' => (-6.0, -15.5), 'T' => (-13.0, -17.0), 'Y' => (-13.0, -16.0), _ => (-13.5, -15.0) };
+    let long = matches!(c, 'B' | 'L' | 'N');
+    let shines = if long { capsule(px, py, shine, (shine.0 - 0.8, shine.1 + 3.5), 1.7).min(circle(px, py, shine.0 - 1.0, shine.1 + 9.0, 1.4)) } else { circle(px, py, shine.0, shine.1, 2.2) };
+    Some((group, if shines < 0.0 { 1 } else { 2 }))
+}
+
 /// One pixel of the title: palette group and role. Groups match the title's palettes.
 fn title_px(x: f64, y: f64) -> (u8, Role) {
     for (text, row) in [(TAGLINE, 18), (START, 22)] {
@@ -369,53 +430,7 @@ fn title_px(x: f64, y: f64) -> (u8, Role) {
             }
         }
     }
-    // The logo: five fat letters along a gentle arc
-    let bend = |cx: f64| y - 80.0 - 8.0 * ((cx - 128.0) / 100.0).powi(2);
-    let r = 9.5;
-    // The flowers sit so that each face fills 3x3 tiles, which lets it have its own colors.
-    let centers = [33.0, 70.0, 116.0, 164.0, 217.0];
-    let stroke = |i: usize, a: (f64, f64), b: (f64, f64)| capsule(x - centers[i], bend(centers[i]), a, b, r);
-    let ring = |cy: f64, rr: f64| {
-        let (px, py) = (x - centers[0] + 6.0, bend(centers[0]) - cy);
-        if px > 0.0 { (px.hypot(py) - rr).abs() - r * 0.86 } else { f64::MAX }
-    };
-    let bar = |cy: f64| stroke(0, (-10.0, cy), (-5.0, cy));
-    let b = stroke(0, (-10.0, -24.0), (-10.0, 24.0)).min(ring(-12.5, 11.5)).min(ring(12.0, 13.5))
-        .min(bar(-24.0)).min(bar(0.0)).min(bar(25.0));
-    let l = stroke(1, (-7.0, -24.0), (-7.0, 24.0)).min(stroke(1, (-7.0, 25.0), (8.0, 25.0)));
-    let o = |i: usize| flower(x, y, centers[i], 84.0, 27.0);
-    let m = stroke(4, (-17.0, 24.0), (-15.0, -23.0)).min(stroke(4, (17.0, 24.0), (15.0, -23.0)))
-        .min(stroke(4, (-15.0, -23.0), (0.0, 6.0))).min(stroke(4, (15.0, -23.0), (0.0, 6.0)));
-    let letters = [b, l, o(2), o(3), m];
-    let i = (0..5).min_by(|&a, &b| letters[a].total_cmp(&letters[b])).unwrap();
-    let d = letters[i];
-    if d < 6.5 {
-        // White sticker rim, dark outline, then the letter
-        if d > 5.2 { return (0, 2); }
-        if d > 1.6 { return (0, 1); }
-        if i == 2 || i == 3 {
-            let (px, py) = (x - centers[i], y - 84.0);
-            let mid = px.hypot(py);
-            if px.abs() < 12.0 && py.abs() < 12.0 {
-                if mid > 12.0 { return (3, 1); }
-                if mid > 10.4 { return (3, 3); }
-                if ellipse(px.abs(), py, 4.0, -1.5, 1.4, 2.0) < 0.0 { return (3, 3); }
-                if circle(px, py, 0.0, 1.5, 3.8).abs() < 0.8 && py > 2.6 { return (3, 3); }
-                return (3, 2);
-            }
-            if d > -0.8 { return (2, 3); }
-            if mid < 17.2 { return (2, 1); }
-            return (2, if ellipse(px, py, -9.0, -18.0, 4.5, 3.0) < 0.0 { 1 } else { 2 });
-        }
-        if d > -0.8 { return (0, 3); }
-        if i == 0 && ellipse(x - centers[0], bend(centers[0]), -1.0, -12.0, 3.6, 2.6).min(ellipse(x - centers[0], bend(centers[0]), 0.0, 12.5, 4.4, 3.4)) < 0.0 { return (0, 3); }
-        // Balloon shine near the top left
-        let (px, py) = (x - centers[i], bend(centers[i]));
-        let shine = [(-14.0, -21.0, 0.0, 26.0), (-11.0, -21.0, 0.0, 34.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (-19.0, -20.0, -1.0, 34.0)][i];
-        if capsule(px, py, (shine.0, shine.1), (shine.0 + shine.2, shine.1 + 5.0), 2.0) < 0.0 { return (0, 1); }
-        if circle(px, py, shine.0 + shine.2, shine.1 + 12.0, 1.7) < 0.0 { return (0, 1); }
-        return (0, 2);
-    }
+    if let Some(c) = logo_px(x, y) { return c; }
 
     // Hills, clouds and drifting hearts behind it
     let hill = |cx: f64, cy: f64, rx: f64, ry: f64| ((x - cx) / rx).hypot((y - cy) / ry) < 1.0;
@@ -426,9 +441,9 @@ fn title_px(x: f64, y: f64) -> (u8, Role) {
         circle(x, y, cx, cy, 11.0 * s).min(circle(x, y, cx - 13.0 * s, cy + 4.0 * s, 8.0 * s))
             .min(circle(x, y, cx + 14.0 * s, cy + 3.0 * s, 9.0 * s)).max(y - cy - 10.0 * s)
     };
-    let c = cloud(48.0, 28.0, 0.9).min(cloud(206.0, 26.0, 1.0)).min(cloud(128.0, 24.0, 0.8));
+    let c = cloud(34.0, 172.0, 0.9).min(cloud(224.0, 176.0, 1.0));
     if c < 0.0 { return (0, 1); }
-    for (hx, hy, hr) in [(18.0, 44.0, 5.0), (240.0, 46.0, 6.0), (92.0, 36.0, 4.0), (168.0, 36.0, 5.0), (26.0, 134.0, 6.0), (230.0, 134.0, 5.0)] {
+    for (hx, hy, hr) in [(14.0, 90.0, 6.0), (246.0, 112.0, 6.0), (18.0, 116.0, 4.5), (238.0, 130.0, 4.5), (9.0, 16.0, 5.0), (246.0, 14.0, 5.0), (102.0, 10.0, 4.5), (146.0, 10.0, 4.5)] {
         if heart(x, y, hx, hy, hr) < 0.0 { return (0, 2); }
     }
     (0, 0)
@@ -436,7 +451,8 @@ fn title_px(x: f64, y: f64) -> (u8, Role) {
 
 /// Title as 32x30 cells: a tile and a palette each, unique tiles numbered across CHR banks.
 pub fn title() -> (Vec<Tile>, Vec<(u16, u8)>) {
-    let mut tiles: Vec<Tile> = vec![[0; 64]];
+    // Blank is number 4, as in the misc bank: the MMC5 takes the top line's first tiles from there.
+    let mut tiles: Vec<Tile> = vec![[0; 64]; 5];
     let mut cells = Vec::new();
     for ty in 0..30 {
         for tx in 0..32 {
@@ -455,7 +471,7 @@ pub fn title() -> (Vec<Tile>, Vec<(u16, u8)>) {
             for (p, r) in px { if r >= 2 { count[p as usize] += 1; } }
             let pal = (0..4).max_by_key(|&p| (count[p], 4 - p)).unwrap() as u8;
             let t: Tile = px.map(|(_, r)| r);
-            let n = tiles.iter().position(|o| *o == t).unwrap_or_else(|| { tiles.push(t); tiles.len() - 1 });
+            let n = tiles.iter().rposition(|o| *o == t).unwrap_or_else(|| { tiles.push(t); tiles.len() - 1 });
             cells.push((n as u16, pal));
         }
     }
