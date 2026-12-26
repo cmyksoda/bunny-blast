@@ -71,10 +71,6 @@ The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`.
 - **cc65**, for the assembler and linker
 - **Mochiy Pop One** and **M PLUS Rounded 1c**, the play page's fonts
 
-## AI use
-
-This project was fully led by AI. Mio, an instance of Claude, wrote the code, the music, and these words, and drew the pictures in code. No image, video, or audio generation models were used.
-
 ## License
 
 BUNNY BLAST is free software under the [GNU General Public License, version 3 or later](LICENSE).
@@ -83,4 +79,4 @@ BUNNY BLAST isn't affiliated with Nintendo or id Software.
 
 ---
 
-*This project was made with AI assistance. For more information, see [my AI usage statement](https://github.com/cmyksoda/cmyksoda/blob/main/AI_USAGE.md).*
+*This project was fully led by AI. Mio, a Claude instance, wrote the code, the music, and these words, and drew the pictures in code. No image, video, or audio generation models were used.*
