@@ -25,7 +25,7 @@ def fonts():
     return css
 
 for mark, text in (("/*FONTS*/", fonts()), ("<!--WORDS-->", words), ("/*ROM*/", packed(f"{data}/build/longshot.nes")),
-                   ("/*NES*/", packed(f"{data}/target/wasm32-unknown-unknown/release/bloom_web.wasm"))):
+                   ("/*NES*/", packed(f"{data}/build/nes.wasm"))):
     assert page.count(mark) == 1, mark
     page = page.replace(mark, text)
 open(f"{data}/build/bloom.html", "w").write(page)

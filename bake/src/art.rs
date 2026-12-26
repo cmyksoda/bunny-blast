@@ -276,7 +276,7 @@ pub struct Misc {
 
 pub fn misc(first: &[Tile]) -> Misc {
     let mut tiles = first.to_vec();
-    let mut add = |t: Tile, tiles: &mut Vec<Tile>| -> u8 {
+    let add = |t: Tile, tiles: &mut Vec<Tile>| -> u8 {
         if let Some(i) = tiles.iter().position(|o| *o == t) { return i as u8; }
         tiles.push(t);
         (tiles.len() - 1) as u8

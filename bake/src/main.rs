@@ -54,42 +54,6 @@ fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usi
     nes::write_png(path, sw, sh, &buf);
 }
 
-/// Cycles a view costs on the console, fitted to measurements (tests/fit.py).
-fn cost(s: &sim::Stats) -> f64 {
-    COST[0] + COST[1..].iter().zip(s.list()).map(|(c, n)| c * n as f64).sum::<f64>()
-}
-
-const COST: [f64; 10] = include!("cost.in");
-/// What three video frames leave for drawing, after the upload, interrupts and the game.
-const BUDGET: f64 = 72_000.0;
-
-/// Prices every spot in the level: a map of the worst view from each cell, and the worst views.
-fn survey(rom: &rom::Rom, map: &map::Map) -> Vec<(f64, Pose)> {
-    let mut all = Vec::new();
-    for y in 0..map.h as i32 {
-        let mut line = String::new();
-        for x in 0..map.w as i32 {
-            let s = map.sector(map.at(x, y));
-            if s.solid || s.lift != 0 { line += "  ##"; continue; }
-            let mut worst = 0f64;
-            for (fx, fy) in [(80, 80), (176, 80), (80, 176), (176, 176)] {
-                for t in 0..32 {
-                    let pose = Pose { x: x * 256 + fx, y: y * 256 + fy, theta: (t * 8) as u8, eye: s.floor + 41 };
-                    let c = cost(&sim::render(rom, map, pose).stats);
-                    worst = worst.max(c);
-                    all.push((c, pose));
-                }
-            }
-            line += &format!("{:4.0}", worst / 1000.0);
-        }
-        println!("{line}");
-    }
-    all.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let over = all.iter().filter(|a| a.0 > BUDGET).count();
-    println!("median {:.0}, over budget: {over} of {} views ({:.1}%)", all[all.len() / 2].0, all.len(), 100.0 * over as f64 / all.len() as f64);
-    all
-}
-
 /// Contact sheet of the title, status bar and sprites.
 fn art_sheet(path: &str) {
     let (w, h, zoom) = (512, 480, 2);
@@ -122,7 +86,7 @@ fn art_sheet(path: &str) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        return eprintln!("usage: bake look|expect|survey|cart LEVEL OUTPUT");
+        return eprintln!("usage: bake look|expect|cart LEVEL OUTPUT, or bake art OUTPUT");
     }
     if args[1] == "art" { return art_sheet(&args[2]); }
     let map = map::Map::load(&args[2]);
@@ -143,17 +107,6 @@ fn main() {
     };
     match args[1].as_str() {
         "look" => sheet(&rom, &map, out, &views(12), 3, 2),
-        "worst" => {
-            let all = survey(&rom, &map);
-            // Different places, not one place from every angle
-            let mut picks: Vec<Pose> = Vec::new();
-            for (_, p) in &all {
-                if picks.iter().all(|q| (q.x - p.x).abs() + (q.y - p.y).abs() > 400) { picks.push(*p); }
-                if picks.len() == 9 { break; }
-            }
-            for p in &picks { println!("{:.2} {:.2} {} {}", p.x as f64 / 256.0, p.y as f64 / 256.0, p.theta, p.eye); }
-            sheet(&rom, &map, out, &picks, 3, 2);
-        }
         // Poses and the picture each should give, for tests/parity.py
         "expect" => {
             let mut text = String::new();

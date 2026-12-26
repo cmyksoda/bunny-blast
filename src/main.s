@@ -37,6 +37,7 @@ SPLIT_LINE   = 94               ; horizon: tile sets change on the next line
 VIEW_END     = 208              ; first blank line under the status bar
 TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
 ODD_QUOTA    = 2                ; odd columns there is time for from the tick before that
+CROWD        = 3                ; things in view that cost one of those columns
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUCTRL_OFF  = %00100000        ; with 8x8 ones the MMC5 forgets which tile banks came last
 PPUMASK_ON   = %00011110

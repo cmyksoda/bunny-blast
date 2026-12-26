@@ -28,8 +28,6 @@ pub struct Map {
     pub things: Vec<(u8, i32, i32)>,
 }
 
-/// The pattern drawn as one tile per column.
-pub const STRIPES: u8 = 0;
 const PATTERNS: [&str; 4] = ["stripes", "hearts", "blocks", "quilt"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 

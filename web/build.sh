@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the play page's NES. SYSROOT: a Rust sysroot with the wasm32-unknown-unknown library.
+# Builds the play page's NES (takes up to 2 GB of memory). SYSROOT: a Rust sysroot with the wasm32-unknown-unknown library.
 set -e
 cd "$(dirname "$0")"
 tools=../project-data/tools/wasm
@@ -13,3 +13,6 @@ if [ ! -f $tools/$core/patched ]; then
 fi
 export RUSTFLAGS="${SYSROOT:+--sysroot $SYSROOT} -C linker=wasm-ld -C target-feature=+simd128,+bulk-memory --cfg getrandom_backend=\"custom\""
 cargo build --release --target wasm32-unknown-unknown
+built=../project-data/target/wasm32-unknown-unknown/release/bloom_web.wasm
+wasm-opt -O4 --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+    --enable-mutable-globals --enable-reference-types --enable-multivalue $built -o ../project-data/build/nes.wasm

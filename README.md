@@ -1,0 +1,76 @@
+# BLOOM
+
+BLOOM is a first-person game for the NTSC NES with an MMC5 cartridge, drawn at 20 pictures a second. Eight grumpy imps are loose in a pink café, and you love them until they smile.
+
+It began as an answer to [a bounty by CommodoreKulor](https://x.com/CommodoreKulor/status/2136576394117460235), who asked for a ROM for the NES and MMC5 with free movement, floors and ceilings at different heights with their own textures, distance fog, head bob, and at least 20 fps.
+
+## Controls
+
+| Button | Action |
+| --- | --- |
+| D-pad | Walk and turn |
+| B + left or right | Step sideways |
+| A | Send love, which uses a star |
+| Start | Begin |
+
+Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hearts are your health, and a heart on the floor gives back 15. A star on the floor gives you 20 more stars.
+
+## How it draws
+
+- The level is a 24×24 grid. Every cell is solid wall or has its own floor height, ceiling height, and colors.
+- Floors are checkered and ceilings are starry, each in four color sets. Walls and steps come in stripes, hearts, blocks, and quilting.
+- One ray is cast for each 8-pixel column, 28 in all. Distances are kept as logarithms, so projecting an edge takes one addition and one table lookup.
+- The picture is built from 8×8 tiles that `bake` draws ahead of time on a PC. The console picks the tile, its bank, and its palette for every spot of every picture.
+- The MMC5's extended attributes give each tile its own palette and bank. A scanline interrupt switches banks at the horizon, so the top and bottom halves have 16,384 tiles each to choose from.
+- A picture takes three video frames, in every view `tests/sweep.py` plays. When a view is too busy, some columns near the edges copy the column beside them.
+
+## Limits
+
+- Walls run in two directions only. This is a ray caster over a grid, and Doom's own engine (a BSP renderer) allows any angle.
+- It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES.
+- TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
+
+## Building
+
+You need Rust and [cc65](https://cc65.github.io/).
+
+```sh
+./build.sh
+```
+
+The ROM lands in `project-data/build/longshot.nes`. The first build draws every tile and takes the longest.
+
+The play page also needs Python 3, `wasm-ld`, `wasm-opt`, and Rust's `wasm32-unknown-unknown` library (set `SYSROOT` if it isn't in the usual place). The scripts download TetaNES and the fonts, and the page lands in `project-data/build/bloom.html`.
+
+```sh
+web/build.sh
+web/pack.py "a sentence about speed" "a sentence about copied columns"
+```
+
+## Tests
+
+The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`. They were written with MesenCE. The two that film also need `ffmpeg`.
+
+- `tests/parity.py` compares 120 pictures, tile for tile, with a simulator on the PC.
+- `tests/sight.py` puts an imp at 240 known spots and checks that the game sees it there.
+- `tests/sweep.py` plays from every open cell in 16 directions and counts video frames per picture. `sweep.py 8 crowd` does it with four imps in front of you.
+- `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound.
+
+## Credits
+
+- **CommodoreKulor**, for the list that started it
+- [**BX3D**](https://www.bxfoundry.com/bx3d/) by BX Foundry, for the idea of one shared library of 8×8 tiles
+- **Mesen** by Sour, for the emulator and its scripting
+- **TetaNES** by Luke Petherbridge, which runs the play page
+- **cc65**, for the assembler and linker
+- **Mochiy Pop One** and **M PLUS Rounded 1c**, the play page's fonts
+
+## License
+
+BLOOM is free software under the [GNU General Public License, version 3 or later](LICENSE).
+
+BLOOM isn't affiliated with Nintendo or id Software.
+
+---
+
+*This project was made with AI assistance. For more information, see [my AI usage statement](https://github.com/cmyksoda/cmyksoda/blob/main/AI_USAGE.md).*

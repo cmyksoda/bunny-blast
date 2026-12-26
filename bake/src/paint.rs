@@ -17,7 +17,6 @@ pub const FLOOR_HC: [f64; 4] = [16.0, 29.0, 42.0, 66.0];
 pub const CEIL_HC: [f64; 4] = [30.0, 52.0, 74.0, 105.0];
 pub const PLAIN_LEVELS: usize = 16;
 
-pub const LOOK_FLAT: usize = 0;
 pub const LOOK_WALL: usize = 1;
 
 const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];

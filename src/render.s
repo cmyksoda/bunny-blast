@@ -95,7 +95,10 @@ odd_column:
     bne @full
     lda quota                   ; about two thirds of a video frame to go
     bpl :+
+    lda #CROWD-1                ; sprites come last, and a crowd of them needs the time more
+    cmp nfound
     lda #ODD_QUOTA
+    sbc #0
     sta quota
 :   beq late_column
     dec quota

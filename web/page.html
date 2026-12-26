@@ -130,23 +130,42 @@ const unpack = async (id) => {
 
 let nes, picture, audio, gain, soundAt = 0, keys = 0, running = false, last = 0, owed = 0;
 const touches = new Map();
-const tv = $("tv").getContext("2d", { alpha: false });
+const tv = $("tv").getContext("2d");
 const image = tv.createImageData(256, 240);
 
-async function start() {
+let rom;
+
+function insert(rate) {
+  const at = nes.room(rom.length);
+  new Uint8Array(nes.memory.buffer).set(rom, at);
+  if (!nes.load(at, rom.length, rate)) throw new Error("the emulator refused the ROM");
+}
+
+function draw(at) {
+  image.data.set(new Uint8Array(nes.memory.buffer, at, 256 * 240 * 4));
+  tv.putImageData(image, 0, 0);
+}
+
+async function unpackAll() {
+  const [game, code] = await Promise.all([unpack("rom"), unpack("nes")]);
+  const module = await WebAssembly.compile(code), imports = {};
+  // browser glue the emulator links but never calls here
+  for (const { module: m, name } of WebAssembly.Module.imports(module)) (imports[m] ??= {})[name] = () => 0;
+  nes = (await WebAssembly.instantiate(module, imports)).exports;
+  rom = game;
+  // the title screen waits behind the Play button
+  insert(48000);
+  for (let i = 0; i < 24; i++) nes.frame(0);
+  draw(nes.frame(0));
+}
+
+function start() {
   $("cover").hidden = true;
   audio = new (window.AudioContext || window.webkitAudioContext)();
   audio.resume();
   gain = audio.createGain();
   gain.connect(audio.destination);
-  const [rom, code] = await Promise.all([unpack("rom"), unpack("nes")]);
-  const module = await WebAssembly.compile(code), imports = {};
-  // browser glue the emulator links but never calls here
-  for (const { module: m, name } of WebAssembly.Module.imports(module)) (imports[m] ??= {})[name] = () => 0;
-  nes = (await WebAssembly.instantiate(module, imports)).exports;
-  const at = nes.room(rom.length);
-  new Uint8Array(nes.memory.buffer).set(rom, at);
-  if (!nes.load(at, rom.length, audio.sampleRate)) throw new Error("the emulator refused the ROM");
+  insert(audio.sampleRate);
   running = true;
   last = performance.now();
   requestAnimationFrame(tick);
@@ -167,8 +186,7 @@ function tick(now) {
     sounds.push(new Float32Array(nes.memory.buffer, nes.sound(), nes.sound_len()).slice());
   }
   if (!drew) return;
-  image.data.set(new Uint8Array(nes.memory.buffer, drew, 256 * 240 * 4));
-  tv.putImageData(image, 0, 0);
+  draw(drew);
   play(sounds);
 }
 
@@ -187,13 +205,15 @@ function play(sounds) {
   soundAt += n;
 }
 
-$("go").onclick = () => start().catch((e) => {
+const ready = unpackAll();
+$("go").onclick = () => ready.then(start).catch((e) => {
+  $("cover").hidden = true;
   $("trouble").hidden = false;
   $("trouble").textContent = `This browser couldn’t start the emulator (${e.message}). The ROM below still works in Mesen.`;
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (!nes) return;
+  if (!audio) return;
   running = !document.hidden;
   if (running) { audio.resume(); last = performance.now(); owed = 0; requestAnimationFrame(tick); } else audio.suspend();
 });
