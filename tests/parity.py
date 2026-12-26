@@ -80,7 +80,7 @@ for g in got:
                 f"pose {int(g[1]) - 1}: {len(miss)} tiles differ, first at row {miss[0] // 32} column {miss[0] % 32}"
             )
     if "-v" in sys.argv:
-        print(int(g[1]) - 1, g[3], w[6].strip())
+        print(int(g[1]) - 1, g[3])
 costs.sort()
 print(
     f"{len(got) - bad}/{len(want)} poses match. "

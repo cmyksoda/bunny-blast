@@ -15,42 +15,10 @@ pub struct Pose {
     pub eye: i32,
 }
 
-#[derive(Default, Clone, Copy, Debug)]
-pub struct Stats {
-    pub steps: u32,
-    pub events: u32,
-    /// Runs of tiles set up, and boundaries drawn
-    pub flats: u32,
-    pub walls: u32,
-    pub bounds: u32,
-    /// Tiles by kind
-    pub edge: u32,
-    pub wall: u32,
-    pub flat: u32,
-    pub haze: u32,
-}
-
-impl Stats {
-    pub fn list(&self) -> [u32; 9] {
-        [
-            self.steps,
-            self.events,
-            self.flats,
-            self.walls,
-            self.bounds,
-            self.edge,
-            self.wall,
-            self.flat,
-            self.haze,
-        ]
-    }
-}
-
 pub struct Frame {
     pub nt: [u8; COLS * ROWS],
     pub ex: [u8; COLS * ROWS],
     pub drawn: [bool; COLS * ROWS],
-    pub stats: Stats,
 }
 
 /// What a fill draws with; everything a column needs to know about one surface.
@@ -199,34 +167,24 @@ impl Column<'_> {
     fn tile(&mut self, surf: Surf, row: i32) {
         let (nt, ex) = match surf {
             Surf::Floor { lh, pat, pal } => {
-                self.frame.stats.flat += 1;
                 let t = self.flat_tile(false, pat, lh, row);
                 (t.0, t.1 | pal)
             }
             Surf::Ceil { lh, pat, pal } => {
-                self.frame.stats.flat += 1;
                 let t = self.flat_tile(true, pat, lh, row);
                 (t.0, t.1 | pal)
             }
             Surf::Wall { w, s, kv, u, pal } => {
-                self.frame.stats.wall += 1;
                 let t = self.wall_tile(w, s, kv, u, row);
                 (t.0, t.1 | pal)
             }
-            Surf::Plain { fog, pal } => {
-                self.frame.stats.haze += 1;
-                (fog, C_MISC as u8 | pal)
-            }
-            Surf::Haze => {
-                self.frame.stats.haze += 1;
-                (0, 0)
-            }
+            Surf::Plain { fog, pal } => (fog, C_MISC as u8 | pal),
+            Surf::Haze => (0, 0),
         };
         self.put(row, nt, ex);
     }
 
     fn edge(&mut self, above: Surf, below: Surf, p: Pend, row: i32) {
-        self.frame.stats.edge += 1;
         let rel = p.y as i32 - row * 8;
         let idx = (p.step & 0xC0) as i32 + rel + 28;
         let pal = if idx & 32 != 0 { above.pal() } else { below.pal() };
@@ -243,7 +201,6 @@ impl Column<'_> {
 
     fn resolve_bot(&mut self, surf: Surf) {
         if let Some(p) = self.bot.take() {
-            self.frame.stats.bounds += 1;
             while self.bot_row >= (p.lo as i32).max(self.top_row) {
                 self.edge(surf, p.surf, p, self.bot_row);
                 self.bot_row -= 1;
@@ -253,7 +210,6 @@ impl Column<'_> {
 
     fn resolve_top(&mut self, surf: Surf) {
         if let Some(p) = self.top.take() {
-            self.frame.stats.bounds += 1;
             while self.top_row <= (p.hi as i32).min(self.bot_row) {
                 self.edge(p.surf, surf, p, self.top_row);
                 self.top_row += 1;
@@ -275,10 +231,6 @@ impl Column<'_> {
     }
 
     fn fill_up(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        match surf {
-            Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1,
-            _ => self.frame.stats.flats += 1,
-        }
         self.resolve_bot(surf);
         let p = self.pend(surf, y.min(159), k, fog);
         while self.bot_row > p.hi as i32 && self.bot_row >= self.top_row {
@@ -290,10 +242,6 @@ impl Column<'_> {
     }
 
     fn fill_down(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        match surf {
-            Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1,
-            _ => self.frame.stats.flats += 1,
-        }
         self.resolve_top(surf);
         let y = y.min(159);
         let p = self.pend(surf, y, k, fog);
@@ -322,7 +270,6 @@ impl Column<'_> {
 
     /// Crossing from sector `cur` into `new`. Returns true when the column is finished.
     fn event(&mut self, map: &Map, cur: u8, new: u8, s: u8, k: usize, w: usize, u: u8) -> bool {
-        self.frame.stats.events += 1;
         let (a, b) = (*map.sector(cur), *map.sector(new));
         let fog = self.rom.fog_level[s as usize];
         let far = (s as usize) < S_FAR;
@@ -381,7 +328,6 @@ impl Column<'_> {
             }
         }
         if last {
-            self.frame.stats.walls += (!far && self.top_row <= self.bot_row) as u32;
             while self.top_row <= self.bot_row {
                 self.tile(wall, self.top_row);
                 self.top_row += 1;
@@ -399,8 +345,7 @@ impl Column<'_> {
 }
 
 pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
-    let mut frame =
-        Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640], stats: Stats::default() };
+    let mut frame = Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640] };
     let th = &rom.prg
         [(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
     let scale =
@@ -458,7 +403,6 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
             done
         };
         loop {
-            col.frame.stats.steps += 1;
             if acc >= 256 {
                 acc -= 256;
                 window += if min_neg { -24 } else { 24 };

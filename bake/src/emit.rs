@@ -341,8 +341,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("B_THETA", B_THETA),
         ("B_KAPPA", B_KAPPA),
         ("B_LOGS", B_LOGS),
-        ("B_STRIP", B_STRIP),
-        ("B_EDGE", B_EDGE),
         ("B_FLOOR", B_FLOOR),
         ("B_CEIL", B_CEIL),
         ("PATTERN_STEP", PATTERN_STEP),
@@ -364,14 +362,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("PLAIN_FOG", crate::sim::PLAIN_FOG as usize),
         ("C_MISC", C_MISC),
         ("C_SPRITES", C_SPRITES),
-        ("T_OCT", T_OCT),
-        ("T_M", T_M),
-        ("T_LX", T_LX),
-        ("T_LY", T_LY),
-        ("T_KX", T_KX),
-        ("T_KY", T_KY),
-        ("T_LU", T_LU),
-        ("T_LV", T_LV),
     ] {
         let _ = writeln!(inc, "{n} = {v}");
     }

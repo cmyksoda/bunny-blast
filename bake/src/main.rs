@@ -42,7 +42,6 @@ fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usi
     let mut buf = vec![40u8; sw * sh * 3];
     for (i, p) in poses.iter().enumerate() {
         let f = sim::render(rom, map, *p);
-        println!("{i}: {:?}", f.stats);
         for at in 0..COLS * ROWS {
             let (r, c) = (at / COLS, at % COLS);
             let bank = (f.ex[at] & 63) as usize + if r >= ROWS / 2 { 64 } else { 0 };
@@ -228,14 +227,13 @@ fn main() {
                 let f = sim::render(&rom, &map, *q);
                 let hex = |d: &[u8]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
                 text += &format!(
-                    "{} {} {} {} {} {} {:?}\n",
+                    "{} {} {} {} {} {}\n",
                     q.x,
                     q.y,
                     q.theta,
                     q.eye,
                     hex(&f.nt),
-                    hex(&f.ex),
-                    f.stats.list()
+                    hex(&f.ex)
                 );
             }
             std::fs::write(out, text).unwrap();
