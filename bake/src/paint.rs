@@ -69,13 +69,22 @@ pub fn wall_pat(pat: usize, u: f64, v: f64) -> Mix {
 }
 
 /// Floor and ceiling patterns; symmetric under quarter turns.
-fn flat_pat(ceil: bool, u: f64, v: f64) -> Mix {
-    if ceil {
-        let star = |x: f64, y: f64| x.abs().powf(0.62) + y.abs().powf(0.62) < 7f64.powf(0.62);
-        let hit = star(centered(u - 8.0, 32.0), centered(v - 8.0, 32.0))
-            || star(centered(u - 24.0, 32.0), centered(v - 24.0, 32.0));
-        if hit { solid(1) } else { solid(2) }
-    } else if (wrap(u, 32.0) < 16.0) ^ (wrap(v, 32.0) < 16.0) { solid(2) } else { solid(1) }
+fn flat_pat(ceil: bool, pat: usize, u: f64, v: f64) -> Mix {
+    let (a, b) = (wrap(u, 32.0) < 16.0, wrap(v, 32.0) < 16.0);
+    match (ceil, pat) {
+        (false, 0) => if a ^ b { solid(2) } else { solid(1) },
+        (false, _) => match (a, b) { (true, true) => solid(2), (false, false) => solid(1), _ => half(1, 2) },
+        (true, 0) => {
+            let star = |x: f64, y: f64| x.abs().powf(0.62) + y.abs().powf(0.62) < 7f64.powf(0.62);
+            let hit = star(centered(u - 8.0, 32.0), centered(v - 8.0, 32.0))
+                || star(centered(u - 24.0, 32.0), centered(v - 24.0, 32.0));
+            if hit { solid(1) } else { solid(2) }
+        }
+        (true, _) => {
+            let seam = centered(u + v, 32.0).abs().min(centered(u - v, 32.0).abs());
+            if seam < 3.0 { solid(1) } else { solid(2) }
+        }
+    }
 }
 
 /// Resolves a supersampled mix plus fog into one color role.
@@ -128,7 +137,7 @@ pub fn wall(pat: usize, sc: usize, rc: usize, u: f64, v: f64, slope: usize) -> T
 
 /// th: view angle folded into a quarter turn; tc: left, middle or right of the screen;
 /// row: tiles from the horizon; u, v: phases 0..16 of the 32-unit pattern.
-pub fn flat(ceil: bool, th: usize, tc: usize, row: usize, hc: usize, u: usize, v: usize) -> Tile {
+pub fn flat(ceil: bool, pat: usize, th: usize, tc: usize, row: usize, hc: usize, u: usize, v: usize) -> Tile {
     let phi = ((th as f64 + 0.5) * 90.0 / TH_CLASSES as f64 - 45.0).to_radians();
     let (s, c) = phi.sin_cos();
     let t0 = (tc as f64 - 1.0) * 0.66;
@@ -140,7 +149,7 @@ pub fn flat(ceil: bool, th: usize, tc: usize, row: usize, hc: usize, u: usize, v
     let (uc, vc) = ((u as f64 + 0.5) * 2.0, (v as f64 + 0.5) * 2.0);
     paint(|y| fog_at(zf(y)), |x, y| {
         let (uu, vv) = at(zf(y), t0 + x / FX);
-        flat_pat(ceil, uc + uu - u0, vc + vv - v0)
+        flat_pat(ceil, pat, uc + uu - u0, vc + vv - v0)
     })
 }
 

@@ -1,5 +1,5 @@
 # One character per cell. A cell is 64 height units wide. Steps up to 24 can be walked.
-# open:  char floor ceiling floor-color ceiling-color step-pattern/color
+# open:  char floor ceiling floor-pattern/color ceiling-pattern/color step-pattern/color
 # solid: char pattern/color
 solid # hearts/mint
 solid S stripes/strawberry
@@ -7,19 +7,19 @@ solid B blocks/butter
 solid Q quilt/lavender
 solid H hearts/strawberry
 solid T stripes/mint
-open  . 32 128 strawberry lavender   blocks/butter
-open  p 56 128 mint       lavender   stripes/strawberry
-open  - 32 96  strawberry butter     hearts/strawberry
-open  , 32 176 strawberry lavender   blocks/butter
-open  m 8  176 lavender   lavender   stripes/strawberry
-open  o 48 128 butter     mint       hearts/lavender
-open  _ 40 104 butter     strawberry hearts/lavender
-open  : 32 144 mint       strawberry blocks/butter
-open  + 56 144 strawberry strawberry stripes/mint
-open  = 32 88  mint       butter     hearts/mint
+open  . 32 128 gingham/strawberry stars/lavender   blocks/butter
+open  p 56 128 checks/mint        stars/lavender   stripes/strawberry
+open  - 32 96  checks/strawberry  trellis/butter   hearts/strawberry
+open  , 32 176 checks/strawberry  stars/lavender   blocks/butter
+open  m 8  176 gingham/lavender   stars/lavender   stripes/strawberry
+open  o 48 128 gingham/butter     trellis/mint     hearts/lavender
+open  _ 40 104 gingham/butter     trellis/strawberry hearts/lavender
+open  : 32 144 gingham/mint       trellis/strawberry blocks/butter
+open  + 56 144 checks/strawberry  trellis/strawberry stripes/mint
+open  = 32 88  checks/mint        stars/butter     hearts/mint
 # Doors: ceiling = floor, plus the height it lifts to at the end.
-open  D 32 32  strawberry butter     hearts/strawberry 96
-open  E 32 32  mint       butter     hearts/mint       88
+open  D 32 32  checks/strawberry  trellis/butter   hearts/strawberry 96
+open  E 32 32  checks/mint        stars/butter     hearts/mint       88
 start 2.5 5.5 224
 # thing: imp, heart or star, then where
 thing star 1.5 1.5

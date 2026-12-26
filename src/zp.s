@@ -29,6 +29,7 @@ lv:       .res 1
 kx:       .res 1
 ky:       .res 1
 chrc:     .res 1
+fmat:     .res 1        ; the flat being drawn: palette in bits 7-6, pattern in bit 4
 fbank:    .res 1
 tbank:    .res 1
 uvbank:   .res 1

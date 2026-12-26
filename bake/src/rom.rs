@@ -12,9 +12,9 @@ pub const B_KAPPA: usize = 8; // boundary rows and slopes
 pub const B_LOGS: usize = 9;
 pub const B_STRIP: usize = 10; // 4 banks: wall texture steps down a column, plus wall tables
 pub const B_EDGE: usize = 14; // 3 banks, 6 pair/fog sets of 5 pages in each
-pub const B_FLOOR: usize = 17; // 15 banks
-pub const B_CEIL: usize = 32; // 15 banks
-pub const B_WALL: usize = 47; // 33 banks
+pub const B_CEIL: usize = 32; // 15 banks, and 15 more at PATTERN_STEP for the second pattern
+pub const B_FLOOR: usize = 47; // the same
+pub const PATTERN_STEP: usize = 64;
 pub const B_UV: usize = 80; // 2 banks: floor pattern position by row; v forward, v backward
 pub const B_CODE: usize = 82;
 
@@ -40,7 +40,7 @@ pub const W_RATIO: usize = 0x1600; // by lx or ly
 pub const W_STRIPE: usize = 0x1E00; // by wall index | u phase, 8 phases
 
 // CHR banks (4 KB) inside each half's 256 KB window. Flats: angle/side combination, plus 16
-// for the taller two height classes. Tile 0 of bank 0 is blank haze.
+// for the second pattern. Tile 0 of bank 0 is blank haze.
 pub const C_FLAT: usize = 0;
 pub const C_MISC: usize = 15;
 pub const C_STRIPE: usize = 31;
@@ -85,6 +85,9 @@ pub struct Rom {
     pub misc: Vec<paint::Tile>,
     pub report: String,
 }
+
+/// PRG bank of the walls' `n`th bank: 17 to 31, then 62 to 79.
+fn wall_prg(n: usize) -> usize { if n < 15 { 17 + n } else { 47 + n } }
 
 fn argmin(n: usize, f: impl Fn(usize) -> f64) -> usize {
     (0..n).min_by(|&a, &b| f(a).total_cmp(&f(b))).unwrap()
@@ -219,15 +222,16 @@ pub fn build() -> Rom {
         }
     }
 
-    // Floors and ceilings: angle, side, height class -> 8 pages, one a row (the last two spare); two height classes per CHR bank
+    // Floors and ceilings: angle, side, height class -> 8 pages, one a row (the last two spare). Each pattern
+    // of an angle and side shares one CHR bank between its height classes.
     for ceil in [false, true] {
         let combos = paint::TH_CLASSES * paint::TC_CLASSES;
         let sets: Vec<_> = (0..combos * 2).into_par_iter().map(|g| {
-            let (th, tc) = (g / 2 / paint::TC_CLASSES, g / 2 % paint::TC_CLASSES);
+            let (th, tc, pat) = (g / 2 / paint::TC_CLASSES, g / 2 % paint::TC_CLASSES, g % 2);
             let mut items = Vec::new();
-            for hc in [g % 2 * 2, g % 2 * 2 + 1] {
+            for hc in 0..4 {
                 for row in PLAIN_ROWS..10 {
-                    for i in 0..256 { items.push(paint::flat(ceil, th, tc, row, hc, i >> 4, i & 15).to_vec()); }
+                    for i in 0..256 { items.push(paint::flat(ceil, pat, th, tc, row, hc, i >> 4, i & 15).to_vec()); }
                 }
             }
             let plain: Vec<_> = (0..=paint::PLAIN_LEVELS).rev().map(|l| paint::plain(ceil, l).to_vec()).collect();
@@ -237,8 +241,8 @@ pub fn build() -> Rom {
         for (g, set) in sets.iter().enumerate() {
             let _ = writeln!(report, "{} {g}: {} tiles, error {:.3}", if ceil { "ceil" } else { "floor" }, set.tiles.len(), set.mean_error);
             for (n, t) in set.tiles.iter().enumerate() { put_tile(&mut chr, half + C_FLAT + g / 2 + g % 2 * 16, n, t); }
-            for (i, rows) in set.index.chunks(set.index.len() / 2).enumerate() {
-                prg[(bank + g / 2) * BANK + (g % 2 * 2 + i) * 2048..][..rows.len()].copy_from_slice(rows);
+            for (hc, rows) in set.index.chunks(set.index.len() / 4).enumerate() {
+                prg[(bank + g / 2 + g % 2 * PATTERN_STEP) * BANK + hc * 2048..][..rows.len()].copy_from_slice(rows);
             }
         }
     }
@@ -292,10 +296,10 @@ pub fn build() -> Rom {
                     // A combination's pages stay inside one 8 KB bank.
                     if next_page % 32 + pages > 32 { next_page = next_page.next_multiple_of(32); }
                     let w = pat * 48 + rc * 16 + sc;
-                    wall_bank[w] = 0x80 | (B_WALL + next_page / 32) as u8;
+                    wall_bank[w] = 0x80 | wall_prg(next_page / 32) as u8;
                     wall_chr[w] = cbank as u8;
                     wall_page[w] = 0xA0 + (next_page % 32) as u8;
-                    let at = B_WALL * BANK + next_page * 256;
+                    let at = wall_prg(next_page / 32) * BANK + next_page % 32 * 256;
                     prg[at..at + pages * 256].copy_from_slice(&set.index[from..from + pages * 256]);
                     from += pages * 256;
                     next_page += pages;
@@ -305,7 +309,7 @@ pub fn build() -> Rom {
     }
     let _ = writeln!(report, "wall banks used: {}", next_page.div_ceil(32));
 
-    assert!(B_WALL + next_page.div_ceil(32) <= B_UV, "walls need {} banks", next_page.div_ceil(32));
+    assert!(wall_prg(next_page.div_ceil(32) - 1) < B_UV, "walls need {} banks", next_page.div_ceil(32));
     for bank in B_STRIP..B_STRIP + 4 {
         let b = &mut prg[bank * BANK..][..BANK];
         b[W_PAGE..][..192].copy_from_slice(&wall_page);

@@ -37,8 +37,8 @@ fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usi
             let (r, c) = (at / COLS, at % COLS);
             let bank = (f.ex[at] & 63) as usize + if r >= ROWS / 2 { 64 } else { 0 };
             if f.ex[at] & 63 == rom::C_MISC as u8 {
-                // Misc tiles are added when the cartridge is written.
-                let t = rom.misc[f.nt[at] as usize];
+                // The haze levels, then a blank tile, which is only added when the cartridge is written.
+                let t = rom.misc.get(f.nt[at] as usize).unwrap_or(&[0; 64]);
                 for p in 0..64 * zoom * zoom {
                     let (x, y) = (p % (8 * zoom), p / (8 * zoom));
                     let rgb = nes::RGB[nes::BG[(f.ex[at] >> 6) as usize][t[y / zoom * 8 + x / zoom] as usize] as usize];
@@ -86,7 +86,7 @@ fn art_sheet(path: &str) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        return eprintln!("usage: bake look|expect|cart LEVEL OUTPUT, or bake art OUTPUT");
+        return eprintln!("usage: bake look|holes|expect|cart LEVEL OUTPUT, or bake art OUTPUT");
     }
     if args[1] == "art" { return art_sheet(&args[2]); }
     let map = map::Map::load(&args[2]);
@@ -107,6 +107,26 @@ fn main() {
     };
     match args[1].as_str() {
         "look" => sheet(&rom, &map, out, &views(12), 3, 2),
+        // Views of every open cell with tiles that nothing draws
+        "holes" => {
+            let mut views = 0;
+            let mut bad = 0;
+            for at in 0..24 * 24i32 {
+                let (x, y) = (at % 24, at / 24);
+                let s = map.sector(map.at(x, y));
+                if s.solid || s.lift != 0 { continue; }
+                for (fx, fy) in [(20, 40), (90, 90), (128, 230), (166, 171), (236, 100)] {
+                    for t in 0..32 {
+                        let pose = Pose { x: x * 256 + fx, y: y * 256 + fy, theta: (t * 8 + fx % 8) as u8, eye: s.floor + 38 + t % 7 };
+                        let f = sim::render(&rom, &map, pose);
+                        let n = (0..COLS * ROWS).filter(|i| geom::VIEW.contains(&(i % COLS)) && !f.drawn[*i]).count();
+                        views += 1;
+                        if n > 0 { bad += 1; if bad < 9 { println!("{n} undrawn at {:.2} {:.2} {}", pose.x as f64 / 256.0, pose.y as f64 / 256.0, pose.theta); } }
+                    }
+                }
+            }
+            println!("{bad} of {views} views have undrawn tiles");
+        }
         // Poses and the picture each should give, for tests/parity.py
         "expect" => {
             let mut text = String::new();

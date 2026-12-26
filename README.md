@@ -18,7 +18,7 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 ## How it draws
 
 - The level is a 24×24 grid. Every cell is solid wall or has its own floor height, ceiling height, and colors.
-- Floors are checkered and ceilings are starry, each in four color sets. Walls and steps come in stripes, hearts, blocks, and quilting.
+- Floors come in checks or gingham, and ceilings in stars or a trellis. Walls and steps come in stripes, hearts, blocks, and quilting. Everything has four color sets.
 - One ray is cast for each 8-pixel column, 28 in all. Distances are kept as logarithms, so projecting an edge takes one addition and one table lookup.
 - The picture is built from 8×8 tiles that `bake` draws ahead of time on a PC. The console picks the tile, its bank, and its palette for every spot of every picture.
 - The MMC5's extended attributes give each tile its own palette and bank. A scanline interrupt switches banks at the horizon, so the top and bottom halves have 16,384 tiles each to choose from.
@@ -53,6 +53,7 @@ web/pack.py "a sentence about speed" "a sentence about copied columns"
 The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`. They were written with MesenCE. The two that film also need `ffmpeg`.
 
 - `tests/parity.py` compares 120 pictures, tile for tile, with a simulator on the PC.
+- `project-data/target/release/bake holes levels/star-cafe.txt x` looks for tiles that nothing draws, in 43,360 views.
 - `tests/sight.py` puts an imp at 240 known spots and checks that the game sees it there.
 - `tests/sweep.py` plays from every open cell in 16 directions and counts video frames per picture. `sweep.py 8 crowd` does it with four imps in front of you.
 - `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound.

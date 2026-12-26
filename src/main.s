@@ -14,6 +14,8 @@
 
 .segment "DATA"
     .incbin "data.bin"
+.segment "DATA2"
+    .incbin "data2.bin"
 .segment "CHR"
     .incbin "chr.bin"
 .segment "LEVEL"

@@ -1,16 +1,16 @@
 //! Level data: sectors and the cell grid, read from a text file.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WallMat { pub pat: u8, pub pal: u8 }
+pub struct Mat { pub pat: u8, pub pal: u8 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sector {
     pub floor: i32,
     pub ceil: i32,
-    pub floor_mat: WallMat,
-    pub ceil_mat: WallMat,
+    pub floor_mat: Mat,
+    pub ceil_mat: Mat,
     /// Shown on steps up into this sector and drops down from its ceiling.
-    pub riser: WallMat,
+    pub riser: Mat,
     pub solid: bool,
     /// Doors: the ceiling's height once open. 0 for everything else.
     pub lift: i32,
@@ -29,15 +29,17 @@ pub struct Map {
 }
 
 const PATTERNS: [&str; 4] = ["stripes", "hearts", "blocks", "quilt"];
+const FLOORS: [&str; 2] = ["checks", "gingham"];
+const CEILINGS: [&str; 2] = ["stars", "trellis"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 
 fn index(list: &[&str], name: &str) -> u8 {
     list.iter().position(|n| *n == name).unwrap_or_else(|| panic!("unknown name in level: {name}")) as u8
 }
 
-fn wall(text: &str) -> WallMat {
+fn mat(patterns: &[&str], text: &str) -> Mat {
     let (pat, color) = text.split_once('/').expect("pattern/color");
-    WallMat { pat: index(&PATTERNS, pat), pal: index(&COLORS, color) }
+    Mat { pat: index(patterns, pat), pal: index(&COLORS, color) }
 }
 
 impl Map {
@@ -47,22 +49,21 @@ impl Map {
 
     pub fn load(path: &str) -> Map {
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-        let none = WallMat { pat: 0, pal: 0 };
+        let none = Mat { pat: 0, pal: 0 };
         let blank = Sector { floor: 0, ceil: 0, floor_mat: none, ceil_mat: none, riser: none, solid: true, lift: 0 };
         let mut map = Map { w: 0, h: 0, cells: Vec::new(), sectors: vec![blank; 128], start: (0, 0, 0), things: Vec::new() };
         let mut lines = text.lines().filter(|l| !l.starts_with("# "));
         for line in lines.by_ref() {
             let f: Vec<&str> = line.split_whitespace().collect();
             let num = |i: usize| f[i].parse::<f64>().expect("number");
-            let flat = |i: usize| WallMat { pat: 0, pal: index(&COLORS, f[i]) };
             match f.first() {
                 Some(&"solid") => {
-                    let m = wall(f[2]);
+                    let m = mat(&PATTERNS, f[2]);
                     map.sectors[f[1].as_bytes()[0] as usize] = Sector { riser: m, ..blank };
                 }
                 Some(&"open") => map.sectors[f[1].as_bytes()[0] as usize] = Sector {
                     floor: num(2) as i32, ceil: num(3) as i32,
-                    floor_mat: flat(4), ceil_mat: flat(5), riser: wall(f[6]), solid: false,
+                    floor_mat: mat(&FLOORS, f[4]), ceil_mat: mat(&CEILINGS, f[5]), riser: mat(&PATTERNS, f[6]), solid: false,
                     lift: f.get(7).map_or(0, |v| v.parse().expect("number")),
                 },
                 Some(&"start") => map.start = ((num(1) * 256.0) as i32, (num(2) * 256.0) as i32, num(3) as u8),

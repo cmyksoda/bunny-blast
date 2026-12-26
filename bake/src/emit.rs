@@ -136,6 +136,8 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     let put = |name: &str, data: &[u8]| std::fs::write(dir.join(name), data).unwrap();
     put("data.bin", &rom.prg[..B_CODE * BANK]);
+    // The second pattern's banks: ceilings, then floors
+    put("data2.bin", &rom.prg[(B_CEIL + PATTERN_STEP) * BANK..(B_FLOOR + 15 + PATTERN_STEP) * BANK]);
     put("fills.s", fills(rom).as_bytes());
     put("upload.s", (upload() + ".segment \"FILLC\"\n" + &copy()).as_bytes());
 
@@ -215,7 +217,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     }
     put("text.inc", text.as_bytes());
     for (n, v) in [("B_THETA", B_THETA), ("B_KAPPA", B_KAPPA), ("B_LOGS", B_LOGS), ("B_STRIP", B_STRIP), ("B_EDGE", B_EDGE),
-        ("B_FLOOR", B_FLOOR), ("B_CEIL", B_CEIL), ("B_WALL", B_WALL), ("P_LX", P_LX),
+        ("B_FLOOR", B_FLOOR), ("B_CEIL", B_CEIL), ("PATTERN_STEP", PATTERN_STEP), ("P_LX", P_LX),
         ("B_UV", B_UV), ("W_PAGE", W_PAGE), ("W_BANK", W_BANK), ("W_CHR", W_CHR), ("W_RATIO", W_RATIO), ("W_LO", W_LO), ("W_HI", W_HI), ("W_STRIPE", W_STRIPE),
         ("ROW0", ROW0), ("PATTERN_ROWS", 10 - PLAIN_ROWS), ("COL_FIRST", VIEW.start), ("COL_LAST", VIEW.end - 1), ("S_FAR", S_FAR), ("THIN", crate::sim::THIN as usize), ("PLAIN_FOG", crate::sim::PLAIN_FOG as usize), ("C_MISC", C_MISC), ("C_SPRITES", C_SPRITES), ("T_OCT", T_OCT), ("T_M", T_M), ("T_LX", T_LX),
         ("T_LY", T_LY), ("T_KX", T_KX), ("T_KY", T_KY), ("T_LU", T_LU), ("T_LV", T_LV)] {
@@ -233,11 +235,11 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     lv.extend((0..576).map(|i| cells[i % 24 * 24 + i / 24]));
     let mut cols = vec![0u8; 9 * 64];
     // Two sectors share a floor when height and pattern match; no boundary is drawn between them.
-    let same = |f: &dyn Fn(&Sector) -> (i32, WallMat), c: u8| open.iter().position(|&o| f(map.sector(o)) == f(map.sector(c))).unwrap_or(0) as u8;
+    let same = |f: &dyn Fn(&Sector) -> (i32, Mat), c: u8| open.iter().position(|&o| f(map.sector(o)) == f(map.sector(c))).unwrap_or(0) as u8;
     for (list, base) in [(&open, 0), (&solid, 48)] {
         for (i, &c) in list.iter().enumerate() {
             let s = map.sector(c);
-            for (k, v) in [s.floor as u8, s.ceil as u8, s.floor_mat.pal << 6, s.ceil_mat.pal << 6, s.riser.pat * 48, s.riser.pal << 6,
+            for (k, v) in [s.floor as u8, s.ceil as u8, s.floor_mat.pal << 6 | s.floor_mat.pat << 4, s.ceil_mat.pal << 6 | s.ceil_mat.pat << 4, s.riser.pat * 48, s.riser.pal << 6,
                     same(&|s| (s.floor, s.floor_mat), c), same(&|s| (s.ceil, s.ceil_mat), c), s.lift as u8].into_iter().enumerate() {
                 cols[k * 64 + base + i] = v;
             }

@@ -318,10 +318,10 @@ column:
     clc
     adc combo0
     sta chrc
-    adc #$80 | B_FLOOR
-    sta fbank
-    adc #B_CEIL - B_FLOOR
+    adc #$80 | B_CEIL
     sta tbank
+    adc #B_FLOOR - B_CEIL
+    sta fbank
 @side:
     lda (p_m),y
     sta m
@@ -667,7 +667,22 @@ event:
     bcs @out
     lda topy
     cmp boty
+    bcs @met
 @out:
+    rts
+@met:                           ; each is what the other's waiting edge was waiting for
+    lda tpal
+    sta spal
+    lda tpf
+    and #16
+    beq :+
+    jsr resolve_bot_wall
+    jmp :++
+:   jsr resolve_bot_flat
+:   lda bpal
+    sta spal
+    jsr resolve_top_flat
+    sec
     rts
 
 ; Is there a step up into `new` that shows? Carry clear: yes, its top edge is at `stepy`.
@@ -883,16 +898,27 @@ project:
     adc #1
     .endif
     .endrepeat
-    lda cache
-:   and #16
-    ora chrc
-    ora spal
+:   lda chrc
+    ora fmat
     sta exv
+.endmacro
+
+; Maps the tile numbers of this column and pattern: the second pattern's banks sit PATTERN_STEP higher.
+.assert PATTERN_STEP = 16 << 2 && ((B_FLOOR + 14) | (B_CEIL + 14)) & PATTERN_STEP = 0, error
+.macro PATTERN_BANK bank
+    lda fmat
+    and #16
+    asl
+    asl
+    ora bank
+    sta $5115
 .endmacro
 
 ; Floor of sector X from the open bottom up to screen y `ny`. lh = its log height.
 fill_floor:
     lda fpal,x
+    sta fmat
+    and #$C0
     sta spal
     bit bpf
     bmi :+
@@ -920,8 +946,7 @@ fill_floor:
     FLAT_SCALE
     lda fpage,y
     FLAT_PAGES fpf, fbase
-    lda fbank
-    sta $5115
+    PATTERN_BANK fbank
     lda uvbank
     sta $5114
     ldx col
@@ -969,6 +994,8 @@ leave_bot:
 
 fill_ceil:
     lda cpal,x
+    sta fmat
+    and #$C0
     sta spal
     bit tpf
     bmi :+
@@ -997,8 +1024,7 @@ fill_ceil:
     FLAT_SCALE
     lda cpage,y
     FLAT_PAGES fpc, cbase
-    lda tbank
-    sta $5115
+    PATTERN_BANK tbank
     lda uvbank
     sta $5114
     ldx col
