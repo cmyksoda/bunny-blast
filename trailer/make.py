@@ -4,7 +4,7 @@ With frame numbers, saves those as pictures next to OUT.mp4 instead."""
 import math, os, random, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from girls import jaxi, mio, together
+from girls import jaxi, jaxi_side, mio, mio_side, together
 from pixels import Sprite, rgba
 
 clips, fonts, out = sys.argv[1:4]
@@ -339,8 +339,10 @@ MADE = [
 STAGE = np.empty((180, 320, 3), np.uint8)
 STAGE[:] = rgb(HAZE)
 cloth(STAGE, 142)
-WALK = 132
-JOIN = WALK + 26
+WALK = 150  # they walk in, stop to look at each other, then turn to the camera hand in hand
+TURN = WALK + 54
+JOIN = TURN + 34
+STRIDE = 7  # stage pixels in one phase of the walk, so the feet don't slide
 MIO_X, JAXI_X, FLOOR = 76, 136, 155
 GIRLS = {}
 
@@ -366,17 +368,29 @@ POPS = [
 
 def ending(f):
     px = STAGE.copy()
+
+    def pair(left, right, far=0, hop=0):
+        paste(px, left, MIO_X - far, FLOOR - 105 - hop)
+        paste(px, right, JAXI_X + far, FLOOR - 104 - hop)
+
     if f < WALK:
         go = f / WALK
         far = round((1 - (go * 1.1 - go**11 * 0.1)) * 190)
-        beat = f // 9
-        step, hop = (0, 0) if beat % 2 else (1 + beat // 2 % 2, 1)
-        paste(px, girl(mio, "open", step), MIO_X - far, FLOOR - 105 - hop)
-        paste(px, girl(jaxi, "open", step), JAXI_X + far, FLOOR - 104 - hop)
+        steps = (far + STRIDE // 2) // STRIDE
+        phase = (1 - steps) % 4 if steps else 4
+        pair(girl(mio_side, "open", phase), girl(jaxi_side, "open", phase), far, phase % 2)
+    elif f < TURN:
+        t = f - WALK
+        look = "shut" if 10 <= t < 17 else "happy" if t >= 24 else "open"
+        if t >= 24:  # a heart pops up between them
+            paste(px, heart_art("#e8385c"), 160, round(90 - 11 * ease((t - 24) / 24)))
+        pair(girl(mio_side, look, 4), girl(jaxi_side, look, 4))
+    elif f < TURN + 18:
+        t = f - TURN
+        hop = 2 if t < 5 else 3 if t < 9 else 1 if t < 12 else 0
+        pair(girl(mio, "open"), girl(jaxi, "open"), hop=hop)
     elif f < JOIN:
-        look = "shut" if WALK + 8 < f < WALK + 16 else "open"
-        paste(px, girl(mio, look), MIO_X, FLOOR - 105)
-        paste(px, girl(jaxi, look), JAXI_X, FLOOR - 104)
+        paste(px, BOTH["open"], MIO_X, FLOOR - 105)
     else:
         t = f - JOIN
         for side, speed, wait, color in POPS:  # hearts rise from behind the two of them
@@ -397,16 +411,41 @@ def ending(f):
 # ---------------------------------------------------------------- putting it together
 
 WIPE = 15
-YY, XX = np.mgrid[0 : H // 4, 0 : W // 4]
-YY, XX = (YY - 135 + 0.5) / 135, abs(XX - 240 + 0.5) / 135
+FULL = 1300  # half a heart's width, about, when it covers the whole screen
+RIM = 26
 
 
-def heart_hole(size):
-    """A heart in the middle of the screen; 3.6 covers it all"""
-    if size <= 0:
-        return np.zeros(XX.shape, bool)
-    x, y = XX / size, YY / size
-    return (np.hypot(x - 0.47, y + 0.3) < 0.53) | ((y > -0.12) & (x * 0.78 + y * 0.63 < 0.6))
+def curve(a, b, c, d):
+    t = np.linspace(0, 1, 60)[:, None]
+    return (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t**3 * d
+
+
+def heart_shape():
+    """Down the right side from the notch to the tip, then back up the left"""
+    points = [(0, -0.55), (0.12, -0.88), (0.38, -1.04), (0.64, -1.02), (1.0, -1.0), (1.22, -0.72)]
+    points += [(1.19, -0.36), (1.15, 0.16), (0.62, 0.58), (0.16, 0.94), (0.09, 0.995)]
+    points = np.array(points + [(0.04, 1.01), (0, 1.01)])
+    right = np.concatenate([curve(*points[i : i + 4]) for i in range(0, 12, 3)])
+    return np.concatenate([right, (right * (-1, 1))[::-1]])
+
+
+HEART = heart_shape()
+
+
+def heart_masks(size):
+    """How much of each pixel is inside a heart, and inside it and its rim; 1 covers the screen"""
+    fine = 3
+    im = Image.new("L", (W * fine, H * fine))
+    points = [tuple(p) for p in (HEART * size * FULL + (W / 2, H / 2)) * fine]
+    draw = ImageDraw.Draw(im)
+    draw.polygon(points, 255)
+    share = lambda: np.asarray(im.reduce(fine), np.float32)[..., None] / 255
+    inside = share()
+    r = RIM * min(size * 6, 1) * fine
+    draw.line(points, 255, round(r * 2))
+    for x, y in points:
+        draw.ellipse((x - r, y - r, x + r, y + r), 255)
+    return inside, share()
 
 
 def scene(n):
@@ -424,7 +463,9 @@ def frame(n):
         d = n - cut
         if -WIPE <= d < WIPE:
             k = (-d if d < 0 else d + 1) / WIPE
-            px[grow(~heart_hole(3.6 * k * k), 4)] = rgb(PINK)
+            hole, rim = heart_masks(k * k)
+            px = px * hole + 255 * (rim - hole) + rgb(PINK) * (1 - rim)
+            px = (px + 0.5).astype(np.uint8)
     if n >= TOTAL - 24:
         px = (px * ((TOTAL - 1 - n) / 24) + rgb(HAZE) * (1 - (TOTAL - 1 - n) / 24)).astype(np.uint8)
     return px

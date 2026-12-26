@@ -97,7 +97,10 @@ def face(s, c, look):
         s.art(x, 50, ["bbbbb", ".bbb."], {"b": BLUSH})
     if look == "happy":
         s.art(
-            41, 50, ["M..M..M", ".MMMMM.", ".MtttM.", "..MMM.."], {"M": "#a5304c", "t": "#ff8fa0"}
+            41,
+            50,
+            ["M..M..M", ".MMMMM.", ".MtttM.", "..MMM.."],
+            {"M": "#a5304c", "t": "#ff8fa0"},
         )
     else:
         s.art(41, 51, ["M..M..M", ".MM.MM."], {"M": "#a5304c"})
@@ -303,6 +306,21 @@ def stick(s, top, bottom, half, color, shade):
     s.fill(mask, color, LINE, [shade(middle)])
 
 
+def needle_head(s, x):
+    """The gold heart on Mio's needle, with her thread through its eye"""
+    heart(s, x, 39, 8, GOLD, GOLD_LOW, GOLD_LIGHT, LINE)
+    hole = [".oo.oo.", "ooooooo", "ooooooo", ".ooooo.", "..ooo..", "...o..."]
+    left = round(x - 3.5)
+    s.art(left, 35, hole, {"o": GOLD_LOW})
+    s.art(left, 36, hole[:-1], {"o": "#fff3fb"})
+    thread = [(0, 39.5), (-6.5, 42), (-9.5, 50), (-9, 64), (-11, 73)]
+    s.fill(s.stroke([(x + a, y) for a, y in thread], [0.8]), RED)
+    beads = (47.5, "#ff7cc6", "#ffd3ec"), (56.5, "#7fe3c0", "#dcfff0"), (65.5, "#b9a2f2", "#efe8ff")
+    for y, bead, light in beads:
+        a = x - (10 if y == 56.5 else 9)
+        s.fill(s.ellipse(a, y, 2.6, 2.6), bead, LINE, [(s.ellipse(a - 0.8, y - 0.8, 1, 1), light)])
+
+
 def mio(look="open", step=0, reach=False, only=None):
     """`only`: "tail", "body" or "hand", to layer two girls standing together"""
     s, c = Sprite(W, H, 16, 1), MIO
@@ -400,18 +418,7 @@ def mio(look="open", step=0, reach=False, only=None):
     free_arm(s, c, 1, reach)
     # the needle, with her thread through its eye
     stick(s, (9, 46), (29, 84), 1, GOLD, lambda x: (s.x > x, GOLD_LOW))
-    heart(s, 7.5, 39, 8, GOLD, GOLD_LOW, GOLD_LIGHT, LINE)
-    hole = [".oo.oo.", "ooooooo", "ooooooo", ".ooooo.", "..ooo..", "...o..."]
-    s.art(4, 35, hole, {"o": GOLD_LOW})
-    s.art(4, 36, hole[:-1], {"o": "#fff3fb"})
-    s.fill(s.stroke([(7.5, 39.5), (1, 42), (-2, 50), (-1.5, 64), (-3.5, 73)], [0.8]), RED)
-    beads = (
-        (-1.5, 47.5, "#ff7cc6", "#ffd3ec"),
-        (-2.5, 56.5, "#7fe3c0", "#dcfff0"),
-        (-1.5, 65.5, "#b9a2f2", "#efe8ff"),
-    )
-    for x, y, bead, light in beads:
-        s.fill(s.ellipse(x, y, 2.6, 2.6), bead, LINE, [(s.ellipse(x - 0.8, y - 0.8, 1, 1), light)])
+    needle_head(s, 7.5)
     sleeve_arm(s, c, -1, (30.9, 67), (23, 70))
     return s
 
@@ -496,6 +503,335 @@ def jaxi(look="open", step=0, reach=False, only=None):
     s.fill(s.ellipse(84, 50.5, 3.4, 1.9, -20) | s.ellipse(74, 48.5, 3.4, 1.9, 30), WHITE, LINE)
     heart(s, 81, 41.5, 8, "#ff66b8", "#d9489c", "#ffe0f2", LINE)
     sleeve_arm(s, c, 1, (57.1, 67), (66, 71.5))
+    return s
+
+
+# ---------------------------------------------------------------- from the side
+
+SIDE_EYE = [
+    ".OOOOOO",
+    "OOOOOOO",
+    "O.WWddd",
+    "..WWddd",
+    "..WWddd",
+    "..ddddd",
+    "..ddiid",
+    "..iiiWi",
+    "..iiWWi",
+    "...lll.",
+    "...OOO.",
+]
+SIDE_HAPPY = ["..OOO..", ".OOOOO.", "OO...OO", "O.....O"]
+SIDE_SHUT = ["O.....O", "OO...OO", ".OOOOO."]
+
+
+def side_legs(s, c, tall, phase):
+    """Four phases of a walk: a step, feet passing, the other step, feet passing.
+    Phase 4 is standing still."""
+    y = 88 + tall
+    spread, lift = ((7, 0), (0, 2.5), (7, 0), (0, 2.5), (-2, 0))[phase]
+    near = spread if phase == 0 else -spread
+    for x, up, far in (
+        (44 - near, lift * (phase == 1), True),
+        (44 + near, lift * (phase == 3), False),
+    ):
+        foot = y - up
+        s.fill(
+            s.stroke([(44, 74), (x, foot)], [3.2, 2.7]),
+            SKIN_LOW if far else SKIN,
+            LINE,
+            [(s.y < 84.5, SKIN_LOW)],
+        )
+        shoe = s.stroke([(x, foot), (x, foot + 6)], [3.2, 3.6]) | s.ellipse(
+            x + 2.4, foot + 6.8, 5.8, 3
+        )
+        shoe &= (s.y > foot) & (s.y < foot + 9.6)
+        low = c["dress_low"]
+        s.fill(
+            shoe,
+            low if far else c["dress"],
+            c["dress_dark"],
+            [
+                (s.y > foot + 7.6, low),
+                (s.ellipse(x + 3.5, foot + 5, 1.6, 0.9) & (not far), c["dress_light"]),
+            ],
+        )
+        s.fill(s.ellipse(x, foot, 4.2, 1.7), WHITE_LOW if far else WHITE, LINE)
+
+
+def side_face(s, c, look):
+    head = s.blob(
+        [
+            (42, 24),
+            (54, 26),
+            (60, 33),
+            (60.6, 40),
+            (62.4, 44.6),
+            (60.6, 47.4),
+            (59.6, 51),
+            (55, 55.6),
+            (47, 57),
+            (39, 54),
+            (34, 45),
+            (34, 32),
+        ]
+    )
+    s.fill(head, SKIN, LINE, [((s.y > 53.5) & (s.x < 58), SKIN_LOW)])
+    colors = {"O": LINE, "W": WHITE, "d": c["iris_low"], "i": c["iris"], "l": c["iris_light"]}
+    y, rows = {"happy": (43, SIDE_HAPPY), "shut": (45, SIDE_SHUT)}.get(look, (39, SIDE_EYE))
+    s.art(51, y, rows, colors)
+    s.art(48, 50, ["bbbbb", ".bbb."], {"b": BLUSH})
+    s.art(54, 51, ["M...M", ".MMM."], {"M": "#a5304c"})
+
+
+def side_ear(s, c, far):
+    if far:
+        s.fill(
+            s.poly([(48, 22), (51, 12), (56, 4), (58, 4), (60, 14), (60, 24)]), c["low"], c["dark"]
+        )
+        return
+    ear = s.poly([(33, 26), (34, 15), (38, 4), (40, 3), (46, 11), (50, 26)])
+    s.fill(
+        ear, c["hair"], c["dark"], [(s.poly([(30, 26), (34, 12), (38, 2), (37.5, 26)]), c["low"])]
+    )
+    s.fill(
+        s.poly([(38.5, 25), (39, 15), (40.5, 8.5), (44.5, 14), (46.5, 25)]),
+        "#ffb3c7",
+        None,
+        [(s.y > 15, "#f58aa8")],
+    )
+
+
+def side_body(s, c, trim, tall, phase, collar_bow, gem):
+    # the far arm swings with the step
+    swing = {0: -5, 2: 5}.get(phase, 0)
+    hand = (54 + swing, 71 - max(swing, 0) * 0.4)
+    s.fill(
+        s.stroke([(46, 62), (47.5 + swing * 0.5, 69), hand], [2.4, 2.5, 2.4])
+        | s.ellipse(*hand, 3, 2.9),
+        WHITE_LOW,
+        LINE,
+    )
+    side_legs(s, c, tall, phase)
+    dress(s, c, trim)
+    s.fill(
+        s.poly([(36.5, 56.5), (51.5, 56.5), (50.5, 68), (38, 68)]),
+        c["dress"],
+        c["dress_dark"],
+        [(s.x < 40, c["dress_low"])],
+    )
+    bow(s, 50.5, 60.6, False, *collar_bow)
+    heart(s, 50.5, 61, 2.5, *gem)
+
+
+def near_arm(s, c):
+    """The elbow points back, so the hand can hold the wand in front of her"""
+    s.fill(
+        s.stroke([(42, 63), (38, 69.5), (47, 73)], [2.7, 2.8, 2.5]),
+        WHITE,
+        LINE,
+        [(s.y > 71.5, WHITE_LOW)],
+    )
+    s.fill(s.ellipse(40.4, 65.4, 3.2, 2.4), c["dress_light"], c["dress_dark"])
+    s.fill(
+        s.ellipse(43, 60.6, 5, 4.4),
+        c["dress"],
+        c["dress_dark"],
+        [(s.y > 62, c["dress_low"]), (s.ellipse(43.5, 58.4, 1.8, 1.2), c["dress_light"])],
+    )
+
+
+def fist(s):
+    s.fill(s.ellipse(49, 73.4, 3.3, 3.1), WHITE, LINE, [(s.y > 74.8, WHITE_LOW)])
+
+
+def mio_side(look="open", phase=1):
+    """Walking to the right"""
+    s, c = Sprite(W, H, 16, 1), MIO
+    tail(s, c, -1, RED, "#6e0f33")
+    side_ear(s, c, True)
+    bow(s, 56, 15.5, True, RED, RED_LOW, RED_LIGHT, "#6e0f33")
+    back = s.blob(
+        [
+            (44, 15),
+            (31, 17),
+            (23, 28),
+            (21, 44),
+            (20, 60),
+            (17, 73),
+            (23, 81),
+            (30, 77),
+            (36, 81),
+            (41, 72),
+            (43, 56),
+            (50, 40),
+        ]
+    )
+    s.fill(
+        back,
+        c["back"],
+        c["dark"],
+        [
+            (s.stroke([(28, 46), (26, 62), (27, 75)], [1.2, 1.4, 0.6]), c["hair"]),
+            (s.stroke([(36, 56), (35, 68), (34, 76)], [1, 1.2, 0.6]), c["low"]),
+        ],
+    )
+    side_body(
+        s,
+        c,
+        (RED, RED_LOW, RED_LIGHT, "#6e0f33"),
+        3,
+        phase,
+        (RED, RED_LOW, RED_LIGHT, "#6e0f33"),
+        (GOLD, GOLD_LOW, GOLD_LIGHT, "#6e0f33"),
+    )
+    side_ear(s, c, False)
+    side_face(s, c, look)
+    front = s.poly(
+        [
+            (61, 37),
+            (61.5, 29),
+            (57, 20),
+            (50, 15.5),
+            (42, 14.5),
+            (32, 17),
+            (25, 25),
+            (22, 36),
+            (22, 50),
+            (26, 58),
+            (31, 50),
+            (34, 58),
+            (39, 61),
+            (43, 57),
+            (44, 46),
+            (45, 36),
+            (48, 31.5),
+            (50, 36),
+            (54, 31.5),
+            (57, 36.5),
+            (59, 31.5),
+        ]
+    )
+    s.fill(
+        front,
+        c["hair"],
+        c["dark"],
+        [
+            (
+                s.stroke([(25, 30), (24, 50)], [1.6, 1.4])
+                | s.stroke([(34, 40), (36, 56)], [0.8, 0.8]),
+                c["low"],
+            ),
+            (s.stroke([(37, 23.5), (43, 21.5), (50, 22.5)], [0.9, 1.3, 0.9]), c["light"]),
+        ],
+    )
+    hair_shadow(s, front)
+    near_arm(s, c)
+    stick(s, (17, 46), (55, 78), 1.5, GOLD, lambda x: (s.x > x, GOLD_LOW))
+    needle_head(s, 15.5)
+    fist(s)
+    return s
+
+
+def jaxi_side(look="open", phase=1):
+    """Walking to the right too; the picture gets flipped"""
+    s, c = Sprite(W, H, 8, 4), JAXI
+    tail(s, c, -1, "#7fe3c0", "#17605f")
+    side_ear(s, c, True)
+    bow(s, 56, 15.5, True, "#ff7cc6", "#d9489c", "#ffd3ec", "#8a1259")
+    wave = [(33, 34), (27, 43), (31, 51), (24, 60), (29, 69), (22, 77), (26, 85)]
+    back = s.blob([(44, 15), (31, 18), (25, 28), (25, 40), (34, 50), (46, 44)]) | s.stroke(
+        wave, [6, 6, 6, 5.6, 5, 3.6, 0.8]
+    )
+    s.fill(
+        back,
+        c["hair"],
+        c["dark"],
+        [
+            (
+                s.stroke([(x + 2.8, y) for x, y in wave[1:]], [1.1, 1.3, 1.3, 1.2, 0.9, 0.4]),
+                c["low"],
+            ),
+            (s.stroke([(x - 2.4, y) for x, y in wave[1:6]], [0.6, 0.8, 0.8, 0.8, 0.5]), c["light"]),
+        ],
+    )
+    side_body(
+        s,
+        c,
+        ("#a8f0cf", "#5cc7a6", "#dcfff0", "#17605f"),
+        0,
+        phase,
+        ("#7fe3c0", "#3fae90", "#dcfff0", "#17605f"),
+        ("#ff66b8", "#d9489c", "#ffe0f2", "#17605f"),
+    )
+    side_ear(s, c, False)
+    s.art(41, 10, ["gG", "GG"], {"G": GOLD_LOW, "g": GOLD_LIGHT})
+    side_face(s, c, look)
+    # this is her shaved side
+    short = s.poly(
+        [
+            (57, 19),
+            (30, 19),
+            (27, 28),
+            (28.5, 40),
+            (33.5, 49),
+            (38, 49.5),
+            (40.5, 45),
+            (45.5, 45.5),
+            (46.5, 39.5),
+            (49, 35.5),
+            (53.5, 32),
+            (55.5, 27),
+        ]
+    )
+    grain = (s.x.astype(int) * 3 + s.y.astype(int) * 5) % 7 == 0
+    s.fill(
+        short,
+        "#dfb274",
+        c["dark"],
+        [
+            (s.stroke([(28.5, 24), (30, 39), (36, 48)], [1.4, 1.4, 1]), "#c99653"),
+            (grain, "#c99653"),
+        ],
+    )
+    top = s.blob(
+        [
+            (61.5, 30),
+            (60, 23),
+            (53, 16),
+            (43, 13.5),
+            (32, 16),
+            (25.5, 24),
+            (25, 30),
+            (30, 26),
+            (37, 23.6),
+            (45, 22.6),
+            (53, 24.5),
+            (57.5, 29),
+        ]
+    )
+    s.fill(
+        top,
+        c["hair"],
+        c["dark"],
+        [
+            (
+                s.stroke(
+                    [(29, 23.5), (38, 20.4), (47, 19.8), (55, 22.5), (59.5, 27.5)],
+                    [0.6, 0.7, 0.7, 0.7, 0.6],
+                ),
+                c["low"],
+            ),
+            (s.stroke([(36, 18), (43, 16.6), (50, 17.6)], [0.6, 1, 0.6]), c["light"]),
+        ],
+    )
+    hair_shadow(s, top | short)
+    near_arm(s, c)
+    stick(s, (17, 48), (55, 78), 2.5, WHITE, lambda x: (s.x % 6 < 2.7, "#ff7cc6"))
+    s.fill(s.ellipse(11.5, 50.5, 3.4, 1.9, 20) | s.ellipse(21.5, 48.5, 3.4, 1.9, -30), WHITE, LINE)
+    heart(s, 14.5, 41.5, 8, "#ff66b8", "#d9489c", "#ffe0f2", LINE)
+    fist(s)
+    s.px = s.px[:, ::-1]
     return s
 
 
