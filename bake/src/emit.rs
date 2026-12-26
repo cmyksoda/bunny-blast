@@ -109,8 +109,8 @@ fn game_tables(dir: &Path) {
     bytes(&mut t, "sine", &wave(127.0));
     bytes(&mut t, "bob", &wave(3.4));
     bytes(&mut t, "sway", &wave(6.0));
-    // Scale of a thing by distance in 1/16 cells
-    bytes(&mut t, "zscale", &(0..256).map(|z| s_of_z((z as f64 + 0.5).max(4.0) / 16.0).round().clamp(0.0, 223.0) as u8).collect::<Vec<_>>());
+    // Scale of a thing by distance in 1/32 cells
+    bytes(&mut t, "zscale", &(0..256).map(|z| s_of_z((z as f64 + 0.5).max(8.0) / 32.0).round().clamp(0.0, 190.0) as u8).collect::<Vec<_>>());
     // Sideways screen distance for scale + log offset
     bytes(&mut t, "expx", &(0..512).map(|i| (px_per_unit(i as f64) * FX / FY).round().min(255.0) as u8).collect::<Vec<_>>());
     for (name, shift) in [("row24lo", 0), ("row24hi", 8)] { bytes(&mut t, name, &(0..24).map(|y| (0x7400 + y * 24 >> shift) as u8).collect::<Vec<_>>()); }

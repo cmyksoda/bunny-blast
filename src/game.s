@@ -44,7 +44,16 @@ sprpat:   .res 1
 sprattr:  .res 1
 sprs:     .res 1
 sprscale: .res 1
-nearer:   .res 1                ; log scale added for distances kept in finer steps
+nfound:   .res 1
+found_at: .res 1
+thing:    .res 1
+sinm:     .res 1                ; the view direction as sizes and signs
+sins:     .res 1
+cosm:     .res 1
+coss:     .res 1
+dxs:      .res 1                ; signs of a thing's offset
+dys:      .res 1
+sideways: .res 1
 cellp:    .res 2
 
 .bss
@@ -57,9 +66,12 @@ yhi:      .res THINGS
 state:    .res THINGS
 timer:    .res THINGS
 love:     .res THINGS           ; hits an imp still needs
-see:      .res THINGS           ; scale this picture, 0 = out of sight
-seex:     .res THINGS
 seen:     .res THINGS           ; was in view last picture
+FOUND_MAX  = 8
+found:    .res FOUND_MAX        ; things in view: number, scale, screen column
+fscale:   .res FOUND_MAX
+fcol:     .res FOUND_MAX
+oamend:   .res 2                ; sprite bytes in use, by WRAM bank
 dstate:   .res 48               ; doors: 0 shut, 1 lifting, 2 open, 3 lowering
 dtimer:   .res 48
 pfloor:   .res 1                ; floor the player stands on
@@ -229,6 +241,8 @@ hide_sprites:
     inx
     bne @one
     stx $2003
+    stx oamend
+    stx oamend+1
     lda #>OAM
     sta $4014
     rts
@@ -267,7 +281,7 @@ new_game:
     lda #0
     sta state,x
     sta timer,x
-    sta see,x
+    sta seen,x
     lda #2
     sta love,x
     lda kind,x
@@ -1153,17 +1167,62 @@ trigger:
 
 ; Fills the sprite page for the picture that was just drawn.
 draw_sprites:
-    lda #0
+    jsr put_wand
+    lda #WAND_SPRITES*4
     sta oami
+    lda #$FF
+    sta target
+    jsr find_things
+    ; nearest first, so they win the sprite slots
+@pick:
+    ldy nfound
+    beq @done
+    dey
+    lda #0
+    ldx #$FF
+@best:
+    cmp fscale,y
+    bcs :+
+    lda fscale,y
+    sty found_at
+    ldx found,y
+:   dey
+    bpl @best
+    txa
+    bmi @done
+    jsr draw_thing
+    ldy found_at
+    lda #0
+    sta fscale,y
+    lda oami
+    cmp #200
+    bcc @pick
+@done:
+    ; hide what the last picture in this page used beyond that
+    ldx wb
+    ldy oami
+    tya
+    pha
+@hide:
+    tya
+    cmp oamend,x
+    bcs @hidden
+    lda #$F8
+    sta OAM,y
+    iny
+    iny
+    iny
+    iny
+    bne @hide
+@hidden:
+    pla
+    sta oamend,x
+    rts
 
-    ; the wand sways with the steps
-    lda bobt
-    lsr
-    tay
-    lda sway,y
-    clc
-    adc #166
-    sta sprx
+; The wand and the aim always sit in the first slots. It sways with the steps.
+WAND_SPRITES = SPR_WAND_COLS * SPR_WAND_ROWS + 1
+
+put_wand:
     lda bobt
     tay
     lda bob,y
@@ -1172,178 +1231,215 @@ draw_sprites:
     clc
     adc #1
 :   clc
-    adc #176
-    sta sprbot
-    lda #1
-    sta sprattr
-    lda #255
-    sta sprs
-    lda #SPR_WAND
-    ldy firet
-    cpy #3
-    bcc :+
-    lda #SPR_WANDFIRE
-:   ldx #SPR_WAND_COLS
-    ldy #SPR_WAND_ROWS
-    jsr put_sprite
-    ; aim
-    lda #128
-    sta sprx
-    lda #100
-    sta sprbot
-    lda #SPR_AIM
-    ldx #1
-    ldy #1
-    jsr put_sprite
-
-    lda #$FF
-    sta target
-    ldx #THINGS-1
-@place:
-    lda #0
-    sta see,x
-    sta seen,x
-    lda kind,x
-    beq :+
-    jsr place_thing
-:   dex
-    bpl @place
-
-    ; nearest first, so they win the sprite slots
-@pick:
-    ldx #THINGS-1
-    ldy #$FF
-    lda #0
-@best:
-    cmp see,x
-    bcs :+
-    txa
+    adc #127
+    .repeat SPR_WAND_ROWS, r
+    .repeat SPR_WAND_COLS, c
+    sta OAM + (c*SPR_WAND_ROWS + r)*4
+    .endrepeat
+    .if r < SPR_WAND_ROWS-1
+    clc
+    adc #16
+    .endif
+    .endrepeat
+    lda bobt
+    lsr
     tay
-    lda see,y
-:   dex
-    bpl @best
-    tya
-    bmi @done
-    tax
-    jsr draw_thing
-    lda #0
-    sta see,x
-    lda oami
-    cmp #200
-    bcc @pick
-@done:
-    ; what's left of the page goes off screen
-    ldy oami
-    lda #$F8
-@hide:
-    sta OAM,y
-    iny
-    iny
-    iny
-    iny
-    bne @hide
+    lda sway,y
+    clc
+    adc #150
+    .repeat SPR_WAND_COLS, c
+    .repeat SPR_WAND_ROWS, r
+    sta OAM + (c*SPR_WAND_ROWS + r)*4 + 3
+    .endrepeat
+    .if c < SPR_WAND_COLS-1
+    clc
+    adc #8
+    .endif
+    .endrepeat
+    ldx #0
+    lda firet
+    cmp #3
+    bcc :+
+    ldx #SPR_WAND_COLS*SPR_WAND_ROWS
+:   .repeat SPR_WAND_COLS*SPR_WAND_ROWS, i
+    lda wand_tiles+i,x
+    sta OAM + i*4 + 1
+    .endrepeat
+    lda #1
+    .repeat WAND_SPRITES, i
+    sta OAM + i*4 + 2
+    .endrepeat
+    lda #92
+    sta OAM + (WAND_SPRITES-1)*4
+    lda #<(SPR_AIM*2) | (SPR_AIM >> 7)
+    sta OAM + (WAND_SPRITES-1)*4 + 1
+    lda #124
+    sta OAM + (WAND_SPRITES-1)*4 + 3
     rts
 
-; Scale and screen column of thing X.
-place_thing:
-    jsr relative
-    stx savend
-    ABS_CELLS relx
+.macro SPRITE_TILES first, count
+    .repeat count, i
+    .byte <((first+i)*2) | ((first+i) >> 7)
+    .endrepeat
+.endmacro
+wand_tiles:
+    SPRITE_TILES SPR_WAND, SPR_WAND_COLS*SPR_WAND_ROWS
+    SPRITE_TILES SPR_WANDFIRE, SPR_WAND_COLS*SPR_WAND_ROWS
+
+; A = |A * direction| for a direction split into size and sign, high byte only.
+.macro TIMES size
+    sta $5205
+    lda size
+    sta $5206
+    lda $5206
+.endmacro
+
+; dest = A with the sign of (s1 eor s2)
+.macro SIGNED s1, s2
     sta t0
-    ABS_CELLS rely
-    ora t0
-    ; to signed bytes: 1/16 cells, or 1/32 and 1/64 up close
-    ldy #4
-    ldx #0
-    cmp #8
-    bcc :+
-    jmp @behind
-:   cmp #4
-    bcs @shift
+    lda s1
+    eor s2
+    bpl :+
+    lda #0
+    sec
+    sbc t0
+    sta t0
+:   lda t0
+.endmacro
+
+; Lists the things in view with their scale and screen column.
+find_things:
+    lda #0
+    sta nfound
+    ; the view direction, as sizes and signs
+    ldy theta
+    ldx sine,y
+    stx sins
+    txa
+    bpl :+
+    eor #$FF
+:   asl
+    sta sinm
+    tya
+    clc
+    adc #64
+    tay
+    ldx sine,y
+    stx coss
+    txa
+    bpl :+
+    eor #$FF
+:   asl
+    sta cosm
+    ldx #THINGS-1
+@thing:
+    stx thing
+    lda #0
+    sta seen,x
+    lda kind,x
+    bne :+
+@skip:
+    dex
+    bpl @thing
+    rts
+:   ; offsets as size and sign; more than 7 cells away is all haze
+    lda xlo,x
+    sec
+    sbc px
+    sta relx
+    lda xhi,x
+    sbc px+1
+    sta dxs
+    bpl :+
+    eor #$FF
+    tay
+    lda relx
+    eor #$FF
+    sta relx
+    tya
+:   cmp #7
+    bcs @skip
+    sta relx+1
+    lda ylo,x
+    sec
+    sbc py
+    sta rely
+    lda yhi,x
+    sbc py+1
+    sta dys
+    bpl :+
+    eor #$FF
+    tay
+    lda rely
+    eor #$FF
+    sta rely
+    tya
+:   cmp #7
+    bcs @skip
+    sta rely+1
+    ; to one byte each: 1/32 cells, or 1/64 and 1/128 up close
+    ora relx+1
+    ldy #3
+    cmp #4
+    bcs :+
     dey
-    ldx #32
     cmp #2
-    bcs @shift
+    bcs :+
     dey
-    ldx #64
-@shift:
-    lsr relx+1
+:   sty t2
+:   lsr relx+1
     ror relx
     lsr rely+1
     ror rely
     dey
-    bne @shift
-    stx nearer
+    bne :-
     ; depth = dx*cos + dy*sin
-    lda theta
-    clc
-    adc #64
-    tay
-    ldx sine,y
     lda relx
-    jsr smul
-    sta tryx+1
-    lda t0
-    sta tryx
-    ldy theta
-    ldx sine,y
+    TIMES cosm
+    SIGNED dxs, coss
+    sta t1
     lda rely
-    jsr smul
-    tay
-    lda t0
+    TIMES sinm
+    SIGNED dys, sins
     clc
-    adc tryx
-    tya
-    adc tryx+1
-    bmi @back
-    cmp #7
-    bcs :+
-@back:
-    jmp @behind
-:   tay
+    adc t1
+    bmi @unseen
+    cmp #12
+    bcc @unseen
+    tay
+    ldx t2                      ; scale: one octave more for each finer step
     lda zscale,y
     sta sprs
     clc
-    adc nearer
+    adc zstep-1,x
     cmp #S_FAR
-    bcc @back
-    cmp #170
-    bcs @back
+    bcc @unseen
+    cmp #165
+    bcs @unseen
     sta sprscale
+    jmp @sideways
+@unseen:
+    ldx thing
+    jmp @skip
+@sideways:
     ; sideways = dy*cos - dx*sin
-    lda theta
-    clc
-    adc #64
-    tay
-    ldx sine,y
     lda rely
-    jsr smul
-    sta tryx+1
-    lda t0
-    sta tryx
-    lda theta
-    eor #$80
-    tay
-    ldx sine,y
+    TIMES cosm
+    SIGNED dys, coss
+    sta t1
     lda relx
-    jsr smul
-    tay
-    lda t0
-    clc
-    adc tryx
-    tya
-    adc tryx+1
-    php
+    TIMES sinm
+    SIGNED dxs, sins
+    eor #$FF
+    sec
+    adc t1
+    sta sideways
     bpl :+
     eor #$FF
-    clc
-    adc #1
-:   cmp #64                     ; to height units, for the log
+:   asl                         ; to height units, for the log
     bcc :+
-    lda #63
-:   asl
-    asl
-    tay
+    lda #255
+:   tay
     lda logt,y
     clc
     adc sprs
@@ -1355,32 +1451,41 @@ place_thing:
     sta cellp
     lda (cellp),y
     cmp #124
-    bcs @offside
-    plp
+    bcs @skip2
+    bit sideways
     bpl :+
     eor #$FF
-    clc
-    adc #1
 :   clc
     adc #128
-    ldx savend
-    sta seex,x
+    ldy nfound
+    sta fcol,y
     lda sprscale
-    sta see,x
+    sta fscale,y
+    lda thing
+    sta found,y
+    tax
+    lda #1
     sta seen,x
+    inc nfound
+    lda nfound
+    cmp #FOUND_MAX
+    bcs @full
+    jmp @skip
+@skip2:
+    ldx thing
+    jmp @skip
+@full:
     rts
-@offside:
-    plp
-@behind:
-    ldx savend
-    rts
+
+zstep: .byte 64, 32, 0
 
 ; Picks a size for thing X, stands it on its floor and draws it. Keeps X.
 draw_thing:
     stx savend
-    lda see,x
+    ldy found_at
+    lda fscale,y
     sta sprs
-    lda seex,x
+    lda fcol,y
     sta sprx
     ; its floor on screen
     ldy yhi,x
