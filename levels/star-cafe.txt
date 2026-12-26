@@ -25,7 +25,7 @@ start 2.5 5.5 224
 thing star 1.5 1.5
 thing heart 5.5 3.5
 thing imp 10.5 7.5
-thing imp 14.5 1.5
+thing imp 14.5 2.5
 thing star 11.5 10.5
 thing imp 18.5 3.5
 thing heart 21.5 7.5
@@ -42,8 +42,8 @@ map
 #.....##SSSSSSSSQQQQQQQQ
 #.....##S,,,,,,SQoooooQQ
 #...pp##S,,,,,,SQoooooQQ
-#...ppBD-,,mm,,B_oooooQQ
-#.....BD-,,mm,,B_ooQooQQ
+#...ppD--,,mm,,B_oooooQQ
+#.....D--,,mm,,B_ooQooQQ
 #.....##S,,mm,,SQooQooQQ
 #.....##S,,,,,,SQoooooQQ
 ####.###S,,,,,,SQoooooQQ

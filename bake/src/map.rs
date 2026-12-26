@@ -84,6 +84,29 @@ impl Map {
             map.cells.extend(row.bytes());
         }
         assert!(map.w == 24 && map.h == 24, "the ray code's map window needs 24 x 24 cells");
+        map.check_reach();
         map
+    }
+
+    /// Every open cell and every thing must be reachable on foot from the start.
+    fn check_reach(&self) {
+        let mut seen = vec![false; self.cells.len()];
+        let mut todo = vec![(self.start.0 >> 8, self.start.1 >> 8)];
+        while let Some((x, y)) = todo.pop() {
+            if std::mem::replace(&mut seen[y as usize * self.w + x as usize], true) { continue; }
+            let here = self.sector(self.at(x, y));
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                let there = self.sector(self.at(nx, ny));
+                let top = there.ceil.max(there.lift);
+                if !there.solid && there.floor - here.floor <= 24 && top - there.floor.max(here.floor) >= 50 { todo.push((nx, ny)); }
+            }
+        }
+        for (i, seen) in seen.iter().enumerate() {
+            let (x, y) = (i % self.w, i / self.w);
+            assert!(*seen || self.sector(self.cells[i]).solid, "cell {x},{y} can't be reached");
+        }
+        for (_, x, y) in &self.things {
+            assert!(!self.sector(self.at(x >> 8, y >> 8)).solid, "a thing at {},{} is inside a wall", x >> 8, y >> 8);
+        }
     }
 }

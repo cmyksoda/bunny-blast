@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Plays the ROM with scripted buttons, films it, and reports the pace.
-play.py out.mp4 "60 -" "10 start" "120 up" "40 up+left" ...   (video frames, then buttons)"""
+play.py out.mp4 "60 -" "10 start" "120 up" "40 up+left" "30 - 12.5 9.5 192" ...
+Each step: video frames, buttons, and optionally a spot to start from (cells, 0-255)."""
 import os, re, subprocess, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = f"{root}/project-data/build"
 out, script = sys.argv[1], [a.split() for a in sys.argv[2:]]
 sym = {m[2]: int(m[1], 16) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())}
 names = "late_column irq_upload px py theta hearts stars grumpy over frame_begin picture_on".split()
-lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in names) + "}\nSCRIPT={" + ",".join("{%s,{%s}}" % (n, ",".join(f"{b}=true" for b in k.split("+") if b != "-")) for n, k in script) + "}\n"
+lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in names) + "}\nSCRIPT={" + ",".join("{%s,{%s},{%s}}" % (n, ",".join(f"{b}=true" for b in k.split("+") if b != "-"), ",".join(at)) for n, k, *at in script) + "}\n"
 lua += """
 local mem = emu.memType.nesDebug
 local step, left, n, last, copies, pace, worst = 1, SCRIPT[1][1], 0, nil, 0, {}, 0
@@ -45,6 +46,12 @@ emu.addEventCallback(function()
       emu.stop(0) return
     end
     left = SCRIPT[step][1]
+    local at = SCRIPT[step][3]
+    if at[1] then
+      emu.write(SYM.px, math.floor(at[1] * 256) & 255, mem) emu.write(SYM.px + 1, math.floor(at[1]), mem)
+      emu.write(SYM.py, math.floor(at[2] * 256) & 255, mem) emu.write(SYM.py + 1, math.floor(at[2]), mem)
+      emu.write(SYM.theta, at[3], mem)
+    end
   end
 end, emu.eventType.endFrame)
 """
