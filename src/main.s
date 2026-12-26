@@ -38,6 +38,7 @@ VIEW_END     = 208              ; first blank line under the status bar
 TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
 ODD_QUOTA    = 2                ; odd columns there is time for from the tick before that
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
+PPUCTRL_OFF  = %00100000        ; with 8x8 ones the MMC5 forgets which tile banks came last
 PPUMASK_ON   = %00011110
 
 .segment "CODE"
@@ -78,6 +79,9 @@ reset:
 @v2:
     bit $2002
     bpl @v2
+
+    lda #PPUCTRL_OFF
+    sta $2000
 
     ; sprites live in the third CHR window; the register keeps those bits
     lda #C_SPRITES / 64
@@ -288,8 +292,8 @@ irq_view_end:
 irq_upload:
     lda #0
     sta $2001
-    lda #PPUCTRL_ON & $7F       ; no NMI in the middle of this, but keep the sprite size:
-    sta $2000                   ; the MMC5 picks tile banks by it
+    lda #PPUCTRL_OFF            ; no NMI in the middle of this
+    sta $2000
     lda #2
     sta $5104
     lda #UPLOAD_BANK

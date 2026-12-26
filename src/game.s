@@ -178,8 +178,9 @@ palettes:
     rts
 
 screen_off:
-    lda #0
+    lda #PPUCTRL_OFF
     sta $2000
+    lda #0
     sta $5204
     bit $2002
 :   bit $2002

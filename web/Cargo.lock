@@ -381,8 +381,6 @@ dependencies = [
 [[package]]
 name = "tetanes-core"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36cc59c9090c75eb9fe4e80c8e7148143d4a2d2c3139af85627f25da2f46b38b"
 dependencies = [
  "base64",
  "bincode",

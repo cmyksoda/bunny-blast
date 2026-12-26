@@ -1,0 +1,45 @@
+--- a/src/mapper/m005_exrom.rs
++++ b/src/mapper/m005_exrom.rs
+@@ -486,7 +486,6 @@
+     //   C=%11:    | $5128 | $5129 | $512A | $512B | $5128 | $5129 | $512A | $512B |
+     //             +-------+-------+-------+-------+-------+-------+-------+-------+
+     fn update_chr_banks(&self, memory: &mut Memory) {
+-        let hi = self.regs.chr_hi;
+         let banks = match self.chr_set {
+             ChrBank::Spr => &self.regs.chr_banks[0..8],
+             ChrBank::Bg => &self.regs.chr_banks[8..16],
+@@ -494,7 +493,7 @@
+         // $5130's two bits extend the bank *number*, which is counted in whatever window size the
+         // current CHR mode uses, so they are folded in before the shift down to 1K pages.
+         let map = |memory: &mut Memory, slot: usize, count: usize, bank: usize, shift: usize| {
+-            let base = (bank | hi) << shift;
++            let base = bank << shift;
+             for i in 0..count {
+                 let addr = ((slot + i) * Self::CHR_WINDOW) as u16;
+                 memory.map_chr(addr, Self::CHR_WINDOW, (base + i) as i32, Src::Chr);
+@@ -537,7 +536,7 @@
+             ChrMode::Bank2k => (banks[1 + (slot / 2) * 2], 1, 2),
+             ChrMode::Bank1k => (banks[slot], 0, 1),
+         };
+-        let page = ((bank | self.regs.chr_hi) << shift) + (slot % count);
++        let page = (bank << shift) + (slot % count);
+         page * Self::CHR_WINDOW + (addr as usize & (Self::CHR_WINDOW - 1))
+     }
+ 
+@@ -1134,7 +1133,7 @@
+             }
+             0x5120..=0x512B => {
+                 let bank = (addr - 0x5120) as usize;
+-                self.regs.chr_banks[bank] = val as usize;
++                self.regs.chr_banks[bank] = val as usize | self.regs.chr_hi;
+                 if addr < 0x5128 {
+                     self.last_chr_write = ChrBank::Spr;
+                 } else {
+@@ -1147,7 +1146,6 @@
+             0x5130 => {
+                 // [.... ..HH]  CHR Bank Hi bits
+                 self.regs.chr_hi = (val as usize & 0x03) << 8;
+-                self.update_chr_banks(memory);
+             }
+             0x5200 => {
+                 // [ES.T TTTT]    Split control
