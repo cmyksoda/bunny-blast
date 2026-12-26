@@ -26,16 +26,12 @@ load_level:
     lda #0
     sta wb
     sta $5113
-    lda #$80                    ; start
-    sta px
-    lda #1
-    sta px+1
-    lda #$CC
-    sta py
-    lda #7
-    sta py+1
-    lda #73
-    sta eye
+    ldx #4
+@start:
+    lda LEVEL_COLS+513,x
+    sta px,x                    ; px, py and theta are laid out like the level's start
+    dex
+    bpl @start
     rts
 
 ; Maps and ray code go into both WRAM banks, since either may be on show while drawing.

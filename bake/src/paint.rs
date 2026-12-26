@@ -151,6 +151,9 @@ pub fn plain(ceil: bool, level: usize) -> Tile {
     paint(|_| level as f64 / PLAIN_LEVELS as f64, |_, _| mix)
 }
 
+/// A wall too far away for its pattern.
+pub fn plain_wall(fog: f64) -> Tile { paint(|_| fog, |_, _| solid(2)) }
+
 /// Boundary tile. d: signed index into EDGE_DELTAS; y: boundary at the tile's center,
 /// from its top. The palette is the upper surface's when y >= 4.
 pub fn edge(top_half: bool, above: usize, below: usize, fog: f64, d: i32, y: i32) -> Tile {

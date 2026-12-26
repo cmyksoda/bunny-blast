@@ -176,6 +176,11 @@ pub fn build() -> Rom {
         }
     }
 
+    for level in 0..EDGE_FOGS {
+        let t = paint::plain_wall(level as f64 / EDGE_FOGS as f64);
+        for half in [0, 64] { put_tile(&mut chr, half + C_MISC, level, &t); }
+    }
+
     // Boundary tiles: pair (above, below) and fog -> 4 pages, two pair/fogs per CHR bank
     let sets: Vec<_> = (0..8).into_par_iter().map(|g| {
         let mut items = Vec::new();

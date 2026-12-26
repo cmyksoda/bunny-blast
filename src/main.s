@@ -29,6 +29,7 @@ UPLOAD_BANK = $80 | 86
 GAME_BANK   = $80 | 87
 SPLIT_LINE  = 94                ; horizon: tile sets change on the next line
 VIEW_END    = 207
+LATE        = 5                 ; ticks: just past the horizon of the third video frame
 PPUCTRL_ON  = %10100000         ; NMI, 8x16 sprites
 PPUMASK_ON  = %00011110
 
@@ -144,6 +145,8 @@ reset:
     cpx #16
     bne @thp
 
+    lda #LATE
+    sta late
     lda #1
     sta $5104
     lda #SPLIT_LINE
@@ -192,6 +195,7 @@ nmi:
     lda #SPLIT_LINE
     sta $5203
     inc vcount
+    inc ticks
     pla
 nmi_end:
     rti
@@ -209,29 +213,34 @@ irq:
     bne @delay
     lda #1
     sta $5130
-    lda ready
-    beq @out
-    lda vcount                  ; three video frames per picture, never fewer
-    sec
-    sbc lastup
-    cmp #2
-    bcc @out
+    inc ticks
     lda #VIEW_END
     sta $5203
     inc irqstep
-@out:
     pla
     tax
     pla
 split_end:
     rti
 
+irq_wait:
+    pla
+wait_end:
+    rti
+
 ; The new picture goes up while the screen is blanked below the view, then its attributes
 ; stay ahead of the beam.
 irq_upload:
+    lda ready
+    beq irq_wait
+    lda vcount                  ; three video frames per picture, never fewer
+    sec
+    sbc lastup
+    cmp #2
+    bcc irq_wait
     txa
     pha
-    ldx #15
+    ldx #12
 @edge:
     dex
     bne @edge
@@ -259,6 +268,7 @@ irq_upload:
     sta lastup
     lda #0
     sta irqstep
+    sta ticks
     sta $5130
     sta $2005
     sta $2005

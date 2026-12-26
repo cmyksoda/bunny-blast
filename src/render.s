@@ -67,15 +67,38 @@ render_frame:
     sta thbank
     lda #$FF
     sta sidec
-    lda #COL_LAST
+    ; Even columns first. If a busy view runs late, the odd ones copy them instead.
+    lda #COL_LAST-1
     sta col
-@column:
+@even:
     jsr column
+    dec col
     dec col
     lda col
     cmp #COL_FIRST
-    bcs @column
+    bcs @even
+    lda #COL_LAST
+    sta col
+@odd:
+    lda ready                   ; the last picture is still waiting its turn: plenty of time
+    bne @full
+    lda ticks
+    cmp late
+    bcs @late
+@full:
+    jsr column
+@next:
+    dec col
+    dec col
+    lda col
+    cmp #COL_FIRST
+    bcs @odd
     rts
+@late:
+    CODEBANK 83
+    ldx col
+    jsr copy_column
+    jmp @next
 
 ; Scale at the first 13 gridlines in each direction.
 gridlines:
@@ -630,8 +653,16 @@ riser_top:
     lda fh,x
     cmp fh,y
     bcs @out
+    lda lf,y
+    beq @above
+    clc
+    adc s
+    LOOKUP expf
+    jmp @have
+@above:                         ; higher than the eye
     lda fh,y
     jsr project
+@have:
     sta stepy
     clc
     adc #THIN
@@ -640,15 +671,27 @@ riser_top:
     rts
 
 lintel_bottom:
-    ldx new
-    ldy cur
-    lda ch,x
-    cmp ch,y
+    ldy new
+    ldx cur
+    lda ch,y
+    cmp ch,x
     bcs @out
-    jsr project
-    sta stepy
+    lda lc,y
+    beq @below
     clc
+    adc s
+    LOOKUP expc
+    jmp @have
+@below:                         ; lower than the eye
+    lda ch,y
+    jsr project
+    cmp #160
+    bcc @have
+    lda #159
+@have:
+    sta stepy
     lda topy
+    clc
     adc #THIN
     cmp stepy
 @out:
@@ -871,7 +914,7 @@ fill_riser:
     bcs @none
     pha
     tax
-    jsr wall_rows
+    jsr step_rows
     pla
     sta botend
 @none:
@@ -950,7 +993,7 @@ fill_lintel:
     stx savend
     sta botend
     ldx toprow
-    jsr wall_rows
+    jsr step_rows
     lda botend
     sta toprow
     lda savend
@@ -1141,6 +1184,19 @@ edge_floor_wall: EDGE_NOW 0
 edge_ceil_wall:  EDGE_NOW 1
 
 ; ---------------------------------------------------------------- walls
+
+; Like wall_rows, but hazy steps and lintels get one plain tile.
+step_rows:
+    ldy s
+    lda fogl,y
+    cmp #PLAIN_FOG
+    bcc wall_rows
+    tay
+    lda spal
+    ora #C_MISC
+    sta exv
+    tya
+    jmp const_rows
 
 ; The face of `new` at this crossing, from row X to botend-1. spal = its palette.
 wall_rows:

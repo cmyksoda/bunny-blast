@@ -8,7 +8,7 @@ want = [l.split(" ", 6) for l in open(f"{build}/expect.txt")]
 syms = [(int(m[1], 16), m[2]) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())]
 sym = {n: a for a, n in syms}
 code = sorted((a, n) for a, n in syms if a >= 0x7900 and not re.match(r"(floor|ceil|wallt|wallb|constt|constb)_\d|__|LOCAL|@", n))
-lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in "px py theta eye frame_begin frame_done nmi irq nmi_end split_end upload_end".split()) + "}\n"
+lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in "px py theta eye frame_begin frame_done nmi irq late nmi_end split_end wait_end upload_end".split()) + "}\n"
 lua += "POSES={" + ",".join("{%s}" % ",".join(want[i][:4]) for i in poses) + "}\n"
 lua += """
 local mem, n, on, last, pc0 = emu.memType.nesDebug, 0, false, 0, 0
@@ -25,11 +25,11 @@ emu.addMemoryCallback(function(a)
     end
     emu.write(SYM.px, p[1] & 255, mem) emu.write(SYM.px + 1, p[1] >> 8, mem)
     emu.write(SYM.py, p[2] & 255, mem) emu.write(SYM.py + 1, p[2] >> 8, mem)
-    emu.write(SYM.theta, p[3], mem) emu.write(SYM.eye, p[4], mem)
+    emu.write(SYM.theta, p[3], mem) emu.write(SYM.eye, p[4], mem) emu.write(SYM.late, 255, mem)
     on, last, pc0 = true, now(), a
   elseif a == SYM.nmi or a == SYM.irq then
     inside = true
-  elseif a == SYM.nmi_end or a == SYM.split_end or a == SYM.upload_end then
+  elseif a == SYM.nmi_end or a == SYM.split_end or a == SYM.wait_end or a == SYM.upload_end then
     inside, resume = false, true
   elseif inside then
     return

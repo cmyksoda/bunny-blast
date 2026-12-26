@@ -24,13 +24,12 @@ fn blit(rom: &rom::Rom, bank: usize, nt: u8, pal: usize, buf: &mut [u8], stride:
     }
 }
 
-fn sheet(rom: &rom::Rom, path: &str, poses: &[Pose], across: usize, zoom: usize) {
-    let map = map::Map::demo();
+fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usize, zoom: usize) {
     let (w, h) = (COLS * 8 * zoom + 8, ROWS * 8 * zoom + 8);
     let (sw, sh) = (w * across, h * poses.len().div_ceil(across));
     let mut buf = vec![40u8; sw * sh * 3];
     for (i, p) in poses.iter().enumerate() {
-        let f = sim::render(rom, &map, *p);
+        let f = sim::render(rom, map, *p);
         println!("{i}: {:?}", f.stats);
         for at in 0..COLS * ROWS {
             let (r, c) = (at / COLS, at % COLS);
@@ -42,39 +41,87 @@ fn sheet(rom: &rom::Rom, path: &str, poses: &[Pose], across: usize, zoom: usize)
     nes::write_png(path, sw, sh, &buf);
 }
 
+/// Cycles a view costs on the console, fitted to measurements (tests/fit.py).
+fn cost(s: &sim::Stats) -> f64 {
+    COST[0] + COST[1..].iter().zip(s.list()).map(|(c, n)| c * n as f64).sum::<f64>()
+}
+
+const COST: [f64; 10] = include!("cost.in");
+/// What three video frames leave for drawing, after the upload, interrupts and the game.
+const BUDGET: f64 = 72_000.0;
+
+/// Prices every spot in the level: a map of the worst view from each cell, and the worst views.
+fn survey(rom: &rom::Rom, map: &map::Map) -> Vec<(f64, Pose)> {
+    let mut all = Vec::new();
+    for y in 0..map.h as i32 {
+        let mut line = String::new();
+        for x in 0..map.w as i32 {
+            let s = map.sector(map.at(x, y));
+            if s.solid { line += "  ##"; continue; }
+            let mut worst = 0f64;
+            for (fx, fy) in [(80, 80), (176, 80), (80, 176), (176, 176)] {
+                for t in 0..32 {
+                    let pose = Pose { x: x * 256 + fx, y: y * 256 + fy, theta: (t * 8) as u8, eye: s.floor + 41 };
+                    let c = cost(&sim::render(rom, map, pose).stats);
+                    worst = worst.max(c);
+                    all.push((c, pose));
+                }
+            }
+            line += &format!("{:4.0}", worst / 1000.0);
+        }
+        println!("{line}");
+    }
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let over = all.iter().filter(|a| a.0 > BUDGET).count();
+    println!("median {:.0}, over budget: {over} of {} views ({:.1}%)", all[all.len() / 2].0, all.len(), 100.0 * over as f64 / all.len() as f64);
+    all
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let p = |x: f64, y: f64, theta: u8, eye: i32| Pose { x: (x * 256.0) as i32, y: (y * 256.0) as i32, theta, eye };
-    let mut poses = vec![
-        p(1.5, 7.8, 0, 73), p(5.5, 8.0, 0, 73), p(8.6, 8.0, 250, 73),
-        p(9.5, 2.5, 38, 73), p(14.5, 7.3, 200, 49), p(16.5, 11.6, 180, 73),
-        p(5.5, 1.5, 80, 73), p(5.5, 16.8, 8, 73), p(2.4, 12.5, 70, 73),
-    ];
+    if args.len() < 3 {
+        return eprintln!("usage: bake look|expect|survey|cart LEVEL OUTPUT");
+    }
+    let map = map::Map::load(&args[2]);
     let rom = rom::build();
     println!("{}", rom.report);
-    match args.get(1).map(String::as_str) {
-        Some("look") => {
-            sheet(&rom, &args[2], &poses, 3, 2);
+    let out = args.get(3).map_or("", String::as_str);
+    // Views spread over the open cells, repeatable from run to run.
+    let views = |n: usize| {
+        let mut seed = 7u32;
+        let mut rnd = |n: u32| { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (seed >> 8) % n };
+        let mut poses = vec![Pose { x: map.start.0, y: map.start.1, theta: map.start.2, eye: map.sector(map.at(map.start.0 >> 8, map.start.1 >> 8)).floor + 41 }];
+        while poses.len() < n {
+            let (x, y) = (rnd(24 * 256) as i32, rnd(24 * 256) as i32);
+            let s = map.sector(map.at(x >> 8, y >> 8));
+            if !s.solid { poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + 38 + rnd(7) as i32 }); }
+        }
+        poses
+    };
+    match args[1].as_str() {
+        "look" => sheet(&rom, &map, out, &views(12), 3, 2),
+        "worst" => {
+            let all = survey(&rom, &map);
+            // Different places, not one place from every angle
+            let mut picks: Vec<Pose> = Vec::new();
+            for (_, p) in &all {
+                if picks.iter().all(|q| (q.x - p.x).abs() + (q.y - p.y).abs() > 400) { picks.push(*p); }
+                if picks.len() == 9 { break; }
+            }
+            for p in &picks { println!("{:.2} {:.2} {} {}", p.x as f64 / 256.0, p.y as f64 / 256.0, p.theta, p.eye); }
+            sheet(&rom, &map, out, &picks, 3, 2);
         }
         // Poses and the picture each should give, for tests/parity.py
-        Some("expect") => {
-            let map = map::Map::demo();
-            let mut seed = 7u32;
-            let mut rnd = |n: u32| { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (seed >> 8) % n };
-            while poses.len() < 60 {
-                let (x, y) = (rnd(24 * 256) as i32, rnd(20 * 256) as i32);
-                let s = map.sector(map.at(x >> 8, y >> 8));
-                if !s.solid { poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + 38 + rnd(7) as i32 }); }
-            }
-            let mut out = String::new();
-            for q in &poses {
+        "expect" => {
+            let mut text = String::new();
+            for q in &views(120) {
                 let f = sim::render(&rom, &map, *q);
                 let hex = |d: &[u8]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
-                out += &format!("{} {} {} {} {} {} {:?}\n", q.x, q.y, q.theta, q.eye, hex(&f.nt), hex(&f.ex), f.stats);
+                text += &format!("{} {} {} {} {} {} {:?}\n", q.x, q.y, q.theta, q.eye, hex(&f.nt), hex(&f.ex), f.stats.list());
             }
-            std::fs::write(&args[2], out).unwrap();
+            std::fs::write(out, text).unwrap();
         }
-        Some("cart") => emit::write_all(&rom, &map::Map::demo(), std::path::Path::new(&args[2])),
-        _ => eprintln!("usage: bake look out.png | bake cart DIR"),
+        "cart" => emit::write_all(&rom, &map, std::path::Path::new(out)),
+        other => eprintln!("unknown command {other}"),
     }
 }

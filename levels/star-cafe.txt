@@ -1,0 +1,45 @@
+# One character per cell. A cell is 64 height units wide. Steps up to 24 can be walked.
+# open:  char floor ceiling floor-color ceiling-color step-pattern/color
+# solid: char pattern/color
+solid # hearts/mint
+solid S stripes/strawberry
+solid B blocks/butter
+solid Q quilt/lavender
+solid H hearts/strawberry
+solid T stripes/mint
+open  . 32 128 strawberry lavender   blocks/butter
+open  p 56 128 mint       lavender   stripes/strawberry
+open  - 32 96  strawberry butter     hearts/strawberry
+open  , 32 176 strawberry lavender   blocks/butter
+open  m 8  176 lavender   lavender   stripes/strawberry
+open  o 48 128 butter     mint       hearts/lavender
+open  _ 40 104 butter     strawberry hearts/lavender
+open  : 32 144 mint       strawberry blocks/butter
+open  + 56 144 strawberry strawberry stripes/mint
+open  = 32 88  mint       butter     hearts/mint
+start 2.5 5.5 224
+map
+########################
+#.....##SSSSSSSSQQQQQQQQ
+#.....##S,,,,,,SQoooooQQ
+#...pp##S,,,,,,SQoooooQQ
+#...ppB--,,mm,,B_oooooQQ
+#.....B--,,mm,,B_ooQooQQ
+#.....##S,,mm,,SQooQooQQ
+#.....##S,,,,,,SQoooooQQ
+####.###S,,,,,,SQoooooQQ
+####-###SSS,,SSSQQQ_QQQQ
+####-####SS--SSQQQQ_QQQQ
+####-####BB--BBBBBB_BBBB
+B----BBBBBB--BBBBBB=BBBB
+B-BBBBBBBBB--=======BBBB
+T-TTTTTTTBBBBBBBBBB=BBBB
+T:::::::THHHHHHHHHH=HHHH
+T:::::::THH::::::::::::H
+T::S::S:=============::H
+T:::::::=============::H
+T::S::S:THH::::++++::::H
+T:::::::THH::::++++::::H
+T:::::::THH::::::::::::H
+TTTTTTTTTHHHHHHHHHHHHHHH
+########################

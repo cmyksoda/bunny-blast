@@ -1,4 +1,4 @@
-//! Level data: sectors and the cell grid.
+//! Level data: sectors and the cell grid, read from a text file.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WallMat { pub pat: u8, pub pal: u8 }
@@ -14,77 +14,67 @@ pub struct Sector {
     pub solid: bool,
 }
 
-pub struct Map { pub w: usize, pub h: usize, pub cells: Vec<u8>, pub sectors: Vec<Sector> }
-
-pub const STRIPES: u8 = 0;
-pub const HEARTS: u8 = 1;
-pub const BLOCKS: u8 = 2;
-pub const GINGHAM: u8 = 3;
-
-pub const STRAWB: u8 = 0;
-pub const MINT: u8 = 1;
-pub const LAV: u8 = 2;
-pub const BUTTER: u8 = 3;
-
-const fn m(pat: u8, pal: u8) -> WallMat { WallMat { pat, pal } }
-
-fn open(floor: i32, ceil: i32, f: WallMat, c: WallMat, r: WallMat) -> Sector {
-    Sector { floor, ceil, floor_mat: f, ceil_mat: c, riser: r, solid: false }
+pub struct Map {
+    pub w: usize,
+    pub h: usize,
+    pub cells: Vec<u8>,
+    /// By cell character.
+    pub sectors: Vec<Sector>,
+    /// x, y in 8.8 cells, view angle
+    pub start: (i32, i32, u8),
 }
 
-fn solid(w: WallMat) -> Sector {
-    Sector { floor: 0, ceil: 0, floor_mat: w, ceil_mat: w, riser: w, solid: true }
+/// The pattern drawn as one tile per column.
+pub const STRIPES: u8 = 0;
+const PATTERNS: [&str; 4] = ["stripes", "hearts", "blocks", "quilt"];
+const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
+
+fn index(list: &[&str], name: &str) -> u8 {
+    list.iter().position(|n| *n == name).unwrap_or_else(|| panic!("unknown name in level: {name}")) as u8
+}
+
+fn wall(text: &str) -> WallMat {
+    let (pat, color) = text.split_once('/').expect("pattern/color");
+    WallMat { pat: index(&PATTERNS, pat), pal: index(&COLORS, color) }
 }
 
 impl Map {
-    pub fn at(&self, x: i32, y: i32) -> u8 {
-        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 { return b'H'; }
-        self.cells[y as usize * self.w + x as usize]
-    }
+    pub fn at(&self, x: i32, y: i32) -> u8 { self.cells[y as usize * self.w + x as usize] }
 
     pub fn sector(&self, id: u8) -> &Sector { &self.sectors[id as usize] }
 
-    /// Test map: every feature in one place.
-    pub fn demo() -> Map {
-        let rows = [
-            "HHHHHHHHHHHHHHHHHHHHHHHH",
-            "H......HSSSSSSSSSSSSSSSH",
-            "H......HccccccccccccccSH",
-            "H..bb..HccccccccccccccSH",
-            "H..bb..HccmmmmmmmmmcccSH",
-            "H......HccmmmmmmmmmcccSH",
-            "H......Bcc12mmmmmmm33cSH",
-            "H.......ee12mmmmmmm33cSH",
-            "H.......ee12mmmmmmm33cSH",
-            "H......BccmmmmmmmmmcccSH",
-            "HHH..HHHccmmmmmmmmmcccSH",
-            "GGG..GGGccccccccccccccSH",
-            "G......GccccccccccccccSH",
-            "G.pp.p.GSSSSS....SSSSSSH",
-            "G......GHHHHH....HHHHHHH",
-            "G......BBBBBB....BBBBBBH",
-            "G......................H",
-            "G.pp.p.................H",
-            "G......BBBBBBBBBBBBBBBBH",
-            "GGGGGGGGHHHHHHHHHHHHHHHH",
-        ];
-        let mut sectors = vec![solid(m(BLOCKS, BUTTER)); 128];
-        let mut set = |ch: u8, s: Sector| sectors[ch as usize] = s;
-        set(b'H', solid(m(HEARTS, MINT)));
-        set(b'S', solid(m(STRIPES, STRAWB)));
-        set(b'B', solid(m(BLOCKS, BUTTER)));
-        set(b'G', solid(m(GINGHAM, LAV)));
-        let checks = m(0, STRAWB);
-        let stars = m(0, LAV);
-        set(b'.', open(32, 128, checks, stars, m(BLOCKS, BUTTER)));
-        set(b'b', open(56, 128, m(0, MINT), stars, m(STRIPES, STRAWB)));
-        set(b'c', open(32, 176, checks, stars, m(BLOCKS, BUTTER)));
-        set(b'm', open(8, 176, m(0, MINT), stars, m(STRIPES, STRAWB)));
-        set(b'1', open(24, 176, checks, stars, m(BLOCKS, BUTTER)));
-        set(b'2', open(16, 176, checks, stars, m(BLOCKS, BUTTER)));
-        set(b'3', open(40, 144, m(0, BUTTER), m(0, MINT), m(HEARTS, LAV)));
-        set(b'e', open(32, 104, checks, m(0, BUTTER), m(HEARTS, STRAWB)));
-        set(b'p', solid(m(STRIPES, MINT)));
-        Map { w: 24, h: rows.len(), cells: rows.iter().flat_map(|r| r.bytes()).collect(), sectors }
+    pub fn load(path: &str) -> Map {
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let none = WallMat { pat: 0, pal: 0 };
+        let blank = Sector { floor: 0, ceil: 0, floor_mat: none, ceil_mat: none, riser: none, solid: true };
+        let mut map = Map { w: 0, h: 0, cells: Vec::new(), sectors: vec![blank; 128], start: (0, 0, 0) };
+        let mut lines = text.lines().filter(|l| !l.starts_with("# "));
+        for line in lines.by_ref() {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            let num = |i: usize| f[i].parse::<f64>().expect("number");
+            let flat = |i: usize| WallMat { pat: 0, pal: index(&COLORS, f[i]) };
+            match f.first() {
+                Some(&"solid") => {
+                    let m = wall(f[2]);
+                    map.sectors[f[1].as_bytes()[0] as usize] = Sector { riser: m, ..blank };
+                }
+                Some(&"open") => map.sectors[f[1].as_bytes()[0] as usize] = Sector {
+                    floor: num(2) as i32, ceil: num(3) as i32,
+                    floor_mat: flat(4), ceil_mat: flat(5), riser: wall(f[6]), solid: false,
+                },
+                Some(&"start") => map.start = ((num(1) * 256.0) as i32, (num(2) * 256.0) as i32, num(3) as u8),
+                Some(&"map") => break,
+                Some(other) => panic!("unknown level line: {other}"),
+                None => {}
+            }
+        }
+        for row in lines {
+            assert!(map.w == 0 || map.w == row.len(), "map row {} is {} wide", map.h, row.len());
+            map.w = row.len();
+            map.h += 1;
+            map.cells.extend(row.bytes());
+        }
+        assert!(map.w == 24 && map.h == 24, "the ray code's map window needs 24 x 24 cells");
+        map
     }
 }

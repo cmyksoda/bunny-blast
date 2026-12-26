@@ -4,12 +4,27 @@ use crate::{geom::*, map::*, paint, rom::*};
 
 /// Surfaces no taller than this many pixels are left out.
 pub const THIN: i32 = 3;
+/// Steps and lintels at this fog level or hazier are drawn in one color.
+pub const PLAIN_FOG: u8 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose { pub x: i32, pub y: i32, pub theta: u8, pub eye: i32 }
 
 #[derive(Default, Clone, Copy, Debug)]
-pub struct Stats { pub steps: u32, pub events: u32, pub fills: u32, pub edges: u32, pub wall: u32, pub flat: u32, pub haze: u32 }
+pub struct Stats {
+    pub steps: u32,
+    pub events: u32,
+    /// Runs of tiles set up, and boundaries drawn
+    pub flats: u32, pub walls: u32, pub bounds: u32,
+    /// Tiles by kind
+    pub edge: u32, pub wall: u32, pub flat: u32, pub haze: u32,
+}
+
+impl Stats {
+    pub fn list(&self) -> [u32; 9] {
+        [self.steps, self.events, self.flats, self.walls, self.bounds, self.edge, self.wall, self.flat, self.haze]
+    }
+}
 
 pub struct Frame { pub nt: [u8; COLS * ROWS], pub ex: [u8; COLS * ROWS], pub stats: Stats }
 
@@ -19,13 +34,15 @@ enum Surf {
     Floor { lh: u8, pal: u8 },
     Ceil { lh: u8, pal: u8 },
     Wall { w: usize, s: u8, kv: usize, u: u8, pal: u8 },
+    /// A step or lintel far enough away to skip its pattern
+    Plain { fog: u8, pal: u8 },
     Haze,
 }
 
 impl Surf {
-    fn is_wall(self) -> usize { matches!(self, Surf::Wall { .. }) as usize }
+    fn is_wall(self) -> usize { matches!(self, Surf::Wall { .. } | Surf::Plain { .. }) as usize }
     fn pal(self) -> u8 {
-        match self { Surf::Floor { pal, .. } | Surf::Ceil { pal, .. } | Surf::Wall { pal, .. } => pal, Surf::Haze => 0 }
+        match self { Surf::Floor { pal, .. } | Surf::Ceil { pal, .. } | Surf::Wall { pal, .. } | Surf::Plain { pal, .. } => pal, Surf::Haze => 0 }
     }
 }
 
@@ -94,13 +111,14 @@ impl Column<'_> {
             Surf::Floor { lh, pal } => { self.frame.stats.flat += 1; let t = self.flat_tile(false, lh, row); (t.0, t.1 | pal) }
             Surf::Ceil { lh, pal } => { self.frame.stats.flat += 1; let t = self.flat_tile(true, lh, row); (t.0, t.1 | pal) }
             Surf::Wall { w, s, kv, u, pal } => { self.frame.stats.wall += 1; let t = self.wall_tile(w, s, kv, u, row); (t.0, t.1 | pal) }
+            Surf::Plain { fog, pal } => { self.frame.stats.haze += 1; (fog, C_MISC as u8 | pal) }
             Surf::Haze => { self.frame.stats.haze += 1; (0, 0) }
         };
         self.put(row, nt, ex);
     }
 
     fn edge(&mut self, above: Surf, below: Surf, p: Pend, row: i32) {
-        self.frame.stats.edges += 1;
+        self.frame.stats.edge += 1;
         let rel = p.y as i32 - row * 8;
         let idx = (p.step & 0xC0) as i32 + rel + 28;
         let pal = if idx & 32 != 0 { above.pal() } else { below.pal() };
@@ -112,6 +130,7 @@ impl Column<'_> {
 
     fn resolve_bot(&mut self, surf: Surf) {
         if let Some(p) = self.bot.take() {
+            self.frame.stats.bounds += 1;
             while self.bot_row >= (p.lo as i32).max(self.top_row) {
                 self.edge(surf, p.surf, p, self.bot_row);
                 self.bot_row -= 1;
@@ -121,6 +140,7 @@ impl Column<'_> {
 
     fn resolve_top(&mut self, surf: Surf) {
         if let Some(p) = self.top.take() {
+            self.frame.stats.bounds += 1;
             while self.top_row <= (p.hi as i32).min(self.bot_row) {
                 self.edge(p.surf, surf, p, self.top_row);
                 self.top_row += 1;
@@ -135,7 +155,7 @@ impl Column<'_> {
     }
 
     fn fill_up(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        self.frame.stats.fills += 1;
+        match surf { Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1, _ => self.frame.stats.flats += 1 }
         self.resolve_bot(surf);
         let p = self.pend(surf, y.min(159), k, fog);
         while self.bot_row > p.hi as i32 && self.bot_row >= self.top_row {
@@ -147,8 +167,9 @@ impl Column<'_> {
     }
 
     fn fill_down(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        self.frame.stats.fills += 1;
+        match surf { Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1, _ => self.frame.stats.flats += 1 }
         self.resolve_top(surf);
+        let y = y.min(159);
         let p = self.pend(surf, y, k, fog);
         while self.top_row < p.lo as i32 && self.top_row <= self.bot_row {
             self.tile(surf, self.top_row);
@@ -178,6 +199,7 @@ impl Column<'_> {
         let wall = if far { Surf::Haze } else {
             Surf::Wall { w: b.riser.pat as usize * 48 + w, s: s.min(191), kv: (k & 16) >> 1 | (k & 15) >> 1, u, pal: b.riser.pal << 6 }
         };
+        let step = if fog >= PLAIN_FOG { Surf::Plain { fog, pal: b.riser.pal << 6 } } else { wall };
         if last || (a.floor, a.floor_mat) != (b.floor, b.floor_mat) {
             let lh = self.lh(self.pose.eye - a.floor);
             let y = self.rom.exp_floor[s as usize + lh as usize];
@@ -188,7 +210,7 @@ impl Column<'_> {
                 self.resolve_bot(wall);
             } else if b.floor > a.floor {
                 let y = self.project(b.floor, s);
-                if (y as i32) < self.bot_y as i32 - THIN { self.fill_up(wall, y, k, fog); }
+                if (y as i32) < self.bot_y as i32 - THIN { self.fill_up(step, y, k, fog); }
             }
         }
         if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
@@ -201,10 +223,11 @@ impl Column<'_> {
                 self.resolve_top(wall);
             } else if b.ceil < a.ceil {
                 let y = self.project(b.ceil, s);
-                if y as i32 > self.top_y as i32 + THIN { self.fill_down(wall, y, k, fog); }
+                if y as i32 > self.top_y as i32 + THIN { self.fill_down(step, y, k, fog); }
             }
         }
         if last {
+            self.frame.stats.walls += (!far && self.top_row <= self.bot_row) as u32;
             while self.top_row <= self.bot_row {
                 self.tile(wall, self.top_row);
                 self.top_row += 1;

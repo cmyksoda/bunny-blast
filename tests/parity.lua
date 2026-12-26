@@ -12,12 +12,13 @@ on("frame_begin", function()
   emu.write(SYM.px, p[1] & 255, mem) emu.write(SYM.px + 1, p[1] >> 8, mem)
   emu.write(SYM.py, p[2] & 255, mem) emu.write(SYM.py + 1, p[2] >> 8, mem)
   emu.write(SYM.theta, p[3], mem) emu.write(SYM.eye, p[4], mem)
+  emu.write(SYM.late, 255, mem)      -- full detail however long it takes
   t0, intr = now(), 0
 end)
 on("nmi", function() enter = now() end)
 on("irq", function() enter = now() end)
 local function leave() if enter then intr = intr + now() - enter + 13 enter = nil end end
-on("nmi_end", leave) on("split_end", leave) on("upload_end", leave)
+on("nmi_end", leave) on("split_end", leave) on("wait_end", leave) on("upload_end", leave)
 on("frame_done", function()
   if not t0 then return end
   local total = now() - t0
