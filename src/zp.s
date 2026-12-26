@@ -75,7 +75,7 @@ exv:      .res 1
 veye:     .res 1
 ku:       .res 1
 kv:       .res 1
-fbase:    .res 1
+fbase:    .res 1        ; height class the pointers below are set for
 cbase:    .res 1
 kp0:      .res 2
 kp1:      .res 2
@@ -85,10 +85,10 @@ rp:       .res 2
 sp_:      .res 2
 tp:       .res 2
 jv:       .res 2
-fpf:      .res 16
-fpc:      .res 16
-ur:       .res 16
-vr:       .res 16
+fpf:      .res PATTERN_ROWS*2
+fpc:      .res PATTERN_ROWS*2
+ur:       .res PATTERN_ROWS*2
+vr:       .res PATTERN_ROWS*2
 p_oct:    .res 2
 p_m:      .res 2
 p_lx:     .res 2

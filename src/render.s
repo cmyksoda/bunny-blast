@@ -264,7 +264,7 @@ floor_axes:
     lsr
     lsr
     ora #$80
-    .repeat 8, i
+    .repeat PATTERN_ROWS, i
     sta ur + i*2 + 1
     .endrepeat
     txa
@@ -273,7 +273,7 @@ floor_axes:
     lsr
     lsr
     ora #$90
-    .repeat 8, i
+    .repeat PATTERN_ROWS, i
     sta vr + i*2 + 1
     .endrepeat
     rts
@@ -841,15 +841,15 @@ project:
 :   sta kv
 .endmacro
 
-; Point the eight row tables at height class A (a page of $A000), then set the attribute.
+; Point the row tables at height class A (a page of $A000), then set the attribute.
 .macro FLAT_PAGES ptrs, cache
     cmp cache
     beq :+
     sta cache
     clc
-    .repeat 8, i
+    .repeat PATTERN_ROWS, i
     sta ptrs + i*2 + 1
-    .if i < 7
+    .if i < PATTERN_ROWS-1
     adc #1
     .endif
     .endrepeat

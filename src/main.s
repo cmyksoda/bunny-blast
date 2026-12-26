@@ -124,8 +124,8 @@ reset:
     sta kp1
     lda #160
     sta kp2
-    ldx #7
-    ldy #14
+    ldx #PATTERN_ROWS-1
+    ldy #PATTERN_ROWS*2-2
 @rows:
     lda rowlog,x
     sta ur,y

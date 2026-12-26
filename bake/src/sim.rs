@@ -84,7 +84,7 @@ impl Column<'_> {
         let th = ((self.pose.theta as usize + 32) & 63) * paint::TH_CLASSES / 64;
         let combo = th * paint::TC_CLASSES + side_class(self.c);
         let ex = (C_FLAT + combo + (page & 16)) as u8;
-        if r < 2 { return (self.rom.plain[r * 256 + lh as usize], ex); }
+        if r < PLAIN_ROWS { return (self.rom.plain[r * 256 + lh as usize], ex); }
         let (px, py) = ((self.pose.x * 2) as u8, (self.pose.y * 2) as u8);
         let (pu, pv) = match self.quarter() { 0 => (px, py), 1 => (py, !px), 2 => (!px, !py), _ => (!py, px) };
         let k = |axis: usize| add_neg(self.rom.flat_log[lh as usize], self.th[axis + self.c]).unwrap_or(0) as usize + row_step(r);
@@ -92,7 +92,7 @@ impl Column<'_> {
         let u = self.rom.prg[uv + (pu as usize >> 4) * 256 + k(T_LU)];
         let v = self.rom.prg[uv + 0x1000 + (pv as usize >> 4) * 256 + k(T_LV)];
         let bank = if ceil { B_CEIL } else { B_FLOOR } + combo;
-        (self.rom.prg[bank * BANK + (page - 0xA0 + r - 2) * 256 + (u | v) as usize], ex)
+        (self.rom.prg[bank * BANK + (page - 0xA0 + r - PLAIN_ROWS) * 256 + (u | v) as usize], ex)
     }
 
     fn wall_tile(&self, w: usize, s: u8, kv: usize, u: u8, row: i32) -> (u8, u8) {

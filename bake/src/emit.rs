@@ -61,10 +61,10 @@ fn fills(rom: &Rom) -> String {
         // Ranges count from the horizon.
         let screen = |r| if ceil { 9 - r } else { 10 + r };
         ranges(&mut out, name, 0..10, screen, |o, r| {
-            if r < 2 {
+            if r < PLAIN_ROWS {
                 let _ = writeln!(o, "\tldy lh\n\tlda {name}_plain+{},y\n\tsta ${:04X},x", r * 256, nt(screen(r)));
             } else {
-                let i = (r - 2) * 2;
+                let i = (r - PLAIN_ROWS) * 2;
                 let _ = writeln!(o, "\tldy ku\n\tlda (ur+{i}),y\n\tldy kv\n\tora (vr+{i}),y\n\ttay");
                 let _ = writeln!(o, "\tlda (fp{}+{i}),y\n\tsta ${:04X},x", if ceil { "c" } else { "f" }, nt(screen(r)));
             }
@@ -120,7 +120,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     bytes(&mut t, "fpage", &rom.floor_page);
     bytes(&mut t, "cpage", &rom.ceil_page);
     bytes(&mut t, "side", &(0..COLS).map(|c| crate::sim::side_class(c) as u8).collect::<Vec<_>>());
-    bytes(&mut t, "rowlog", &(2..10).map(|r| row_step(r) as u8).collect::<Vec<_>>());
+    bytes(&mut t, "rowlog", &(PLAIN_ROWS..10).map(|r| row_step(r) as u8).collect::<Vec<_>>());
     let inv = |m: usize| if m == 0 { 0 } else { (65536 / m).min(65535) };
     bytes(&mut t, "invh", &(0..256).map(|m| (inv(m) >> 8) as u8).collect::<Vec<_>>());
     bytes(&mut t, "invl", &(0..256).map(|m| inv(m) as u8).collect::<Vec<_>>());
@@ -148,7 +148,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     for (n, v) in [("B_THETA", B_THETA), ("B_KAPPA", B_KAPPA), ("B_LOGS", B_LOGS), ("B_STRIP", B_STRIP), ("B_EDGE", B_EDGE),
         ("B_FLOOR", B_FLOOR), ("B_CEIL", B_CEIL), ("B_WALL", B_WALL), ("P_LX", P_LX),
         ("B_UV", B_UV), ("W_PAGE", W_PAGE), ("W_BANK", W_BANK), ("W_CHR", W_CHR), ("W_RATIO", W_RATIO), ("W_LO", W_LO), ("W_HI", W_HI), ("W_STRIPE", W_STRIPE),
-        ("ROW0", ROW0), ("COL_FIRST", VIEW.start), ("COL_LAST", VIEW.end - 1), ("S_FAR", S_FAR), ("THIN", crate::sim::THIN as usize), ("PLAIN_FOG", crate::sim::PLAIN_FOG as usize), ("C_MISC", C_MISC), ("T_OCT", T_OCT), ("T_M", T_M), ("T_LX", T_LX),
+        ("ROW0", ROW0), ("PATTERN_ROWS", 10 - PLAIN_ROWS), ("COL_FIRST", VIEW.start), ("COL_LAST", VIEW.end - 1), ("S_FAR", S_FAR), ("THIN", crate::sim::THIN as usize), ("PLAIN_FOG", crate::sim::PLAIN_FOG as usize), ("C_MISC", C_MISC), ("T_OCT", T_OCT), ("T_M", T_M), ("T_LX", T_LX),
         ("T_LY", T_LY), ("T_KX", T_KX), ("T_KY", T_KY), ("T_LU", T_LU), ("T_LV", T_LV)] {
         let _ = writeln!(inc, "{n} = {v}");
     }

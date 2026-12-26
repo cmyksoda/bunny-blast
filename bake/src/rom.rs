@@ -55,6 +55,8 @@ pub const LD_BIAS: i32 = 17;
 pub const UV_OCT: f64 = 25.0;
 pub const UV_BIAS: f64 = 19.0;
 pub const UV_DIR: f64 = 14.0;
+/// Rows this close to the horizon are too far away for a pattern.
+pub const PLAIN_ROWS: usize = 4;
 pub const WALL_PATS: usize = 4;
 pub const EDGE_FOGS: usize = 4;
 /// Beyond this scale everything is haze.
@@ -74,7 +76,7 @@ pub struct Rom {
     pub flat_log: Vec<u8>,  // 256 by log height: same on the floor pattern's scale
     pub floor_page: Vec<u8>, // 256 by log height: height class as a page of $A000
     pub ceil_page: Vec<u8>,
-    pub plain: Vec<u8>,     // 512: tile for the two rows by the horizon, by log height
+    pub plain: Vec<u8>,     // PLAIN_ROWS pages: tile for each row by the horizon, by log height
     pub report: String,
 }
 
@@ -210,14 +212,14 @@ pub fn build() -> Rom {
         }
     }
 
-    // Floors and ceilings: angle, side, height class -> 8 pages; two height classes per CHR bank
+    // Floors and ceilings: angle, side, height class -> 8 pages, one a row (the last two spare); two height classes per CHR bank
     for ceil in [false, true] {
         let combos = paint::TH_CLASSES * paint::TC_CLASSES;
         let sets: Vec<_> = (0..combos * 2).into_par_iter().map(|g| {
             let (th, tc) = (g / 2 / paint::TC_CLASSES, g / 2 % paint::TC_CLASSES);
             let mut items = Vec::new();
             for hc in [g % 2 * 2, g % 2 * 2 + 1] {
-                for row in 2..10 {
+                for row in PLAIN_ROWS..10 {
                     for i in 0..256 { items.push(paint::flat(ceil, th, tc, row, hc, i >> 4, i & 15).to_vec()); }
                 }
             }
@@ -228,8 +230,9 @@ pub fn build() -> Rom {
         for (g, set) in sets.iter().enumerate() {
             let _ = writeln!(report, "{} {g}: {} tiles, error {:.3}", if ceil { "ceil" } else { "floor" }, set.tiles.len(), set.mean_error);
             for (n, t) in set.tiles.iter().enumerate() { put_tile(&mut chr, half + C_FLAT + g / 2 + g % 2 * 16, n, t); }
-            let at = (bank + g / 2) * BANK + (g % 2) * 4096;
-            prg[at..at + 4096].copy_from_slice(&set.index);
+            for (i, rows) in set.index.chunks(set.index.len() / 2).enumerate() {
+                prg[(bank + g / 2) * BANK + (g % 2 * 2 + i) * 2048..][..rows.len()].copy_from_slice(rows);
+            }
         }
     }
 
@@ -329,7 +332,7 @@ pub fn build() -> Rom {
     let hc = |classes: [f64; 4]| (0..256).map(|lh| {
         0xA0 + argmin(4, |k| (classes[k] / height(lh)).ln().abs()) as u8 * 8
     }).collect::<Vec<u8>>();
-    let plain = (0..512).map(|i| {
+    let plain = (0..PLAIN_ROWS * 256).map(|i| {
         let z = height(i % 256) * FY / 64.0 / ((i / 256) as f64 * 8.0 + 4.0);
         (paint::PLAIN_LEVELS as f64 * (1.0 - paint::fog_at(z))).round() as u8
     }).collect();
