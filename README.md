@@ -55,6 +55,7 @@ The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`.
 - `tests/parity.py` compares 120 pictures, tile for tile, with a simulator on the PC.
 - `project-data/target/release/bake holes levels/star-cafe.txt x` looks for tiles that nothing draws, in 43,360 views.
 - `tests/sight.py` puts an imp at 240 known spots and checks that the game sees it there.
+- `tests/walk.py` walks through every doorway, step, and door in both directions.
 - `tests/sweep.py` plays from every open cell in 16 directions and counts video frames per picture. `sweep.py 8 crowd` does it with four imps in front of you.
 - `tests/agree.py` plays the same buttons in Mesen and in the play page's emulator and compares the pictures. It needs `node`.
 - `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound.

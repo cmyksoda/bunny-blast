@@ -16,14 +16,14 @@ open  o 48 128 gingham/butter     trellis/mint     hearts/lavender
 open  _ 40 104 gingham/butter     trellis/strawberry hearts/lavender
 open  : 32 144 gingham/mint       trellis/strawberry blocks/butter
 open  + 56 144 checks/strawberry  trellis/strawberry stripes/mint
-open  = 32 88  checks/mint        stars/butter     hearts/mint
+open  = 32 96  checks/mint        stars/butter     hearts/mint
 # Doors: ceiling = floor, plus the height it lifts to at the end.
 open  D 32 32  checks/strawberry  trellis/butter   hearts/strawberry 96
-open  E 32 32  checks/mint        stars/butter     hearts/mint       88
+open  E 32 32  checks/mint        stars/butter     hearts/mint       96
 start 2.5 5.5 224
 # thing: imp, heart or star, then where
 thing star 1.5 1.5
-thing heart 5.5 3.5
+thing heart 4.5 3.5
 thing imp 10.5 7.5
 thing imp 14.5 2.5
 thing star 11.5 10.5
@@ -41,9 +41,9 @@ map
 ########################
 #.....##SSSSSSSSQQQQQQQQ
 #.....##SmmmmmmSQoooooQQ
-#...pp##SmmmmmmSQoooooQQ
-#...ppD--,,,,,,B_oooooQQ
-#.....D--,,,,,,B_ooQooQQ
+#..pp.##SmmmmmmSQoooooQQ
+#..pp.D--,,,,,,__oooooQQ
+#.....D--,,,,,,__ooQooQQ
 #.....##S,,,,,,SQooQooQQ
 #.....##S,,,,,,SQoooooQQ
 ####.###S,,,,,,SQoooooQQ

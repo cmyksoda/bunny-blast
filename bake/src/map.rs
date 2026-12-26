@@ -118,29 +118,41 @@ impl Map {
         map
     }
 
-    /// Every open cell and every thing must be reachable on foot from the start.
-    fn check_reach(&self) {
+    /// The game's own rule for walking from one cell into the next.
+    fn can_step(&self, from: (i32, i32), to: (i32, i32)) -> bool {
+        let (here, there) = (self.sector(self.at(from.0, from.1)), self.sector(self.at(to.0, to.1)));
+        !here.solid
+            && !there.solid
+            && there.floor - here.floor <= 24
+            && there.ceil.max(there.lift) - there.floor.max(here.floor) >= 50
+    }
+
+    /// Cells that can be walked to from the start or, with `back`, that the start can be walked to from.
+    fn walkable(&self, back: bool) -> Vec<bool> {
         let mut seen = vec![false; self.cells.len()];
         let mut todo = vec![(self.start.0 >> 8, self.start.1 >> 8)];
         while let Some((x, y)) = todo.pop() {
             if std::mem::replace(&mut seen[y as usize * self.w + x as usize], true) {
                 continue;
             }
-            let here = self.sector(self.at(x, y));
-            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                let there = self.sector(self.at(nx, ny));
-                let top = there.ceil.max(there.lift);
-                if !there.solid
-                    && there.floor - here.floor <= 24
-                    && top - there.floor.max(here.floor) >= 50
-                {
-                    todo.push((nx, ny));
+            for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                let (from, to) = if back { (next, (x, y)) } else { ((x, y), next) };
+                if self.can_step(from, to) {
+                    todo.push(next);
                 }
             }
         }
-        for (i, seen) in seen.iter().enumerate() {
+        seen
+    }
+
+    /// Every open cell can be reached on foot and left again, and nothing sits inside a wall.
+    fn check_reach(&self) {
+        let (there, back) = (self.walkable(false), self.walkable(true));
+        for (i, id) in self.cells.iter().enumerate() {
             let (x, y) = (i % self.w, i / self.w);
-            assert!(*seen || self.sector(self.cells[i]).solid, "cell {x},{y} can't be reached");
+            let solid = self.sector(*id).solid;
+            assert!(solid || there[i], "cell {x},{y} can't be reached");
+            assert!(solid || back[i], "there is no way back from cell {x},{y}");
         }
         for (_, x, y) in &self.things {
             assert!(
