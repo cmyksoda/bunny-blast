@@ -22,11 +22,11 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 - One ray is cast for each 8-pixel column, 28 in all. Distances are kept as logarithms, so projecting an edge takes one addition and one table lookup.
 - The picture is built from 8×8 tiles that `bake` draws ahead of time on a PC. The console picks the tile, its bank, and its palette for every spot of every picture.
 - The MMC5's extended attributes give each tile its own palette and bank. A scanline interrupt switches banks at the horizon, so the top and bottom halves have 16,384 tiles each to choose from.
-- A picture takes three video frames, in every view `tests/sweep.py` plays. When a view is too busy, some columns near the edges copy the column beside them.
+- A picture takes three video frames, in every view `tests/sweep.py` plays. When a view is too busy, some columns copy the column beside them. Every other column can do this, starting at the left and right edges and working inward.
 
 ## Limits
 
-- Busy views aren't drawn in full. Of 8,672 ordinary test views, 496 had copied columns, typically 3 of the 28 and at most 10. With four imps up close it was 686 of 4,336 views, typically 4 columns and at most 12.
+- Busy views aren't drawn in full. Of 8,672 ordinary test views, 496 had copied columns, typically 3 of the 28 and at most 10. With four imps up close it was 686 of 4,336 views, typically 4 columns and at most 12. At 12, nearly the whole view has half its sideways detail.
 - Walls run in two directions only. This is a ray caster over a grid, and Doom's own engine (a BSP renderer) allows any angle.
 - It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES.
 - TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
