@@ -97,6 +97,7 @@ mood:     .res 1
 
 .segment "GAME"
     .include "game.inc"
+    .include "text.inc"
 
 ; ---------------------------------------------------------------- screens
 
@@ -231,6 +232,9 @@ title_loop:
     rts
 
 hide_sprites:
+    ldy #1                      ; both pictures' pages
+@page:
+    sty $5113
     ldx #0
     lda #$F8
 @one:
@@ -240,12 +244,99 @@ hide_sprites:
     inx
     inx
     bne @one
+    dey
+    bpl @page
     stx $2003
     stx oamend
     stx oamend+1
     lda #>OAM
     sta $4014
     rts
+
+; The last word: a picture frame with a big bunny and some text, until Start.
+ending:
+    jsr screen_off
+    lda #$A0
+    jsr show_screen
+    lda #<bgpal
+    ldx #>bgpal
+    jsr palettes
+    jsr hide_sprites
+    lda #<text_won
+    ldx #>text_won
+    ldy over
+    dey
+    beq :+
+    lda #<text_lost
+    ldx #>text_lost
+:   sta cellp
+    stx cellp+1
+    ldy #0
+@line:
+    lda (cellp),y
+    beq @face
+    sta $2006
+    iny
+    lda (cellp),y
+    sta $2006
+    iny
+    lda (cellp),y
+    tax
+    iny
+:   lda (cellp),y
+    sta $2007
+    iny
+    dex
+    bne :-
+    beq @line
+@face:
+    ldx #FACES+16               ; happy, or sad
+    ldy over
+    dey
+    beq :+
+    ldx #FACES+48
+:   ldy #0
+@row:
+    lda #>($2000 + 9*32)        ; rows 9 to 12, columns 14 to 17
+    sta $2006
+    tya
+    asl
+    asl
+    asl
+    asl
+    asl
+    adc #<($2000 + 9*32 + 14)
+    sta $2006
+    .repeat 4
+    stx $2007
+    inx
+    .endrepeat
+    iny
+    cpy #4
+    bne @row
+    lda #0
+    sta topwin
+    sta $5130
+    sta $2005
+    sta $2005
+    lda #SONG_TITLE
+    sta songreq
+    bit $2002
+:   bit $2002
+    bpl :-
+    lda #%00001010
+    sta $2001
+    lda #PPUCTRL_ON
+    sta $2000
+@wait:
+    lda vcount
+:   cmp vcount
+    beq :-
+    jsr read_pad
+    lda padnew
+    and #BTN_START
+    beq @wait
+    jmp start_over
 
 ; ---------------------------------------------------------------- starting a level
 
@@ -395,7 +486,7 @@ game_tick:
     beq @playing
     dec overt
     bne @still
-    jmp start_over
+    jmp ending
 @still:
     lda #0
     sta pad
