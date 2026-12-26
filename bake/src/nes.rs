@@ -79,6 +79,11 @@ pub const BG: [[u8; 4]; 4] = [
     [HAZE, 0x30, 0x37, 0x17], // butter
 ];
 
+/// The striped cloth under the status bar: first line and color of each stripe. Rendering is off
+/// there while a picture goes up, so on those video frames it is the background color that changes.
+pub const CLOTH: [(usize, u8); 7] =
+    [(209, 0x25), (216, 0x30), (218, 0x33), (224, 0x30), (226, 0x3B), (232, 0x30), (234, 0x37)];
+
 /// Sprite palettes; index 0 is transparent.
 pub const SPRITES: [[u8; 4]; 4] = [
     [HAZE, 0x30, 0x23, 0x03], // imps
@@ -95,10 +100,11 @@ pub const TITLE: [[u8; 4]; 4] = [
     [HAZE, 0x30, 0x23, 0x03],
 ];
 
-pub fn write_png(path: &str, w: usize, h: usize, rgb: &[u8]) {
+/// `px` has three bytes a pixel, or four if parts are see-through.
+pub fn write_png(path: &str, w: usize, h: usize, px: &[u8]) {
     let file = std::fs::File::create(path).expect("create png");
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
-    enc.set_color(png::ColorType::Rgb);
+    enc.set_color(if px.len() == w * h * 4 { png::ColorType::Rgba } else { png::ColorType::Rgb });
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().unwrap().write_image_data(rgb).unwrap();
+    enc.write_header().unwrap().write_image_data(px).unwrap();
 }

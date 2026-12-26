@@ -88,7 +88,8 @@ over:     .res 1                ; 0 playing, 1 won, 2 out of hearts
 overt:    .res 1
 padnew:   .res 1
 zbuf:     .res 32               ; scale of the wall that ends each column
-hudtop:   .res 8                ; status bar: hearts then stars, upper halves of the digits
+hudtop:   .res 8                ; status bar: hearts then stars, three rows of tiles
+hudmid:   .res 8
 hudlow:   .res 8
 hudface:  .res 16
 hudgo:    .res 1
@@ -1844,11 +1845,11 @@ status:
     inx
     cpx #16
     bne @copy
-    lda #1
+    lda #3
     sta hudgo
     rts
 
-; A = 0..99, X = where in hudtop and hudlow its two digits go.
+; A = 0..99, X = where in each row its two digits go.
 two_digits:
     ldy #0
 :   cmp #10
@@ -1864,11 +1865,17 @@ two_digits:
     inx
 @one:
     asl
+    sta t0
     asl
+    adc t0                      ; six tiles a digit
     adc #DIGITS
     sta hudtop,x
     adc #1
     sta hudtop+1,x
+    adc #1
+    sta hudmid,x
+    adc #1
+    sta hudmid+1,x
     adc #1
     sta hudlow,x
     adc #1

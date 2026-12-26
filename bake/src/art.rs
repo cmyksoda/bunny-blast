@@ -1,6 +1,7 @@
 //! Everything that isn't the 3D view, drawn from shapes: the frame, the status bar, the sprites
 //! and the title. Pictures are functions from a point to a color role, so they scale.
 
+use crate::nes;
 use crate::paint::Tile;
 
 /// Color roles: 0 background or transparent, 1 white, 2 mid, 3 dark.
@@ -393,7 +394,14 @@ fn frame_px(x: i32, y: i32) -> Role {
     // Scallops, 16 pixels each, with an eyelet in the middle
     let along = if dx > dy { y } else { x };
     let a = (along.rem_euclid(16)) as f64 - 7.5;
-    let d = a.hypot(depth as f64 - 2.0);
+    // Flatter below the view, to leave room for the status bar
+    let d = if y < vy1 {
+        a.hypot(depth as f64 - 2.0)
+    } else if dx < 0 {
+        a.hypot((depth as f64 - 2.0) * 1.6)
+    } else {
+        (dx as f64 - 2.0).hypot((dy as f64 - 3.0) * 1.9)
+    };
     if d < 1.7 && depth > 2 {
         2
     } else if d < 7.6 {
@@ -405,10 +413,31 @@ fn frame_px(x: i32, y: i32) -> Role {
     }
 }
 
+/// Pixels from the top of tile row 23 to the status bar's digits: midway between the laces.
+const HUD_DROP: usize = 2;
+
+/// Little scallops along the cloth's top edge. Only white, which every palette has.
+fn trim_px(x: usize, y: usize) -> Role {
+    (((x % 8) as f64 - 3.5).hypot(y as f64 - 207.5) < 4.2) as Role
+}
+
+/// One row of cloth tiles: the tile and the palette that has its colors.
+fn cloth(ty: usize) -> (Tile, u8) {
+    let color = |y: usize| nes::CLOTH.iter().rev().find(|s| y >= s.0).map_or(nes::HAZE, |s| s.1);
+    let colors: Vec<u8> = (0..8).map(|i| color(ty * 8 + i)).collect();
+    let pal = nes::BG.iter().position(|p| colors.iter().all(|c| p.contains(c)));
+    let pal = pal.expect("a row of cloth needs its colors in one palette");
+    let mut t = [0; 64];
+    for i in 0..64 {
+        t[i] = nes::BG[pal].iter().position(|c| *c == colors[i / 8]).unwrap() as Role;
+    }
+    (t, pal as u8)
+}
+
 /// Tiles for the misc bank and where the status bar and frame use them.
 pub struct Misc {
     pub tiles: Vec<Tile>,
-    /// Tile and palette for the 32x26 cells around and below the view.
+    /// Tile and palette for the 32x30 cells around and below the view.
     pub screen: Vec<(u8, u8)>,
     pub digits: u8,
     pub faces: u8,
@@ -425,36 +454,51 @@ pub fn misc(first: &[Tile]) -> Misc {
         (tiles.len() - 1) as u8
     };
     let blank = add([0; 64], &mut tiles);
-    let mut screen = vec![(blank, 0); 32 * 26];
-    for ty in 0..26 {
+    let mut screen = vec![(blank, 0); 32 * 30];
+    for ty in 0..30 {
         for tx in 0..32 {
             let mut t = [0; 64];
             for i in 0..64 {
                 t[i] = frame_px((tx * 8 + i % 8) as i32, (ty * 8 + i / 8) as i32);
             }
-            if ty < 24 {
-                screen[ty * 32 + tx] = (add(t, &mut tiles), 0);
+            if ty == 25 {
+                for i in 0..64 {
+                    t[i] = trim_px(tx * 8 + i % 8, ty * 8 + i / 8);
+                }
             }
+            let (t, pal) = if ty > 25 { cloth(ty) } else { (t, 0) };
+            screen[ty * 32 + tx] = (add(t, &mut tiles), pal);
         }
     }
     // Digits and faces need their numbers in a row, so they skip the search for twins.
     let digits = tiles.len() as u8;
+    // Everything in the status bar ends in front of the cloth's lace, `drop` pixels down.
+    let seated = |p: Picture, drop: usize| {
+        let h = (p.h + drop).next_multiple_of(8);
+        let px = (0..p.w * h).map(|i| {
+            let (x, y) = (i % p.w, i / p.w);
+            let own = if y >= drop && y < drop + p.h { p.px[i - drop * p.w] } else { 0 };
+            if own == 0 { trim_px(x, 208 - h + y) } else { own }
+        });
+        Picture { w: p.w, h, px: px.collect() }
+    };
     for n in 0..10 {
-        let d = digit(n);
-        for q in 0..4 {
+        let d = seated(digit(n), HUD_DROP);
+        for q in 0..6 {
             tiles.push(d.tile(q % 2, q / 2));
         }
     }
     let faces = tiles.len() as u8;
+    let face = |mood| seated(Picture::draw(32, 32, |x, y| bunny(x, y, mood)), 0);
     for mood in 0..4 {
-        let p = Picture::draw(32, 32, |x, y| bunny(x, y, mood));
+        let p = face(mood);
         for q in 0..16 {
             tiles.push(p.tile(q % 4, q / 4));
         }
     }
     let letters: Vec<(char, u8)> =
         GLYPHS.iter().map(|g| (g.0, add(letter(g.0), &mut tiles))).collect();
-    let icon = |f: &dyn Fn(f64, f64) -> Role| Picture::draw(16, 16, f);
+    let icon = |f: &dyn Fn(f64, f64) -> Role| seated(Picture::draw(16, 16, f), HUD_DROP);
     let mut place = |tx: usize, ty: usize, p: &Picture, pal: u8, tiles: &mut Vec<Tile>| {
         for y in 0..p.h / 8 {
             for x in 0..p.w / 8 {
@@ -465,10 +509,9 @@ pub fn misc(first: &[Tile]) -> Misc {
     place(3, 23, &icon(&heart_item), 0, &mut tiles);
     place(22, 23, &icon(&star_item), 3, &mut tiles);
     for (tx, pal) in [(5, 0), (7, 0), (24, 3), (26, 3)] {
-        place(tx, 23, &digit(0), pal, &mut tiles);
+        place(tx, 23, &seated(digit(0), HUD_DROP), pal, &mut tiles);
     }
-    let face = Picture::draw(32, 32, |x, y| bunny(x, y, 0));
-    place(14, 22, &face, 0, &mut tiles);
+    place(14, 22, &face(0), 0, &mut tiles);
     assert!(tiles.len() <= 256, "misc bank holds 256 tiles, not {}", tiles.len());
     Misc { tiles, screen, digits, faces, letters }
 }
@@ -673,6 +716,37 @@ fn logo_px(x: f64, y: f64) -> Option<(u8, Role)> {
         circle(px, py, shine.0, shine.1, 2.2)
     };
     Some((group, if shines < 0.0 { 1 } else { 2 }))
+}
+
+/// The logo for the web page: smooth, see-through around the letters, in the page's own colors.
+pub fn logo_sheet(width: usize) -> (usize, usize, Vec<u8>) {
+    const SMOOTH: usize = 4;
+    const COLORS: [[[u32; 3]; 2]; 2] = [
+        [[0xFF, 0x66, 0xCB], [0x60, 0x01, 0x35]],
+        [[0xC5, 0x6F, 0xFF], [0x31, 0x04, 0x99]],
+    ];
+    let (x0, y0, w, h) = (15.0, 14.0, 226.0, 124.0);
+    let zoom = width as f64 / w;
+    let height = (h * zoom) as usize;
+    let mut out = Vec::with_capacity(width * height * 4);
+    for i in 0..width * height {
+        let (mut sum, mut inside) = ([0; 3], 0);
+        for s in 0..SMOOTH * SMOOTH {
+            let at = |p: usize, s: usize| (p as f64 + (s as f64 + 0.5) / SMOOTH as f64) / zoom;
+            let (x, y) = (x0 + at(i % width, s % SMOOTH), y0 + at(i / width, s / SMOOTH));
+            if let Some((group, role)) = logo_px(x, y) {
+                let color = match role {
+                    0 | 1 => [255; 3],
+                    _ => COLORS[(group == 3) as usize][role as usize - 2],
+                };
+                (0..3).for_each(|c| sum[c] += color[c]);
+                inside += 1;
+            }
+        }
+        out.extend(sum.map(|c| (c / inside.max(1)) as u8));
+        out.push((inside * 255 / (SMOOTH * SMOOTH) as u32) as u8);
+    }
+    (width, height, out)
 }
 
 /// One pixel of the title: palette group and role. Groups match the title's palettes.

@@ -148,10 +148,14 @@ fn art_sheet(path: &str) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        return eprintln!("usage: bake look|holes|expect|cart LEVEL OUTPUT, or bake art OUTPUT");
+        return eprintln!("usage: bake look|holes|expect|cart LEVEL OUTPUT, or bake art|logo OUTPUT");
     }
     if args[1] == "art" {
         return art_sheet(&args[2]);
+    }
+    if args[1] == "logo" {
+        let (w, h, px) = art::logo_sheet(1130);
+        return nes::write_png(&args[2], w, h, &px);
     }
     let map = map::Map::load(&args[2]);
     let rom = rom::build();

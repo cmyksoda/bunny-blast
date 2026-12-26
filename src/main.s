@@ -297,6 +297,19 @@ irq_upload:
     sta $2001
     lda #PPUCTRL_OFF            ; no NMI in the middle of this
     sta $2000
+    bit $2002
+    lda #$3F                    ; the cloth's first stripe, timed to start with the next line
+    sta $2006
+    lda #0
+    sta $2006
+    nop
+    nop
+    lda #CLOTH_FIRST
+    sta $2007
+    lda #>UPLOAD_FIRST
+    sta $2006
+    lda #<UPLOAD_FIRST
+    sta $2006
     lda #2
     sta $5104
     lda #UPLOAD_BANK
@@ -304,7 +317,6 @@ irq_upload:
     lda upbank
     sta upshown
     sta $5113
-    bit $2002
     jsr upload_nt
     lda hudgo
     beq :+
@@ -344,7 +356,7 @@ picture_on:
 upload_end:
     rti
 
-; Status bar tiles: two rows of digits, four rows of face.
+; Status bar tiles: three rows of digits, four rows of face.
 .segment "UPLOAD"
 .macro HUD_RUN row, column, from, count
     lda #>($2000 + (row)*32 + (column))
@@ -357,16 +369,26 @@ upload_end:
     .endrepeat
 .endmacro
 
+; There is time for one part a picture: the hearts, then the stars, then the face.
 upload_hud:
-    HUD_RUN 23, 5, hudtop, 4
-    HUD_RUN 24, 5, hudlow, 4
+    dec hudgo
+    bne :+
+    jmp @face
+:   lda hudgo
+    lsr
+    bcc :+
     HUD_RUN 23, 24, hudtop+4, 4
-    HUD_RUN 24, 24, hudlow+4, 4
+    HUD_RUN 24, 24, hudmid+4, 4
+    HUD_RUN 25, 24, hudlow+4, 4
+    rts
+:   HUD_RUN 23, 5, hudtop, 4
+    HUD_RUN 24, 5, hudmid, 4
+    HUD_RUN 25, 5, hudlow, 4
+    rts
+@face:
     .repeat 4, r
     HUD_RUN 22+r, 14, hudface+r*4, 4
     .endrepeat
-    lda #0
-    sta hudgo
     rts
 
 .segment "VECTORS"
