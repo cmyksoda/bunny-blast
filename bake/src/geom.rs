@@ -5,12 +5,13 @@
 
 pub const COLS: usize = 32;
 pub const ROWS: usize = 20;
+/// Columns actually drawn; the rest of the screen's width is the frame around the view.
+pub const VIEW: std::ops::Range<usize> = 2..30;
 pub const HORIZON: i32 = 80;
 pub const FX: f64 = 128.0;
 /// Taller than FX because NES pixels are 8:7.
 pub const FY: f64 = 146.0;
 pub const S_BIAS: f64 = 80.0;
-pub const MAP_W: usize = 24;
 
 pub fn s_of_z(z: f64) -> f64 {
     32.0 * (FY / (64.0 * z)).log2() + S_BIAS

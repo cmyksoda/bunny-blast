@@ -218,7 +218,7 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
     let mut frame = Frame { nt: [0; 640], ex: [0; 640], stats: Stats::default() };
     let th = &rom.prg[(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
     let scale = |n: usize, f: usize| if n < 13 { rom.prg[B_LOGS * BANK + (P_LX + n) * 256 + f] } else { 0 };
-    for c in 0..COLS {
+    for c in VIEW {
         let oct = th[T_OCT + c];
         let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
         let m = th[T_M + c] as i32;

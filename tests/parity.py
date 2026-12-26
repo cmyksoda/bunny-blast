@@ -18,7 +18,7 @@ if len(got) < len(want):
 bad, costs = 0, []
 for g in got:
     w = want[int(g[1]) - 1]
-    miss = [i for i in range(640) if g[4][i*2:i*2+2] != w[4][i*2:i*2+2] or g[5][i*2:i*2+2] != w[5][i*2:i*2+2]]
+    miss = [i for i in range(640) if 2 <= i % 32 < 30 and g[4][i*2:i*2+2] != w[4][i*2:i*2+2] or g[5][i*2:i*2+2] != w[5][i*2:i*2+2]]
     costs.append((int(g[3]), int(g[1]) - 1))
     if miss:
         bad += 1

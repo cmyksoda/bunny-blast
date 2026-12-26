@@ -67,12 +67,14 @@ render_frame:
     sta thbank
     lda #$FF
     sta sidec
-    lda #31
+    lda #COL_LAST
     sta col
 @column:
     jsr column
     dec col
-    bpl @column
+    lda col
+    cmp #COL_FIRST
+    bcs @column
     rts
 
 ; Scale at the first 13 gridlines in each direction.
@@ -819,8 +821,10 @@ project:
 fill_floor:
     lda fpal,x
     sta spal
+    bit bpf
+    bmi :+
     jsr resolve_bot_flat
-    lda ny
+:   lda ny
     lsr
     tay
     lda (kp1),y                 ; rows below the new edge, down to the last one open
@@ -893,8 +897,10 @@ leave_bot:
 fill_ceil:
     lda cpal,x
     sta spal
+    bit tpf
+    bmi :+
     jsr resolve_top_flat
-    lda ny
+:   lda ny
     lsr
     tay
     lda (kp0),y                 ; rows above the new edge
