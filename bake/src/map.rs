@@ -1,7 +1,10 @@
 //! Level data: sectors and the cell grid, read from a text file.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Mat { pub pat: u8, pub pal: u8 }
+pub struct Mat {
+    pub pat: u8,
+    pub pal: u8,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sector {
@@ -34,7 +37,8 @@ const CEILINGS: [&str; 2] = ["stars", "trellis"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 
 fn index(list: &[&str], name: &str) -> u8 {
-    list.iter().position(|n| *n == name).unwrap_or_else(|| panic!("unknown name in level: {name}")) as u8
+    list.iter().position(|n| *n == name).unwrap_or_else(|| panic!("unknown name in level: {name}"))
+        as u8
 }
 
 fn mat(patterns: &[&str], text: &str) -> Mat {
@@ -43,15 +47,34 @@ fn mat(patterns: &[&str], text: &str) -> Mat {
 }
 
 impl Map {
-    pub fn at(&self, x: i32, y: i32) -> u8 { self.cells[y as usize * self.w + x as usize] }
+    pub fn at(&self, x: i32, y: i32) -> u8 {
+        self.cells[y as usize * self.w + x as usize]
+    }
 
-    pub fn sector(&self, id: u8) -> &Sector { &self.sectors[id as usize] }
+    pub fn sector(&self, id: u8) -> &Sector {
+        &self.sectors[id as usize]
+    }
 
     pub fn load(path: &str) -> Map {
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let none = Mat { pat: 0, pal: 0 };
-        let blank = Sector { floor: 0, ceil: 0, floor_mat: none, ceil_mat: none, riser: none, solid: true, lift: 0 };
-        let mut map = Map { w: 0, h: 0, cells: Vec::new(), sectors: vec![blank; 128], start: (0, 0, 0), things: Vec::new() };
+        let blank = Sector {
+            floor: 0,
+            ceil: 0,
+            floor_mat: none,
+            ceil_mat: none,
+            riser: none,
+            solid: true,
+            lift: 0,
+        };
+        let mut map = Map {
+            w: 0,
+            h: 0,
+            cells: Vec::new(),
+            sectors: vec![blank; 128],
+            start: (0, 0, 0),
+            things: Vec::new(),
+        };
         let mut lines = text.lines().filter(|l| !l.starts_with("# "));
         for line in lines.by_ref() {
             let f: Vec<&str> = line.split_whitespace().collect();
@@ -61,12 +84,20 @@ impl Map {
                     let m = mat(&PATTERNS, f[2]);
                     map.sectors[f[1].as_bytes()[0] as usize] = Sector { riser: m, ..blank };
                 }
-                Some(&"open") => map.sectors[f[1].as_bytes()[0] as usize] = Sector {
-                    floor: num(2) as i32, ceil: num(3) as i32,
-                    floor_mat: mat(&FLOORS, f[4]), ceil_mat: mat(&CEILINGS, f[5]), riser: mat(&PATTERNS, f[6]), solid: false,
-                    lift: f.get(7).map_or(0, |v| v.parse().expect("number")),
-                },
-                Some(&"start") => map.start = ((num(1) * 256.0) as i32, (num(2) * 256.0) as i32, num(3) as u8),
+                Some(&"open") => {
+                    map.sectors[f[1].as_bytes()[0] as usize] = Sector {
+                        floor: num(2) as i32,
+                        ceil: num(3) as i32,
+                        floor_mat: mat(&FLOORS, f[4]),
+                        ceil_mat: mat(&CEILINGS, f[5]),
+                        riser: mat(&PATTERNS, f[6]),
+                        solid: false,
+                        lift: f.get(7).map_or(0, |v| v.parse().expect("number")),
+                    }
+                }
+                Some(&"start") => {
+                    map.start = ((num(1) * 256.0) as i32, (num(2) * 256.0) as i32, num(3) as u8)
+                }
                 Some(&"thing") => {
                     let kind = index(&["imp", "heart", "star"], f[1]) + 1;
                     map.things.push((kind, (num(2) * 256.0) as i32, (num(3) * 256.0) as i32));
@@ -92,12 +123,19 @@ impl Map {
         let mut seen = vec![false; self.cells.len()];
         let mut todo = vec![(self.start.0 >> 8, self.start.1 >> 8)];
         while let Some((x, y)) = todo.pop() {
-            if std::mem::replace(&mut seen[y as usize * self.w + x as usize], true) { continue; }
+            if std::mem::replace(&mut seen[y as usize * self.w + x as usize], true) {
+                continue;
+            }
             let here = self.sector(self.at(x, y));
             for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
                 let there = self.sector(self.at(nx, ny));
                 let top = there.ceil.max(there.lift);
-                if !there.solid && there.floor - here.floor <= 24 && top - there.floor.max(here.floor) >= 50 { todo.push((nx, ny)); }
+                if !there.solid
+                    && there.floor - here.floor <= 24
+                    && top - there.floor.max(here.floor) >= 50
+                {
+                    todo.push((nx, ny));
+                }
             }
         }
         for (i, seen) in seen.iter().enumerate() {
@@ -105,7 +143,12 @@ impl Map {
             assert!(*seen || self.sector(self.cells[i]).solid, "cell {x},{y} can't be reached");
         }
         for (_, x, y) in &self.things {
-            assert!(!self.sector(self.at(x >> 8, y >> 8)).solid, "a thing at {},{} is inside a wall", x >> 8, y >> 8);
+            assert!(
+                !self.sector(self.at(x >> 8, y >> 8)).solid,
+                "a thing at {},{} is inside a wall",
+                x >> 8,
+                y >> 8
+            );
         }
     }
 }

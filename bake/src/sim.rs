@@ -8,47 +8,104 @@ pub const THIN: i32 = 3;
 pub const PLAIN_FOG: u8 = 2;
 
 #[derive(Clone, Copy, Debug)]
-pub struct Pose { pub x: i32, pub y: i32, pub theta: u8, pub eye: i32 }
+pub struct Pose {
+    pub x: i32,
+    pub y: i32,
+    pub theta: u8,
+    pub eye: i32,
+}
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Stats {
     pub steps: u32,
     pub events: u32,
     /// Runs of tiles set up, and boundaries drawn
-    pub flats: u32, pub walls: u32, pub bounds: u32,
+    pub flats: u32,
+    pub walls: u32,
+    pub bounds: u32,
     /// Tiles by kind
-    pub edge: u32, pub wall: u32, pub flat: u32, pub haze: u32,
+    pub edge: u32,
+    pub wall: u32,
+    pub flat: u32,
+    pub haze: u32,
 }
 
 impl Stats {
     pub fn list(&self) -> [u32; 9] {
-        [self.steps, self.events, self.flats, self.walls, self.bounds, self.edge, self.wall, self.flat, self.haze]
+        [
+            self.steps,
+            self.events,
+            self.flats,
+            self.walls,
+            self.bounds,
+            self.edge,
+            self.wall,
+            self.flat,
+            self.haze,
+        ]
     }
 }
 
-pub struct Frame { pub nt: [u8; COLS * ROWS], pub ex: [u8; COLS * ROWS], pub drawn: [bool; COLS * ROWS], pub stats: Stats }
+pub struct Frame {
+    pub nt: [u8; COLS * ROWS],
+    pub ex: [u8; COLS * ROWS],
+    pub drawn: [bool; COLS * ROWS],
+    pub stats: Stats,
+}
 
 /// What a fill draws with; everything a column needs to know about one surface.
 #[derive(Clone, Copy)]
 enum Surf {
-    Floor { lh: u8, pat: u8, pal: u8 },
-    Ceil { lh: u8, pat: u8, pal: u8 },
-    Wall { w: usize, s: u8, kv: usize, u: u8, pal: u8 },
+    Floor {
+        lh: u8,
+        pat: u8,
+        pal: u8,
+    },
+    Ceil {
+        lh: u8,
+        pat: u8,
+        pal: u8,
+    },
+    Wall {
+        w: usize,
+        s: u8,
+        kv: usize,
+        u: u8,
+        pal: u8,
+    },
     /// A step or lintel far enough away to skip its pattern
-    Plain { fog: u8, pal: u8 },
+    Plain {
+        fog: u8,
+        pal: u8,
+    },
     Haze,
 }
 
 impl Surf {
-    fn is_wall(self) -> usize { matches!(self, Surf::Wall { .. } | Surf::Plain { .. }) as usize }
+    fn is_wall(self) -> usize {
+        matches!(self, Surf::Wall { .. } | Surf::Plain { .. }) as usize
+    }
     fn pal(self) -> u8 {
-        match self { Surf::Floor { pal, .. } | Surf::Ceil { pal, .. } | Surf::Wall { pal, .. } | Surf::Plain { pal, .. } => pal, Surf::Haze => 0 }
+        match self {
+            Surf::Floor { pal, .. }
+            | Surf::Ceil { pal, .. }
+            | Surf::Wall { pal, .. }
+            | Surf::Plain { pal, .. } => pal,
+            Surf::Haze => 0,
+        }
     }
 }
 
 /// An edge whose far side isn't known yet.
 #[derive(Clone, Copy)]
-struct Pend { surf: Surf, y: u8, lo: u8, hi: u8, step: u8, fog: u8 }
+struct Pend {
+    surf: Surf,
+    y: u8,
+    lo: u8,
+    hi: u8,
+    step: u8,
+    fog: u8,
+}
 
 struct Column<'a> {
     rom: &'a Rom,
@@ -56,8 +113,12 @@ struct Column<'a> {
     th: &'a [u8],
     pose: Pose,
     frame: &'a mut Frame,
-    bot_y: u8, bot_row: i32, bot: Option<Pend>,
-    top_y: u8, top_row: i32, top: Option<Pend>,
+    bot_y: u8,
+    bot_row: i32,
+    bot: Option<Pend>,
+    top_y: u8,
+    top_row: i32,
+    top: Option<Pend>,
 }
 
 /// S or a floor scale: a sum that must carry, since the second term is stored negative.
@@ -67,7 +128,9 @@ fn add_neg(a: u8, b: u8) -> Option<u8> {
 }
 
 /// Which third of the screen a column is in, for the floor tiles.
-pub fn side_class(c: usize) -> usize { ((col_t(c) + 1.0) * 1.5) as usize }
+pub fn side_class(c: usize) -> usize {
+    ((col_t(c) + 1.0) * 1.5) as usize
+}
 
 impl Column<'_> {
     fn put(&mut self, row: i32, nt: u8, ex: u8) {
@@ -77,18 +140,31 @@ impl Column<'_> {
         self.frame.drawn[at] = true;
     }
 
-    fn quarter(&self) -> usize { ((self.pose.theta as usize + 32) >> 6) & 3 }
+    fn quarter(&self) -> usize {
+        ((self.pose.theta as usize + 32) >> 6) & 3
+    }
 
     fn flat_tile(&self, ceil: bool, pat: u8, lh: u8, row: i32) -> (u8, u8) {
         let r = if ceil { 9 - row } else { row - 10 } as usize;
-        let page = if ceil { &self.rom.ceil_page } else { &self.rom.floor_page }[lh as usize] as usize;
+        let page =
+            if ceil { &self.rom.ceil_page } else { &self.rom.floor_page }[lh as usize] as usize;
         let th = ((self.pose.theta as usize + 32) & 63) * paint::TH_CLASSES / 64;
         let combo = th * paint::TC_CLASSES + side_class(self.c);
         let ex = (C_FLAT + combo) as u8 + pat * 16;
-        if r < PLAIN_ROWS { return (self.rom.plain[r * 256 + lh as usize], ex); }
+        if r < PLAIN_ROWS {
+            return (self.rom.plain[r * 256 + lh as usize], ex);
+        }
         let (px, py) = ((self.pose.x * 2) as u8, (self.pose.y * 2) as u8);
-        let (pu, pv) = match self.quarter() { 0 => (px, py), 1 => (py, !px), 2 => (!px, !py), _ => (!py, px) };
-        let k = |axis: usize| add_neg(self.rom.flat_log[lh as usize], self.th[axis + self.c]).unwrap_or(0) as usize + row_step(r);
+        let (pu, pv) = match self.quarter() {
+            0 => (px, py),
+            1 => (py, !px),
+            2 => (!px, !py),
+            _ => (!py, px),
+        };
+        let k = |axis: usize| {
+            add_neg(self.rom.flat_log[lh as usize], self.th[axis + self.c]).unwrap_or(0) as usize
+                + row_step(r)
+        };
         let uv = (B_UV + (self.th[T_OCT + self.c] >> 7) as usize) * BANK;
         let u = self.rom.prg[uv + (pu as usize >> 4) * 256 + k(T_LU)];
         let v = self.rom.prg[uv + 0x1000 + (pv as usize >> 4) * 256 + k(T_LV)];
@@ -99,21 +175,52 @@ impl Column<'_> {
     fn wall_tile(&self, w: usize, s: u8, kv: usize, u: u8, row: i32) -> (u8, u8) {
         let t = &self.rom.prg[(B_STRIP + kv / 4) * BANK..][..BANK];
         let ex = t[W_CHR + w];
-        if w < 48 { return (t[W_STRIPE + w * 8 + (u as usize & 63) / 8], ex); }
+        if w < 48 {
+            return (t[W_STRIPE + w * 8 + (u as usize & 63) / 8], ex);
+        }
         let strip = t[(kv % 4) * 2048 + (s as usize >> 2) * 32 + row as usize];
         let eye = (self.pose.eye as u8) << 3 ^ if u & 64 != 0 { 0x80 } else { 0 };
-        let shift = if s >= 112 { 2 } else if s >= 64 { 3 } else { 4 };
+        let shift = if s >= 112 {
+            2
+        } else if s >= 64 {
+            3
+        } else {
+            4
+        };
         let page = t[W_PAGE + w] as usize - 0xA0 + ((u as usize & 63) >> shift);
-        (self.rom.prg[(t[W_BANK + w] & 0x7F) as usize * BANK + page * 256 + strip.wrapping_add(eye) as usize], ex)
+        (
+            self.rom.prg[(t[W_BANK + w] & 0x7F) as usize * BANK
+                + page * 256
+                + strip.wrapping_add(eye) as usize],
+            ex,
+        )
     }
 
     fn tile(&mut self, surf: Surf, row: i32) {
         let (nt, ex) = match surf {
-            Surf::Floor { lh, pat, pal } => { self.frame.stats.flat += 1; let t = self.flat_tile(false, pat, lh, row); (t.0, t.1 | pal) }
-            Surf::Ceil { lh, pat, pal } => { self.frame.stats.flat += 1; let t = self.flat_tile(true, pat, lh, row); (t.0, t.1 | pal) }
-            Surf::Wall { w, s, kv, u, pal } => { self.frame.stats.wall += 1; let t = self.wall_tile(w, s, kv, u, row); (t.0, t.1 | pal) }
-            Surf::Plain { fog, pal } => { self.frame.stats.haze += 1; (fog, C_MISC as u8 | pal) }
-            Surf::Haze => { self.frame.stats.haze += 1; (0, 0) }
+            Surf::Floor { lh, pat, pal } => {
+                self.frame.stats.flat += 1;
+                let t = self.flat_tile(false, pat, lh, row);
+                (t.0, t.1 | pal)
+            }
+            Surf::Ceil { lh, pat, pal } => {
+                self.frame.stats.flat += 1;
+                let t = self.flat_tile(true, pat, lh, row);
+                (t.0, t.1 | pal)
+            }
+            Surf::Wall { w, s, kv, u, pal } => {
+                self.frame.stats.wall += 1;
+                let t = self.wall_tile(w, s, kv, u, row);
+                (t.0, t.1 | pal)
+            }
+            Surf::Plain { fog, pal } => {
+                self.frame.stats.haze += 1;
+                (fog, C_MISC as u8 | pal)
+            }
+            Surf::Haze => {
+                self.frame.stats.haze += 1;
+                (0, 0)
+            }
         };
         self.put(row, nt, ex);
     }
@@ -123,9 +230,14 @@ impl Column<'_> {
         let rel = p.y as i32 - row * 8;
         let idx = (p.step & 0xC0) as i32 + rel + 28;
         let pal = if idx & 32 != 0 { above.pal() } else { below.pal() };
-        if p.fog as usize >= EDGE_FOGS { return self.put(row, 0, pal); }
+        if p.fog as usize >= EDGE_FOGS {
+            return self.put(row, 0, pal);
+        }
         let pf = above.is_wall() * 8 + below.is_wall() * 4 + p.fog as usize;
-        let nt = self.rom.prg[(B_EDGE + pf / 6) * BANK + (pf % 6) * 1280 + (p.step & 15) as usize * 256 + idx as usize];
+        let nt = self.rom.prg[(B_EDGE + pf / 6) * BANK
+            + (pf % 6) * 1280
+            + (p.step & 15) as usize * 256
+            + idx as usize];
         self.put(row, nt, (C_EDGE + pf / 2) as u8 | pal);
     }
 
@@ -152,11 +264,21 @@ impl Column<'_> {
     fn pend(&self, surf: Surf, y: u8, k: usize, fog: u8) -> Pend {
         let page = &self.rom.prg[B_KAPPA * BANK + k * 256..][..256];
         let i = (y >> 1) as usize;
-        Pend { surf, y, lo: page[i] - ROW0 as u8, hi: page[80 + i] - ROW0 as u8 - 1, step: page[160 + i], fog }
+        Pend {
+            surf,
+            y,
+            lo: page[i] - ROW0 as u8,
+            hi: page[80 + i] - ROW0 as u8 - 1,
+            step: page[160 + i],
+            fog,
+        }
     }
 
     fn fill_up(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        match surf { Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1, _ => self.frame.stats.flats += 1 }
+        match surf {
+            Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1,
+            _ => self.frame.stats.flats += 1,
+        }
         self.resolve_bot(surf);
         let p = self.pend(surf, y.min(159), k, fog);
         while self.bot_row > p.hi as i32 && self.bot_row >= self.top_row {
@@ -168,7 +290,10 @@ impl Column<'_> {
     }
 
     fn fill_down(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        match surf { Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1, _ => self.frame.stats.flats += 1 }
+        match surf {
+            Surf::Wall { .. } | Surf::Plain { .. } => self.frame.stats.walls += 1,
+            _ => self.frame.stats.flats += 1,
+        }
         self.resolve_top(surf);
         let y = y.min(159);
         let p = self.pend(surf, y, k, fog);
@@ -180,13 +305,19 @@ impl Column<'_> {
         self.top = Some(p);
     }
 
-    fn lh(&self, rel: i32) -> u8 { self.rom.log_rel[(rel + 256) as usize] }
+    fn lh(&self, rel: i32) -> u8 {
+        self.rom.log_rel[(rel + 256) as usize]
+    }
 
     /// Screen y of a height at scale `s`, whichever side of the eye it is on.
     fn project(&self, height: i32, s: u8) -> u8 {
         let rel = self.pose.eye - height;
         let t = |rel| s as usize + self.lh(rel) as usize;
-        if rel > 0 { self.rom.exp_floor[t(rel)] } else { self.rom.exp_ceil[t(-rel)] }
+        if rel > 0 {
+            self.rom.exp_floor[t(rel)]
+        } else {
+            self.rom.exp_ceil[t(-rel)]
+        }
     }
 
     /// Crossing from sector `cur` into `new`. Returns true when the column is finished.
@@ -197,34 +328,56 @@ impl Column<'_> {
         let far = (s as usize) < S_FAR;
         let last = b.solid || far;
         let thin = if last { 0 } else { THIN };
-        let wall = if far { Surf::Haze } else {
-            Surf::Wall { w: b.riser.pat as usize * 48 + w, s: s.min(191), kv: (k & 16) >> 1 | (k & 15) >> 1, u, pal: b.riser.pal << 6 }
+        let wall = if far {
+            Surf::Haze
+        } else {
+            Surf::Wall {
+                w: b.riser.pat as usize * 48 + w,
+                s: s.min(191),
+                kv: (k & 16) >> 1 | (k & 15) >> 1,
+                u,
+                pal: b.riser.pal << 6,
+            }
         };
         let step = if fog >= PLAIN_FOG { Surf::Plain { fog, pal: b.riser.pal << 6 } } else { wall };
         if last || (a.floor, a.floor_mat) != (b.floor, b.floor_mat) {
             let lh = self.lh(self.pose.eye - a.floor);
             let y = self.rom.exp_floor[s as usize + lh as usize];
             if lh != 0 && (y as i32) < self.bot_y as i32 - thin {
-                self.fill_up(Surf::Floor { lh, pat: a.floor_mat.pat, pal: a.floor_mat.pal << 6 }, y, k, fog);
+                self.fill_up(
+                    Surf::Floor { lh, pat: a.floor_mat.pat, pal: a.floor_mat.pal << 6 },
+                    y,
+                    k,
+                    fog,
+                );
             }
             if last {
                 self.resolve_bot(wall);
             } else if b.floor > a.floor {
                 let y = self.project(b.floor, s);
-                if (y as i32) < self.bot_y as i32 - THIN { self.fill_up(step, y, k, fog); }
+                if (y as i32) < self.bot_y as i32 - THIN {
+                    self.fill_up(step, y, k, fog);
+                }
             }
         }
         if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
             let lh = self.lh(a.ceil - self.pose.eye);
             let y = self.rom.exp_ceil[s as usize + lh as usize];
             if lh != 0 && y as i32 > self.top_y as i32 + thin {
-                self.fill_down(Surf::Ceil { lh, pat: a.ceil_mat.pat, pal: a.ceil_mat.pal << 6 }, y, k, fog);
+                self.fill_down(
+                    Surf::Ceil { lh, pat: a.ceil_mat.pat, pal: a.ceil_mat.pal << 6 },
+                    y,
+                    k,
+                    fog,
+                );
             }
             if last {
                 self.resolve_top(wall);
             } else if b.ceil < a.ceil {
                 let y = self.project(b.ceil, s);
-                if y as i32 > self.top_y as i32 + THIN { self.fill_down(step, y, k, fog); }
+                if y as i32 > self.top_y as i32 + THIN {
+                    self.fill_down(step, y, k, fog);
+                }
             }
         }
         if last {
@@ -246,9 +399,12 @@ impl Column<'_> {
 }
 
 pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
-    let mut frame = Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640], stats: Stats::default() };
-    let th = &rom.prg[(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
-    let scale = |n: usize, f: usize| if n < 13 { rom.prg[B_LOGS * BANK + (P_LX + n) * 256 + f] } else { 0 };
+    let mut frame =
+        Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640], stats: Stats::default() };
+    let th = &rom.prg
+        [(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
+    let scale =
+        |n: usize, f: usize| if n < 13 { rom.prg[B_LOGS * BANK + (P_LX + n) * 256 + f] } else { 0 };
     for c in VIEW {
         let oct = th[T_OCT + c];
         let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
@@ -259,8 +415,17 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
         let (mut cx, mut cy) = (pose.x >> 8, pose.y >> 8);
         let cur = map.at(cx, cy);
         let mut col = Column {
-            rom, c, th, pose, frame: &mut frame,
-            bot_y: 160, bot_row: ROWS as i32 - 1, bot: None, top_y: 0, top_row: 0, top: None,
+            rom,
+            c,
+            th,
+            pose,
+            frame: &mut frame,
+            bot_y: 160,
+            bot_row: ROWS as i32 - 1,
+            bot: None,
+            top_y: 0,
+            top_row: 0,
+            top: None,
         };
         // Screen-right orientation of u on x- and y-faces.
         let (flip_x, flip_y) = (neg_x, !neg_y);
@@ -270,10 +435,19 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
         let mut window = if maj_neg { 23 } else { 0 } + if min_neg { 216 } else { 0 };
         // One face: x-face when `x_face`, at gridline n, u coordinate along the face.
         let cur_cell = std::cell::Cell::new(cur);
-        let cross = |col: &mut Column, x_face: bool, n: usize, f: i32, coord: i32, cx: i32, cy: i32| -> bool {
+        let cross = |col: &mut Column,
+                     x_face: bool,
+                     n: usize,
+                     f: i32,
+                     coord: i32,
+                     cx: i32,
+                     cy: i32|
+         -> bool {
             let new = map.at(cx, cy);
             let cur = cur_cell.get();
-            if new == cur { return false; }
+            if new == cur {
+                return false;
+            }
             let (l, k, flip) = if x_face { (T_LX, T_KX, flip_x) } else { (T_LY, T_KY, flip_y) };
             let s = add_neg(scale(n, f as usize), th[l + c]).unwrap_or(0);
             let ratio = rom.prg[B_STRIP * BANK + W_RATIO + th[l + c] as usize] as usize;
@@ -295,16 +469,28 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
                 }
                 let back = acc * (65536 / m.max(1)).min(65535) >> 8;
                 let along = |neg: bool| if neg { back } else { 255 - back };
-                if y_major { cx += if neg_x { -1 } else { 1 } } else { cy += if neg_y { -1 } else { 1 } }
+                if y_major {
+                    cx += if neg_x { -1 } else { 1 }
+                } else {
+                    cy += if neg_y { -1 } else { 1 }
+                }
                 let coord = along(if y_major { neg_y } else { neg_x });
                 n_min += 1;
-                if cross(&mut col, y_major, n_min - 1, fmin, coord, cx, cy) { break; }
+                if cross(&mut col, y_major, n_min - 1, fmin, coord, cx, cy) {
+                    break;
+                }
             }
-            if y_major { cy += if neg_y { -1 } else { 1 } } else { cx += if neg_x { -1 } else { 1 } }
+            if y_major {
+                cy += if neg_y { -1 } else { 1 }
+            } else {
+                cx += if neg_x { -1 } else { 1 }
+            }
             let coord = if if y_major { neg_x } else { neg_y } { 255 - acc } else { acc };
             n_maj += 1;
             window += if maj_neg { -1 } else { 1 };
-            if cross(&mut col, !y_major, n_maj - 1, fmaj, coord, cx, cy) { break; }
+            if cross(&mut col, !y_major, n_maj - 1, fmaj, coord, cx, cy) {
+                break;
+            }
             acc += m;
         }
     }

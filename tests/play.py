@@ -3,18 +3,38 @@
 play.py out.mp4 "60 -" "10 start" "120 up" "40 up+left" "30 - 12.5 9.5 192" ...
 Each step: video frames, buttons, and optionally a spot to start from (cells, 0-255),
 then any values to set ("60 - 12.5 9.5 192 grumpy=1"). FPS=60 films every video frame."""
+
 import os, re, subprocess, sys
+
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = f"{root}/project-data/build"
 rate = int(os.environ.get("FPS", 20))
 out, script = sys.argv[1], [a.split() for a in sys.argv[2:]]
-sym = {m[2]: int(m[1], 16) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())}
+sym = {
+    m[2]: int(m[1], 16)
+    for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
+}
 names = "late_column irq_upload px py theta hearts stars grumpy over frame_begin picture_on".split()
+
+
 def step(n, keys, *rest):
     at, pokes = [r for r in rest if "=" not in r], [r.split("=") for r in rest if "=" in r]
-    return "{%s,{%s},{%s},{%s}}" % (n, ",".join(f"{b}=true" for b in keys.split("+") if b != "-"), ",".join(at),
-        ",".join(f"[{sym[k]}]={v}" for k, v in pokes))
-lua = f"EVERY={60 // rate}\n" + "SYM={" + ",".join(f"{n}={sym[n]}" for n in names) + "}\nSCRIPT={" + ",".join(step(*a) for a in script) + "}\n"
+    return "{%s,{%s},{%s},{%s}}" % (
+        n,
+        ",".join(f"{b}=true" for b in keys.split("+") if b != "-"),
+        ",".join(at),
+        ",".join(f"[{sym[k]}]={v}" for k, v in pokes),
+    )
+
+
+lua = (
+    f"EVERY={60 // rate}\n"
+    + "SYM={"
+    + ",".join(f"{n}={sym[n]}" for n in names)
+    + "}\nSCRIPT={"
+    + ",".join(step(*a) for a in script)
+    + "}\n"
+)
 lua += """
 local mem = emu.memType.nesDebug
 local step, left, n, last, copies, pace, worst = 1, SCRIPT[1][1], 0, nil, 0, {}, 0
@@ -63,10 +83,52 @@ emu.addEventCallback(function()
 end, emu.eventType.endFrame)
 """
 open(f"{build}/play.lua", "w").write(lua)
-p = subprocess.Popen([f"{root}/project-data/tools/mesen/Mesen", "--testrunner", "--timeout=900", f"{build}/longshot.nes", f"{build}/play.lua"], stdout=subprocess.PIPE, text=True)
-enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "256x240", "-r", str(rate), "-i", "-",
-    "-vf", "scale=768:720:flags=neighbor", "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
+p = subprocess.Popen(
+    [
+        f"{root}/project-data/tools/mesen/Mesen",
+        "--testrunner",
+        "--timeout=900",
+        f"{build}/longshot.nes",
+        f"{build}/play.lua",
+    ],
+    stdout=subprocess.PIPE,
+    text=True,
+)
+enc = subprocess.Popen(
+    [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        "256x240",
+        "-r",
+        str(rate),
+        "-i",
+        "-",
+        "-vf",
+        "scale=768:720:flags=neighbor",
+        "-c:v",
+        "libx264",
+        "-crf",
+        "14",
+        "-preset",
+        "fast",
+        "-pix_fmt",
+        "yuv420p",
+        out,
+    ],
+    stdin=subprocess.PIPE,
+)
 for l in p.stdout:
-    if l.startswith("F "): enc.stdin.write(bytes.fromhex(l[2:].strip()))
-    elif l.startswith("S ") and "step 1:" not in l and "step 2:" not in l: print(l[2:].strip())
-enc.stdin.close(); enc.wait(); p.wait()
+    if l.startswith("F "):
+        enc.stdin.write(bytes.fromhex(l[2:].strip()))
+    elif l.startswith("S ") and "step 1:" not in l and "step 2:" not in l:
+        print(l[2:].strip())
+enc.stdin.close()
+enc.wait()
+p.wait()

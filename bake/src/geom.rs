@@ -27,7 +27,11 @@ pub fn col_t(c: usize) -> f64 {
 
 /// LOGH[h] = 32*log2(h), h in height units.
 pub fn log_h(h: i32) -> i32 {
-    if h <= 1 { 0 } else { (32.0 * (h as f64).log2()).round() as i32 }
+    if h <= 1 {
+        0
+    } else {
+        (32.0 * (h as f64).log2()).round() as i32
+    }
 }
 
 /// Screen offset from the horizon for S + LOGH.
@@ -62,14 +66,21 @@ pub fn col_dir(theta: u8, c: usize) -> ColDir {
     let x_major = dx.abs() >= dy.abs();
     let m = if x_major { dy.abs() / dx.abs() } else { dx.abs() / dy.abs() };
     ColDir {
-        dx, dy,
-        ldx: lg(dx), ldy: lg(dy),
-        kx: -s / nz(dx), ky: co / nz(dy),
+        dx,
+        dy,
+        ldx: lg(dx),
+        ldy: lg(dy),
+        kx: -s / nz(dx),
+        ky: co / nz(dy),
         x_major,
         m: ((m * 256.0).round() as i32).min(255),
     }
 }
 
 fn nz(v: f64) -> f64 {
-    if v.abs() < 1.0 / 512.0 { (1.0f64 / 512.0).copysign(v) } else { v }
+    if v.abs() < 1.0 / 512.0 {
+        (1.0f64 / 512.0).copysign(v)
+    } else {
+        v
+    }
 }

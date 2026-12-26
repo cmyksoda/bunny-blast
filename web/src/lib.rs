@@ -1,7 +1,12 @@
 //! An NES for the play page: a thin C interface over tetanes-core, one console at a time.
 
 use std::cell::RefCell;
-use tetanes_core::{control_deck::{Config, ControlDeck}, input::{JoypadBtnState, Player}, prelude::RamState, video::VideoFilter};
+use tetanes_core::{
+    control_deck::{Config, ControlDeck},
+    input::{JoypadBtnState, Player},
+    prelude::RamState,
+    video::VideoFilter,
+};
 
 thread_local! {
     static DECK: RefCell<Option<ControlDeck>> = const { RefCell::new(None) };
@@ -22,7 +27,10 @@ pub extern "C" fn room(len: usize) -> *mut u8 {
 #[no_mangle]
 pub unsafe extern "C" fn load(rom: *mut u8, len: usize, sample_rate: f32) -> bool {
     let rom = Box::from_raw(std::ptr::slice_from_raw_parts_mut(rom, len));
-    let config = Config::default().with_ram_state(RamState::AllZeros).with_filter(VideoFilter::Pixellate).with_sram_dir(None);
+    let config = Config::default()
+        .with_ram_state(RamState::AllZeros)
+        .with_filter(VideoFilter::Pixellate)
+        .with_sram_dir(None);
     let mut deck = ControlDeck::with_config(config);
     let ok = deck.load_rom("bunny blast", &mut &rom[..]).is_ok();
     deck.set_sample_rate(sample_rate);
@@ -41,14 +49,21 @@ pub extern "C" fn frame(buttons: u16) -> *const u8 {
 }
 
 #[no_mangle]
-pub extern "C" fn sound() -> *const f32 { with(|d| d.audio_samples().as_ptr()) }
+pub extern "C" fn sound() -> *const f32 {
+    with(|d| d.audio_samples().as_ptr())
+}
 
 #[no_mangle]
-pub extern "C" fn sound_len() -> usize { with(|d| d.audio_samples().len()) }
+pub extern "C" fn sound_len() -> usize {
+    with(|d| d.audio_samples().len())
+}
 
 /// Nothing here needs real randomness, and the page has no way to give it any.
 #[no_mangle]
-unsafe extern "Rust" fn __getrandom_v03_custom(dest: *mut u8, len: usize) -> Result<(), getrandom::Error> {
+unsafe extern "Rust" fn __getrandom_v03_custom(
+    dest: *mut u8,
+    len: usize,
+) -> Result<(), getrandom::Error> {
     std::ptr::write_bytes(dest, 0, len);
     Ok(())
 }

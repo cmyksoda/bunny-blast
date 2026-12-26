@@ -14,7 +14,8 @@ fn features(tile: &[u8]) -> Vec<f32> {
     let mut out = Vec::with_capacity(tile.len() * 4);
     for t in tile.chunks(64) {
         for ch in 0..2 {
-            let px = |x: i32, y: i32| ROLE[t[(y.clamp(0, 7) * 8 + x.clamp(0, 7)) as usize] as usize][ch];
+            let px =
+                |x: i32, y: i32| ROLE[t[(y.clamp(0, 7) * 8 + x.clamp(0, 7)) as usize] as usize][ch];
             for y in 0..8 {
                 for x in 0..8 {
                     let mut acc = 0.0;
@@ -40,7 +41,9 @@ fn nearest(f: &[f32], centers: &[Vec<f32>]) -> (usize, f32) {
     let mut best = (0, f32::MAX);
     for (i, c) in centers.iter().enumerate() {
         let d = dist(f, c);
-        if d < best.1 { best = (i, d); }
+        if d < best.1 {
+            best = (i, d);
+        }
     }
     best
 }
@@ -69,14 +72,20 @@ impl Codebook {
     fn decode(d: &[u8]) -> Option<Codebook> {
         let (n, len) = (*d.first()? as usize + 1, *d.get(1)? as usize * 64);
         let tiles = d.get(6..6 + n * len)?.chunks(len).map(<[u8]>::to_vec).collect();
-        Some(Codebook { tiles, index: d[6 + n * len..].to_vec(), mean_error: f32::from_le_bytes(d[2..6].try_into().ok()?) })
+        Some(Codebook {
+            tiles,
+            index: d[6 + n * len..].to_vec(),
+            mean_error: f32::from_le_bytes(d[2..6].try_into().ok()?),
+        })
     }
 }
 
 /// Like `codebook`, but numbers 0.. go to `fixed` first and the rest of `k` is chosen freely.
 pub fn codebook_after(fixed: &[Vec<u8>], items: &[Vec<u8>], k: usize) -> Codebook {
     let mut c = codebook(items, k - fixed.len());
-    for i in &mut c.index { *i += fixed.len() as u8; }
+    for i in &mut c.index {
+        *i += fixed.len() as u8;
+    }
     c.tiles.splice(0..0, fixed.iter().cloned());
     c
 }
@@ -87,7 +96,9 @@ pub fn codebook(items: &[Vec<u8>], k: usize) -> Codebook {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (items, k, VERSION).hash(&mut h);
     let path = std::path::PathBuf::from(CACHE).join(format!("{:016x}", h.finish()));
-    if let Some(c) = std::fs::read(&path).ok().and_then(|d| Codebook::decode(&d)) { return c; }
+    if let Some(c) = std::fs::read(&path).ok().and_then(|d| Codebook::decode(&d)) {
+        return c;
+    }
     let c = cluster(items, k);
     let _ = std::fs::create_dir_all(CACHE);
     let _ = std::fs::write(path, c.encode());
@@ -98,11 +109,18 @@ fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
     let mut unique: Vec<&Vec<u8>> = Vec::new();
     let mut weight: Vec<f32> = Vec::new();
     let mut seen: HashMap<&Vec<u8>, usize> = HashMap::new();
-    let slot: Vec<usize> = items.iter().map(|t| {
-        let i = *seen.entry(t).or_insert_with(|| { unique.push(t); weight.push(0.0); unique.len() - 1 });
-        weight[i] += 1.0;
-        i
-    }).collect();
+    let slot: Vec<usize> = items
+        .iter()
+        .map(|t| {
+            let i = *seen.entry(t).or_insert_with(|| {
+                unique.push(t);
+                weight.push(0.0);
+                unique.len() - 1
+            });
+            weight[i] += 1.0;
+            i
+        })
+        .collect();
     if unique.len() <= k {
         return Codebook {
             tiles: unique.iter().map(|t| t.to_vec()).collect(),
@@ -116,7 +134,12 @@ fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
 
     // k-means++ seeding with a fixed generator, so builds are repeatable.
     let mut rng = 0x1234_5678_9abc_def1u64;
-    let mut rand = || { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; (rng >> 40) as f32 / (1u64 << 24) as f32 };
+    let mut rand = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng >> 40) as f32 / (1u64 << 24) as f32
+    };
     let first = (0..w.len()).max_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap();
     let mut centers = vec![feats[first].clone()];
     let mut near: Vec<f32> = feats.par_iter().map(|f| dist(f, &centers[0])).collect();
@@ -126,7 +149,10 @@ fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
         let mut pick = near.len() - 1;
         for i in 0..near.len() {
             target -= near[i] * w[i];
-            if target <= 0.0 { pick = i; break; }
+            if target <= 0.0 {
+                pick = i;
+                break;
+            }
         }
         let c = feats[pick].clone();
         near.par_iter_mut().zip(&feats).for_each(|(n, f)| *n = n.min(dist(f, &c)));
@@ -140,10 +166,14 @@ fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
         let mut tot = vec![0.0f32; k];
         for (i, &(c, _)) in assign.iter().enumerate() {
             tot[c] += w[i];
-            for d in 0..dim { sum[c][d] += feats[i][d] * w[i]; }
+            for d in 0..dim {
+                sum[c][d] += feats[i][d] * w[i];
+            }
         }
         for c in 0..k {
-            if tot[c] > 0.0 { centers[c] = sum[c].iter().map(|s| s / tot[c]).collect(); }
+            if tot[c] > 0.0 {
+                centers[c] = sum[c].iter().map(|s| s / tot[c]).collect();
+            }
         }
     }
     // Use the real tile closest to each center: averages would look blurry.
@@ -151,7 +181,9 @@ fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
     for (i, f) in feats.iter().enumerate() {
         let c = assign[i].0;
         let d = dist(f, &centers[c]);
-        if d < medoid[c].1 { medoid[c] = (i, d); }
+        if d < medoid[c].1 {
+            medoid[c] = (i, d);
+        }
     }
     let chosen: Vec<usize> = medoid.iter().filter(|m| m.0 != usize::MAX).map(|m| m.0).collect();
     let cf: Vec<Vec<f32>> = chosen.iter().map(|&i| feats[i].clone()).collect();
@@ -164,4 +196,6 @@ fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
     }
 }
 
-pub fn joined(tiles: &[Tile]) -> Vec<u8> { tiles.concat() }
+pub fn joined(tiles: &[Tile]) -> Vec<u8> {
+    tiles.concat()
+}
