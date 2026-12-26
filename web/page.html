@@ -37,6 +37,8 @@ a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 2px;
 .screen { position: relative; width: min(100%, 768px); margin: auto; aspect-ratio: 256 / 240; background: var(--haze); }
 canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .screen > div { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s3); text-align: center; }
+/* right over the title's PRESS START */
+#cover #go { position: absolute; left: 50%; top: 76.7%; transform: translate(-50%, -50%); min-width: 40%; }
 button, .button {
   font: 800 1.125rem/1 var(--body); color: var(--berry); background: var(--pink); border: 0; border-radius: 999px;
   min-height: 48px; padding: 0 1.5rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
@@ -44,7 +46,7 @@ button, .button {
 }
 @media (hover: hover) { button:hover, .button:hover { background: var(--lavender); } }
 button:active, .button:active, .held { background: var(--press); }
-#go { font: 400 1.75rem/1 var(--display); min-height: 72px; padding: 0 2.5rem; }
+#go { font: 400 1.5rem/1 var(--display); min-height: 60px; padding: 0 2.25rem; }
 
 .pad { display: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pad > * { touch-action: none; }
@@ -85,7 +87,8 @@ button:active, .button:active, .held { background: var(--press); }
 table { border-collapse: collapse; width: 100%; max-width: 46rem; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; vertical-align: top; padding: .7rem 0; border-top: 2px solid var(--pink); }
 th { width: 38%; padding-right: var(--s2); }
-.controls th { width: 44%; }
+.controls th { width: 40%; }
+.key { white-space: nowrap; padding-right: var(--s2); }
 ul { margin: 0; padding-left: 1.2em; max-width: 60ch; display: grid; gap: .6rem; }
 li::marker { color: var(--press); }
 
