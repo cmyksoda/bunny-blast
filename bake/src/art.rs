@@ -123,12 +123,13 @@ fn sparkle(x: f64, y: f64) -> Role {
     if d > 0.0 { 0 } else if d > -0.09 { 3 } else { 2 }
 }
 
-/// The wand in its paw. x in -1..1 over 32 pixels, y over 48. `flash`: just fired.
+/// The wand in its paw, 1 unit = 16 pixels. Two tiles wide, so a big imp still fits on the same lines.
+/// `flash`: just fired.
 fn wand(x: f64, y: f64, flash: bool) -> Role {
-    let (hx, hy, r) = if flash { (0.0, -0.86, 0.62) } else { (0.0, -0.8, 0.52) };
+    let (hx, hy, r) = if flash { (0.0, -0.84, 0.5) } else { (0.0, -0.8, 0.46) };
     let tip = heart(x, y, hx, hy, r);
     if flash {
-        for (dx, dy) in [(-0.8, -1.2), (0.8, -1.25), (-0.78, -0.35), (0.8, -0.4)] {
+        for (dx, dy) in [(-0.36, -1.36), (0.36, -1.36), (-0.38, -0.34), (0.38, -0.34)] {
             if circle(x, y, dx, dy, 0.11) < 0.0 { return 1; }
         }
     }
@@ -136,9 +137,9 @@ fn wand(x: f64, y: f64, flash: bool) -> Role {
         if tip > -0.09 { return 3; }
         return if ellipse(x, y, hx - 0.22, hy - 0.2, 0.12, 0.09) < 0.0 || flash && heart(x, y, hx, hy, r * 0.5) < 0.0 { 1 } else { 2 };
     }
-    let paw = ellipse(x, y, 0.0, 1.0, 0.66, 0.44).min(ellipse(x, y, 0.0, 1.5, 0.56, 0.6));
+    let paw = ellipse(x, y, 0.0, 1.0, 0.5, 0.42).min(ellipse(x, y, 0.0, 1.5, 0.44, 0.6));
     if paw < 0.0 {
-        let toe = (x.abs() - 0.22).abs() < 0.045 && y < 0.95 && y > 0.6;
+        let toe = (x.abs() - 0.17).abs() < 0.04 && y < 0.95 && y > 0.6;
         return if paw > -0.09 || toe { 3 } else { 1 };
     }
     let stick = capsule(x, y, (0.0, -0.4), (0.0, 1.2), 0.15);
@@ -345,8 +346,8 @@ pub fn sprites() -> (Vec<Tile>, Vec<Sprite>) {
         add(s, size, size, 0, &star_item);
     }
     add("sparkle", 24, 24, 0, &sparkle);
-    add("wand", 32, 48, 0, &|x, y| wand(x, y, false));
-    add("wandfire", 32, 48, 0, &|x, y| wand(x, y, true));
+    add("wand", 16, 48, 0, &|x, y| wand(x * 0.5, y * 0.5, false));
+    add("wandfire", 16, 48, 0, &|x, y| wand(x * 0.5, y * 0.5, true));
     add("aim", 8, 8, 0, &|x, y| { let d = heart(x, y, 0.0, 0.0, 0.9); if d > 0.0 { 0 } else if d > -0.35 { 3 } else { 1 } });
     assert!(tiles.len() <= 512, "sprite bank holds 512 tiles, not {}", tiles.len());
     (tiles, list)

@@ -1337,7 +1337,7 @@ put_wand:
     tay
     lda sway,y
     clc
-    adc #150
+    adc #158
     .repeat SPR_WAND_COLS, c
     .repeat SPR_WAND_ROWS, r
     sta OAM + (c*SPR_WAND_ROWS + r)*4 + 3

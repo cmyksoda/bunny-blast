@@ -1,7 +1,7 @@
 //! An NES for the play page: a thin C interface over tetanes-core, one console at a time.
 
 use std::cell::RefCell;
-use tetanes_core::{control_deck::{Config, ControlDeck}, input::{JoypadBtnState, Player}, memory::RamState, video::VideoFilter};
+use tetanes_core::{control_deck::{Config, ControlDeck}, input::{JoypadBtnState, Player}, prelude::RamState, video::VideoFilter};
 
 thread_local! {
     static DECK: RefCell<Option<ControlDeck>> = const { RefCell::new(None) };
