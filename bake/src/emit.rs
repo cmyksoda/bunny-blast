@@ -90,9 +90,12 @@ fn upload() -> String {
     }
     let _ = writeln!(out, "\trts\nupload_ex:");
     for r in 0..ROWS {
-        // Rendering has begun by now, and attribute mode only accepts writes while it runs.
-        if r == 8 { let _ = writeln!(out, "\tlda #1\n\tsta $5104"); }
-        for c in VIEW { let _ = writeln!(out, "\tlda ${:04X}\n\tsta ${:04X}", ex(r) + c, 0x5C00 + (r + TOP) * 32 + c); }
+        for c in VIEW {
+            // Rendering has begun by now, and attribute mode only accepts writes while it runs.
+            // This moment falls between two lines of the lace, so no tile is caught halfway.
+            if (r, c) == (8, VIEW.start + 7) { let _ = writeln!(out, "\tlda #1\n\tsta $5104"); }
+            let _ = writeln!(out, "\tlda ${:04X}\n\tsta ${:04X}", ex(r) + c, 0x5C00 + (r + TOP) * 32 + c);
+        }
     }
     let _ = writeln!(out, "\trts");
     out
