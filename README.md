@@ -4,6 +4,8 @@ BUNNY BLAST is a first-person game for the NTSC NES with an MMC5 cartridge, draw
 
 It began as an answer to [a bounty by CommodoreKulor](https://x.com/CommodoreKulor/status/2136576394117460235), who asked for a ROM for the NES and MMC5 with free movement, floors and ceilings at different heights with their own textures, distance fog, head bob, and at least 20 fps.
 
+[Play it in your browser](https://cmyksoda.github.io/bunny-blast/), or get the ROM from the [releases page](https://github.com/cmyksoda/bunny-blast/releases).
+
 ## Controls
 
 | Button | Action |
