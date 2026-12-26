@@ -222,15 +222,9 @@ sound_tick:
     bcs @bassoff
     lda #$FF
     sta $4008
-    lda note_lo,x               ; an octave down, where the triangle is round
-    asl
-    sta t_lo
-    lda note_hi,x
-    rol
-    pha
-    lda t_lo
+    lda note_lo,x               ; the triangle sounds an octave below the pulses by itself
     sta $400A
-    pla
+    lda note_hi,x
     sta $400B
     rts
 @bassoff:
@@ -296,5 +290,3 @@ drum_vol:
     .byte 9,8,6,4,3,2,1,0,0,0,0,0
     .byte 8,7,6,5,4,3,3,2,2,1,1,0
     .byte 4,2,1,0,0,0,0,0,0,0,0,0
-.bss
-t_lo:     .res 1

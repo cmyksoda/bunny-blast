@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Plays the ROM in a second emulator (any libretro NES core) with scripted buttons, films it with sound.
-second.py CORE.so out.mp4 "90 -" "10 start" "120 up" ..."""
-import ctypes as C, os, subprocess, sys, wave
+second.py CORE.so out.mp4 "90 -" "10 start" "120 up" "60 - 12.5 9.5 192 grumpy=1 xhi+3=11" ...
+Steps are play.py's; name+N reaches into a list."""
+import ctypes as C, os, re, subprocess, sys, wave
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 rom = f"{root}/project-data/build/longshot.nes"
+sym = {m[2]: int(m[1], 16) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{root}/project-data/build/longshot.lbl").read())}
 core, out, script = C.CDLL(os.path.abspath(sys.argv[1])), sys.argv[2], [a.split() for a in sys.argv[3:]]
 BUTTONS = {"b": 0, "select": 2, "start": 3, "up": 4, "down": 5, "left": 6, "right": 7, "a": 8}
 XRGB8888, SET_PIXEL_FORMAT, GET_DIRECTORIES = 1, 10, (9, 31)
@@ -60,8 +62,21 @@ av = (C.c_uint8 * 40)()
 core.retro_get_system_av_info(av)
 fps, rate = (C.c_double * 2).from_buffer(av, 24)
 
+SYSTEM_RAM = 2
+core.retro_get_memory_data.restype = C.POINTER(C.c_uint8)
+
+def poke(name, value):
+    name, _, n = name.partition("+")
+    core.retro_get_memory_data(SYSTEM_RAM)[sym[name] + int(n or 0)] = value
+
 enc = None
-for frames, keys in script:
+for frames, keys, *rest in script:
+    at = [float(r) for r in rest if "=" not in r]
+    if at:
+        for name, v in zip(("px", "py"), at): poke(name, int(v * 256) & 255), poke(name + "+1", int(v))
+        poke("theta", int(at[2]))
+    for r in rest:
+        if "=" in r: poke(r.split("=")[0], int(r.split("=")[1]))
     held.clear()
     held.update(BUTTONS[k] for k in keys.split("+") if k != "-")
     for _ in range(int(frames)):
