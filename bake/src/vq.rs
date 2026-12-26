@@ -3,6 +3,7 @@
 use crate::paint::Tile;
 use rayon::prelude::*;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 const BLUR: [f32; 3] = [0.25, 0.5, 0.25];
 const RAW_WEIGHT: f32 = 0.35;
@@ -52,8 +53,48 @@ pub struct Codebook {
     pub mean_error: f32,
 }
 
+const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../project-data/tile-cache");
+/// Bump when the clustering itself changes.
+const VERSION: u32 = 1;
+
+impl Codebook {
+    fn encode(&self) -> Vec<u8> {
+        let mut d = vec![self.tiles.len() as u8 - 1, (self.tiles[0].len() / 64) as u8];
+        d.extend(self.mean_error.to_le_bytes());
+        d.extend(self.tiles.iter().flatten());
+        d.extend(&self.index);
+        d
+    }
+
+    fn decode(d: &[u8]) -> Option<Codebook> {
+        let (n, len) = (*d.first()? as usize + 1, *d.get(1)? as usize * 64);
+        let tiles = d.get(6..6 + n * len)?.chunks(len).map(<[u8]>::to_vec).collect();
+        Some(Codebook { tiles, index: d[6 + n * len..].to_vec(), mean_error: f32::from_le_bytes(d[2..6].try_into().ok()?) })
+    }
+}
+
+/// Like `codebook`, but numbers 0.. go to `fixed` first and the rest of `k` is chosen freely.
+pub fn codebook_after(fixed: &[Vec<u8>], items: &[Vec<u8>], k: usize) -> Codebook {
+    let mut c = codebook(items, k - fixed.len());
+    for i in &mut c.index { *i += fixed.len() as u8; }
+    c.tiles.splice(0..0, fixed.iter().cloned());
+    c
+}
+
 /// `items` are concatenated 64-byte tiles, all the same length.
 pub fn codebook(items: &[Vec<u8>], k: usize) -> Codebook {
+    // Clustering is slow and depends only on its input, so results are kept on disk.
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (items, k, VERSION).hash(&mut h);
+    let path = std::path::PathBuf::from(CACHE).join(format!("{:016x}", h.finish()));
+    if let Some(c) = std::fs::read(&path).ok().and_then(|d| Codebook::decode(&d)) { return c; }
+    let c = cluster(items, k);
+    let _ = std::fs::create_dir_all(CACHE);
+    let _ = std::fs::write(path, c.encode());
+    c
+}
+
+fn cluster(items: &[Vec<u8>], k: usize) -> Codebook {
     let mut unique: Vec<&Vec<u8>> = Vec::new();
     let mut weight: Vec<f32> = Vec::new();
     let mut seen: HashMap<&Vec<u8>, usize> = HashMap::new();

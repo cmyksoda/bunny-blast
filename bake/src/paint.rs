@@ -24,7 +24,7 @@ const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 
 
 /// How much haze covers something `z` cells away.
 pub fn fog_at(z: f64) -> f64 {
-    ((z - 2.6) / 6.4).clamp(0.0, 1.0)
+    ((z - 2.2) / 5.0).clamp(0.0, 1.0)
 }
 
 fn solid(i: usize) -> Mix { let mut m = [0.0; 4]; m[i] = 1.0; m }

@@ -2,6 +2,9 @@
 
 use crate::{geom::*, map::*, paint, rom::*};
 
+/// Steps and lintels no taller than this many pixels are left out.
+pub const THIN: i32 = 2;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Pose { pub x: i32, pub y: i32, pub theta: u8, pub eye: i32 }
 
@@ -46,6 +49,9 @@ fn add_neg(a: u8, b: u8) -> Option<u8> {
     (s > 255).then_some(s as u8)
 }
 
+/// Which third of the screen a column is in, for the floor tiles.
+pub fn side_class(c: usize) -> usize { ((col_t(c) + 1.0) * 1.5) as usize }
+
 impl Column<'_> {
     fn put(&mut self, row: i32, nt: u8, ex: u8) {
         let at = row as usize * COLS + self.c;
@@ -57,37 +63,30 @@ impl Column<'_> {
 
     fn flat_tile(&self, ceil: bool, lh: u8, row: i32) -> (u8, u8) {
         let r = if ceil { 9 - row } else { row - 10 } as usize;
-        if r < 2 { return (self.rom.plain[r * 32 + (lh >> 3) as usize], 0); }
+        let page = if ceil { &self.rom.ceil_page } else { &self.rom.floor_page }[lh as usize] as usize;
         let th = ((self.pose.theta as usize + 32) & 63) * paint::TH_CLASSES / 64;
-        let tc = (self.th[T_RX + self.c] & 15) as usize;
-        let q = self.quarter();
-        let (lu, lv) = if q & 1 == 0 { (T_LX, T_LY) } else { (T_LY, T_LX) };
-        let k = |l: usize| add_neg(lh.saturating_add(31), self.th[l + self.c]).unwrap_or(0) as usize;
+        let combo = th * paint::TC_CLASSES + side_class(self.c);
+        let ex = (C_FLAT + combo + (page & 16)) as u8;
+        if r < 2 { return (self.rom.plain[r * 256 + lh as usize], ex); }
         let (px, py) = ((self.pose.x * 2) as u8, (self.pose.y * 2) as u8);
-        let (pu, pv) = match q { 0 => (px, py), 1 => (py, !px), 2 => (!px, !py), _ => (!py, px) };
-        let rl = row_step(r);
-        let u = self.rom.off_u[k(lu) + rl].wrapping_add(pu);
-        let vt = if self.th[T_RY + self.c] & 1 == 1 { &self.rom.off_vn } else { &self.rom.off_vp };
-        let (sum, carry) = vt[k(lv) + rl].overflowing_add(pv.rotate_left(4));
-        let v = sum.wrapping_add(carry as u8) & 15;
-        let idx = (u & 0xF0 | v) as usize;
-        let hcs = if ceil { &self.rom.ceil_hc } else { &self.rom.floor_hc };
-        let hc = hcs[(lh >> 3) as usize] as usize;
-        let combo = th * paint::TC_CLASSES + tc;
+        let (pu, pv) = match self.quarter() { 0 => (px, py), 1 => (py, !px), 2 => (!px, !py), _ => (!py, px) };
+        let k = |axis: usize| add_neg(self.rom.flat_log[lh as usize], self.th[axis + self.c]).unwrap_or(0) as usize + row_step(r);
+        let uv = (B_UV + (self.th[T_OCT + self.c] >> 7) as usize) * BANK;
+        let u = self.rom.prg[uv + (pu as usize >> 4) * 256 + k(T_LU)];
+        let v = self.rom.prg[uv + 0x1000 + (pv as usize >> 4) * 256 + k(T_LV)];
         let bank = if ceil { B_CEIL } else { B_FLOOR } + combo;
-        let nt = self.rom.prg[bank * BANK + (hc + r - 2) * 256 + idx];
-        (nt, (C_FLAT + combo * 2 + hc / 16) as u8)
+        (self.rom.prg[bank * BANK + (page - 0xA0 + r - 2) * 256 + (u | v) as usize], ex)
     }
 
     fn wall_tile(&self, w: usize, s: u8, kv: usize, u: u8, row: i32) -> (u8, u8) {
-        let page = B_LOGS * BANK + (P_PG + ((u as usize & 63) >> 2)) * 256 + w;
-        let ex = self.rom.wall_chr[w];
-        if w < 48 { return (self.rom.prg[page], ex); }
-        let strip = (B_STRIP + kv / 4) * BANK + (kv % 4) * 2048 + (s as usize >> 2) * 32 + row as usize;
+        let t = &self.rom.prg[(B_STRIP + kv / 4) * BANK..][..BANK];
+        let ex = t[W_CHR + w];
+        if w < 48 { return (t[W_STRIPE + w * 8 + (u as usize & 63) / 8], ex); }
+        let strip = t[(kv % 4) * 2048 + (s as usize >> 2) * 32 + row as usize];
         let eye = (self.pose.eye as u8) << 3 ^ if u & 64 != 0 { 0x80 } else { 0 };
-        let idx = self.rom.prg[strip].wrapping_add(eye) as usize;
-        let tiles = self.rom.wall_bank[w] as usize * BANK + (self.rom.prg[page] as usize - 0xA0) * 256;
-        (self.rom.prg[tiles + idx], ex)
+        let shift = if s >= 112 { 2 } else if s >= 64 { 3 } else { 4 };
+        let page = t[W_PAGE + w] as usize - 0xA0 + ((u as usize & 63) >> shift);
+        (self.rom.prg[t[W_BANK + w] as usize * BANK + page * 256 + strip.wrapping_add(eye) as usize], ex)
     }
 
     fn tile(&mut self, surf: Surf, row: i32) {
@@ -102,12 +101,12 @@ impl Column<'_> {
 
     fn edge(&mut self, above: Surf, below: Surf, p: Pend, row: i32) {
         self.frame.stats.edges += 1;
-        if p.fog as usize >= EDGE_FOGS { return self.put(row, 0, 0); }
-        let pf = above.is_wall() * 8 + below.is_wall() * 4 + p.fog as usize;
         let rel = p.y as i32 - row * 8;
         let idx = (p.step & 0xC0) as i32 + rel + 28;
-        let nt = self.rom.prg[(B_EDGE + pf / 6) * BANK + (pf % 6) * 1280 + (p.step & 15) as usize * 256 + idx as usize];
         let pal = if idx & 32 != 0 { above.pal() } else { below.pal() };
+        if p.fog as usize >= EDGE_FOGS { return self.put(row, 0, pal); }
+        let pf = above.is_wall() * 8 + below.is_wall() * 4 + p.fog as usize;
+        let nt = self.rom.prg[(B_EDGE + pf / 6) * BANK + (pf % 6) * 1280 + (p.step & 15) as usize * 256 + idx as usize];
         self.put(row, nt, (C_EDGE + pf / 2) as u8 | pal);
     }
 
@@ -132,7 +131,7 @@ impl Column<'_> {
     fn pend(&self, surf: Surf, y: u8, k: usize, fog: u8) -> Pend {
         let page = &self.rom.prg[B_KAPPA * BANK + k * 256..][..256];
         let i = (y >> 1) as usize;
-        Pend { surf, y, lo: page[i], hi: page[80 + i], step: page[160 + i], fog }
+        Pend { surf, y, lo: page[i] - ROW0 as u8, hi: page[80 + i] - ROW0 as u8 - 1, step: page[160 + i], fog }
     }
 
     fn fill_up(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
@@ -182,13 +181,14 @@ impl Column<'_> {
         self.frame.stats.events += 1;
         let (a, b) = (*map.sector(cur), *map.sector(new));
         let fog = self.rom.fog_level[s as usize];
+        let last = b.solid || (s as usize) < S_FAR;
         let lf = self.lh(self.pose.eye - a.floor);
-        if lf != 0 {
+        if lf != 0 && (last || (a.floor, a.floor_mat) != (b.floor, b.floor_mat)) {
             let y = self.rom.exp_floor[s as usize + lf as usize];
             if y < self.bot_y { self.fill_up(Surf::Floor { lh: lf, pal: a.floor_mat.pal << 6 }, y, k, fog); }
         }
         let lc = self.lh(a.ceil - self.pose.eye);
-        if lc != 0 {
+        if lc != 0 && (last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat)) {
             let y = self.rom.exp_ceil[s as usize + lc as usize];
             if y > self.top_y { self.fill_down(Surf::Ceil { lh: lc, pal: a.ceil_mat.pal << 6 }, y, k, fog); }
         }
@@ -197,11 +197,11 @@ impl Column<'_> {
         if b.solid { self.finish(wall); return true; }
         if b.floor > a.floor {
             let y = self.project(b.floor, s);
-            if y < self.bot_y { self.fill_up(wall, y, k, fog); }
+            if (y as i32) < self.bot_y as i32 - THIN { self.fill_up(wall, y, k, fog); }
         }
         if b.ceil < a.ceil {
             let y = self.project(b.ceil, s);
-            if y > self.top_y { self.fill_down(wall, y, k, fog); }
+            if y as i32 > self.top_y as i32 + THIN { self.fill_down(wall, y, k, fog); }
         }
         self.top_row > self.bot_row || self.top_y >= self.bot_y
     }
@@ -212,7 +212,7 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
     let th = &rom.prg[(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
     let scale = |n: usize, f: usize| if n < 13 { rom.prg[B_LOGS * BANK + (P_LX + n) * 256 + f] } else { 0 };
     for c in 0..COLS {
-        let oct = th[T_OCT + c] >> 1;
+        let oct = th[T_OCT + c];
         let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
         let m = th[T_M + c] as i32;
         let toward = |p: i32, neg: bool| if neg { 255 - (p & 255) } else { p & 255 };
@@ -236,9 +236,10 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
             let new = map.at(cx, cy);
             let cur = cur_cell.get();
             if new == cur { return false; }
-            let (l, k, r, flip) = if x_face { (T_LX, T_KX, T_RX, flip_x) } else { (T_LY, T_KY, T_RY, flip_y) };
+            let (l, k, flip) = if x_face { (T_LX, T_KX, flip_x) } else { (T_LY, T_KY, flip_y) };
             let s = add_neg(scale(n, f as usize), th[l + c]).unwrap_or(0);
-            let w = (th[r + c] & 0xF0) as usize + (s.min(191) >> 4) as usize;
+            let ratio = rom.prg[B_STRIP * BANK + W_RATIO + th[l + c] as usize] as usize;
+            let w = ratio + (s.min(191) >> 4) as usize;
             let u = if flip { !(coord as u8) } else { coord as u8 };
             let done = col.event(map, cur, new, s, (th[k + c] - 0x80) as usize, w, u);
             cur_cell.set(new);

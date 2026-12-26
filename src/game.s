@@ -17,9 +17,11 @@ load_level:
     sta fh+128,x
     lda LEVEL_COLS+256,x
     sta fh+256,x
+    lda LEVEL_COLS+384,x
+    sta fh+384,x
     inx
     bpl @cols
-    lda LEVEL_COLS+384
+    lda LEVEL_COLS+512
     sta nsec
     lda #0
     sta wb

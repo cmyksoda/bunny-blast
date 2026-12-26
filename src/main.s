@@ -25,7 +25,6 @@
     .include "upload.s"
     .include "render.s"
 
-FILLC_BANK  = $80 | 81
 UPLOAD_BANK = $80 | 86
 GAME_BANK   = $80 | 87
 SPLIT_LINE  = 94                ; horizon: tile sets change on the next line
@@ -124,10 +123,18 @@ reset:
     sta kp1
     lda #160
     sta kp2
-    lda #32
-    sta rq
+    ldx #7
+    ldy #14
+@rows:
+    lda rowlog,x
+    sta ur,y
+    sta vr,y
+    dey
+    dey
+    dex
+    bpl @rows
     ldx #0
-    lda #0
+    txa
 @thp:
     sta p_oct,x
     clc
