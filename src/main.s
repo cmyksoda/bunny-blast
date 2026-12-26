@@ -166,10 +166,10 @@ frame_done:
     lda #GAME_BANK
     sta cbank
     sta $5116
-    jsr draw_sprites
-wait_turn:
+wait_turn:                      ; until then, this bank's sprites are still on screen
     lda ready
     bne wait_turn
+    jsr draw_sprites
     jsr status
     lda wb
     sta upbank
@@ -198,6 +198,31 @@ nmi:
     sta $5203
     inc vcount
     inc ticks
+    lda $2002
+    and #$20
+    beq @calm
+    ; Too many sprites on some line, so start the list elsewhere: parts flicker, none vanish.
+    ldx upshown
+    stx $5113
+    lda vcount
+    sec
+    sbc lastup
+    lsr
+    lda #WAND_SPRITES*4
+    bcs :+
+    lda oamend,x
+    lsr
+    adc #WAND_SPRITES*2
+    and #$FC
+:   eor #$FF
+    sec
+    adc #0
+    sta $2003
+    lda #>OAM
+    sta $4014
+    lda wb
+    sta $5113
+@calm:
     jsr play_sound
     pla
     tay
@@ -270,6 +295,7 @@ irq_upload:
     lda #UPLOAD_BANK
     sta $5116
     lda upbank
+    sta upshown
     sta $5113
     bit $2002
     jsr upload_nt

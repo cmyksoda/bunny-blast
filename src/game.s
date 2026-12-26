@@ -1404,23 +1404,17 @@ find_things:
     sta nfound
     ; the view direction, as sizes and signs
     ldy theta
-    ldx sine,y
-    stx sins
-    txa
-    bpl :+
-    eor #$FF
-:   asl
+    lda sine,y
+    sta sins
+    lda turn,y
     sta sinm
     tya
     clc
     adc #64
     tay
-    ldx sine,y
-    stx coss
-    txa
-    bpl :+
-    eor #$FF
-:   asl
+    lda sine,y
+    sta coss
+    lda turn,y
     sta cosm
     ldx #THINGS-1
 @thing:
@@ -1495,7 +1489,7 @@ find_things:
     clc
     adc t1
     bmi @unseen
-    cmp #12
+    cmp #5
     bcc @unseen
     tay
     ldx t2                      ; scale: one octave more for each finer step

@@ -114,10 +114,15 @@ fn game_tables(dir: &Path) {
     bytes(&mut t, "sine", &wave(127.0));
     bytes(&mut t, "bob", &wave(3.4));
     bytes(&mut t, "sway", &wave(6.0));
-    // Scale of a thing by distance in 1/32 cells
-    bytes(&mut t, "zscale", &(0..256).map(|z| s_of_z((z as f64 + 0.5).max(8.0) / 32.0).round().clamp(0.0, 190.0) as u8).collect::<Vec<_>>());
-    // Sideways screen distance for scale + log offset
-    bytes(&mut t, "expx", &(0..512).map(|i| (px_per_unit(i as f64) * FX / FY).round().min(255.0) as u8).collect::<Vec<_>>());
+    // Things: offsets of up to 255 are turned by this wave, small enough that no sum passes 127
+    const TURN: f64 = 90.0;
+    let per_cell = 32.0 * TURN / 256.0;
+    bytes(&mut t, "turn", &(0..256).map(|i| (TURN * (i as f64 * std::f64::consts::TAU / 256.0).sin()).abs().round() as u8).collect::<Vec<_>>());
+    // Scale by turned depth
+    bytes(&mut t, "zscale", &(0..128).map(|z| s_of_z((z as f64 + 0.5) / per_cell).round().clamp(0.0, 190.0) as u8).collect::<Vec<_>>());
+    // Sideways screen distance for scale + log of twice the turned offset
+    let side = |i: usize| px_per_unit(i as f64) * FX / FY * 32.0 / per_cell;
+    bytes(&mut t, "expx", &(0..512).map(|i| side(i).round().min(255.0) as u8).collect::<Vec<_>>());
     for (name, shift) in [("row24lo", 0), ("row24hi", 8)] { bytes(&mut t, name, &(0..24).map(|y| (0x7400 + y * 24 >> shift) as u8).collect::<Vec<_>>()); }
     bytes(&mut t, "sprpal", &nes::SPRITES.concat());
     bytes(&mut t, "titlepal", &nes::TITLE.concat());

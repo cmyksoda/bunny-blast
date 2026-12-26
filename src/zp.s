@@ -100,6 +100,7 @@ p_lv:     .res 2
 ; frame hand-off
 wb:       .res 1        ; WRAM bank being drawn into
 upbank:   .res 1
+upshown:  .res 1        ; WRAM bank of the picture on screen
 ready:    .res 1
 cbank:    .res 1        ; what $C000 shows, for the interrupt to restore
 irqstep:  .res 1
