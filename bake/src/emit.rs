@@ -131,7 +131,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     let mut inc = String::new();
     for (n, v) in [("B_THETA", B_THETA), ("B_KAPPA", B_KAPPA), ("B_LOGS", B_LOGS), ("B_STRIP", B_STRIP), ("B_EDGE", B_EDGE),
         ("B_FLOOR", B_FLOOR), ("B_CEIL", B_CEIL), ("B_WALL", B_WALL), ("P_LX", P_LX),
-        ("B_UV", B_UV), ("W_PAGE", W_PAGE), ("W_BANK", W_BANK), ("W_CHR", W_CHR), ("W_RATIO", W_RATIO), ("W_STRIPE", W_STRIPE),
+        ("B_UV", B_UV), ("W_PAGE", W_PAGE), ("W_BANK", W_BANK), ("W_CHR", W_CHR), ("W_RATIO", W_RATIO), ("W_LO", W_LO), ("W_HI", W_HI), ("W_STRIPE", W_STRIPE),
         ("ROW0", ROW0), ("S_FAR", S_FAR), ("THIN", crate::sim::THIN as usize), ("T_OCT", T_OCT), ("T_M", T_M), ("T_LX", T_LX),
         ("T_LY", T_LY), ("T_KX", T_KX), ("T_KY", T_KY), ("T_LU", T_LU), ("T_LV", T_LV)] {
         let _ = writeln!(inc, "{n} = {v}");

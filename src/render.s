@@ -57,6 +57,16 @@ render_frame:
     sta fbase
     sta cbase
 
+    lda theta
+    lsr
+    lsr
+    lsr
+    lsr
+    lsr
+    ora #$80 | B_THETA
+    sta thbank
+    lda #$FF
+    sta sidec
     lda #31
     sta col
 @column:
@@ -246,27 +256,24 @@ floor_axes:
 ; ---------------------------------------------------------------- one column
 
 column:
-    lda theta
-    lsr
-    lsr
-    lsr
-    lsr
-    lsr
-    ora #$80 | B_THETA
+    lda thbank
     sta $5114
     ldy col
     tya
     ora #32
     sta colx
     lda side,y
+    cmp sidec
+    beq @side
+    sta sidec
     clc
     adc combo0
     sta chrc
-    clc
     adc #$80 | B_FLOOR
     sta fbank
     adc #B_CEIL - B_FLOOR
     sta tbank
+@side:
     lda (p_m),y
     sta m
     lda (p_lx),y
@@ -513,51 +520,96 @@ event:
     ldy new
     lda s
     cmp #S_FAR
-    bcc last_haze
+    bcs @near
+    jmp last_haze
+@near:
     cpy #SOLID
     bcc @open
     jmp last_wall
 @open:
-    lda #0
-    sta wready
     lda fid,x
     cmp fid,y
     beq @floor_done
-    jsr floor_to_here
-    ldy new
-    ldx cur
-    lda fh,x
-    cmp fh,y
-    bcs @floor_done
-    lda fh,y
-    jsr project
+
+    lda lf,x
+    beq @hidden
+    sta lh
+    clc
+    adc s
+    LOOKUP expf
+    sta ny
     clc
     adc #THIN
     cmp boty
+    bcs @hidden
+    jsr fill_floor
+    lda ny
+    sta boty
+    jsr riser_top
+    bcs @floor_only
+    jsr edge_floor_wall
+    jmp @riser
+@floor_only:
+    lda #0
+    jsr leave_bot
+    jmp @floor_done
+@hidden:
+    jsr riser_top
     bcs @floor_done
-    sbc #THIN-1                 ; carry is clear
+    ldx new
+    lda rpal,x
+    sta spal
+    jsr resolve_bot_wall
+@riser:
+    lda stepy
+    sta ny
     jsr fill_riser
+    lda #8
+    jsr leave_bot
 @floor_done:
+
     ldy new
     ldx cur
     lda cid,x
     cmp cid,y
     beq @ceil_done
-    jsr ceil_to_here
-    ldx new
-    ldy cur
-    lda ch,x
-    cmp ch,y
-    bcs @ceil_done
-    jsr project
+    lda lc,x
+    beq @hiddenc
+    sta lh
+    clc
+    adc s
+    LOOKUP expc
+    sta ny
     cmp #THIN+1
-    bcc @ceil_done
+    bcc @hiddenc
     sbc #THIN
     cmp topy
-    beq @ceil_done
-    bcc @ceil_done
-    adc #THIN-1                 ; carry is set
+    beq @hiddenc
+    bcc @hiddenc
+    jsr fill_ceil
+    lda ny
+    sta topy
+    jsr lintel_bottom
+    bcs @ceil_only
+    jsr edge_ceil_wall
+    jmp @lintel
+@ceil_only:
+    lda #0
+    jsr leave_top
+    jmp @ceil_done
+@hiddenc:
+    jsr lintel_bottom
+    bcs @ceil_done
+    ldx new
+    lda rpal,x
+    sta spal
+    jsr resolve_top_wall
+@lintel:
+    lda stepy
+    sta ny
     jsr fill_lintel
+    lda #16
+    jsr leave_top
 @ceil_done:
     lda new
     sta cur
@@ -569,15 +621,47 @@ event:
 @out:
     rts
 
+; Is there a step up into `new` that shows? Carry clear: yes, its top edge is at `stepy`.
+riser_top:
+    ldx cur
+    ldy new
+    lda fh,x
+    cmp fh,y
+    bcs @out
+    lda fh,y
+    jsr project
+    sta stepy
+    clc
+    adc #THIN
+    cmp boty
+@out:
+    rts
+
+lintel_bottom:
+    ldx new
+    ldy cur
+    lda ch,x
+    cmp ch,y
+    bcs @out
+    jsr project
+    sta stepy
+    clc
+    lda topy
+    adc #THIN
+    cmp stepy
+@out:
+    rts
+
 last_haze:
     jsr floor_to_here
-    ldx cur
+    lda #0
+    sta spal
+    jsr resolve_bot_flat
     jsr ceil_to_here
     lda #0
     sta spal
     sta exv
     jsr resolve_top_flat
-    jsr resolve_bot_flat
     ldx toprow
     cpx botend
     bcs @closed
@@ -588,25 +672,53 @@ last_haze:
     rts
 
 last_wall:
-    jsr floor_to_here
+    lda lf,x
+    beq @nofloor
+    sta lh
+    clc
+    adc s
+    LOOKUP expf
+    cmp boty
+    bcs @nofloor
+    sta ny
+    jsr fill_floor
+    jsr edge_floor_wall
+    jmp @ceil
+@nofloor:
+    ldx new
+    lda rpal,x
+    sta spal
+    jsr resolve_bot_wall
+@ceil:
     ldx cur
-    jsr ceil_to_here
+    lda lc,x
+    beq @noceil
+    sta lh
+    clc
+    adc s
+    LOOKUP expc
+    cmp topy
+    beq @noceil
+    bcc @noceil
+    sta ny
+    jsr fill_ceil
+    jsr edge_ceil_wall
+    jmp @wall
+@noceil:
     ldx new
     lda rpal,x
     sta spal
     jsr resolve_top_wall
-    jsr resolve_bot_wall
+@wall:
     ldx toprow
     cpx botend
     bcs @closed
-    lda #0
-    sta wready
     jsr wall_rows
 @closed:
     sec
     rts
 
-; X = cur. Runs its floor up to this crossing, if any of it is in the open.
+; X = cur. Runs its floor out to the haze, leaving an edge that melts into it.
 floor_to_here:
     lda lf,x
     beq @out
@@ -615,11 +727,16 @@ floor_to_here:
     adc s
     LOOKUP expf
     cmp boty
-    bcc fill_floor
+    bcs @out
+    sta ny
+    jsr fill_floor
+    lda #0
+    jmp leave_bot
 @out:
     rts
 
 ceil_to_here:
+    ldx cur
     lda lc,x
     beq @out
     sta lh
@@ -629,7 +746,10 @@ ceil_to_here:
     cmp topy
     beq @out
     bcc @out
-    jmp fill_ceil
+    sta ny
+    jsr fill_ceil
+    lda #0
+    jmp leave_top
 @out:
     rts
 
@@ -695,9 +815,8 @@ project:
     sta exv
 .endmacro
 
-; A = screen y of the floor's far edge, X = cur, lh = its log height.
+; Floor of sector X from the open bottom up to screen y `ny`. lh = its log height.
 fill_floor:
-    sta ny
     lda fpal,x
     sta spal
     jsr resolve_bot_flat
@@ -733,16 +852,10 @@ fill_floor:
     lda #KAPPA_BANK
     sta $5114
 @none:
-    lda #0
-    beq leave_bot
+    rts
 
-; A = screen y of the step's top edge.
+; The step up into `new`, whose top edge is at `ny`. Whatever is below it is drawn already.
 fill_riser:
-    sta ny
-    ldx new
-    lda rpal,x
-    sta spal
-    jsr resolve_bot_wall
     lda ny
     lsr
     tay
@@ -758,9 +871,9 @@ fill_riser:
     pla
     sta botend
 @none:
-    lda #8
+    rts
 
-; The new edge waits for whatever turns out to be above it. A = kind bit.
+; The new edge at `ny` waits for whatever turns out to be above it. A = kind bit.
 leave_bot:
     ldx s
     ora fogl,x
@@ -772,20 +885,12 @@ leave_bot:
     lda (kp0),y
     sta blo
     lda (kp2),y
-    tax
-    and #7
-    sta bpage
-    txa
-    and #$C0
-    clc
-    adc ny
-    sta bsum
+    sta bstep
     lda spal
     sta bpal
     rts
 
 fill_ceil:
-    sta ny
     lda cpal,x
     sta spal
     jsr resolve_top_flat
@@ -822,15 +927,9 @@ fill_ceil:
     lda #KAPPA_BANK
     sta $5114
 @none:
-    lda #0
-    beq leave_top
+    rts
 
 fill_lintel:
-    sta ny
-    ldx new
-    lda rpal,x
-    sta spal
-    jsr resolve_top_wall
     lda ny
     lsr
     tay
@@ -851,7 +950,7 @@ fill_lintel:
     lda savend
     sta botend
 @none:
-    lda #16
+    rts
 
 leave_top:
     ldx s
@@ -864,14 +963,7 @@ leave_top:
     lda (kp1),y
     sta thi
     lda (kp2),y
-    tax
-    and #7
-    sta tpage
-    txa
-    and #$C0
-    clc
-    adc ny
-    sta tsum
+    sta tstep
     lda spal
     sta tpal
     rts
@@ -880,19 +972,23 @@ go: jmp (jv)
 
 ; ---------------------------------------------------------------- edges
 
-; Draws rows X..lim-1 of a boundary. Y = edge set; page/sum describe its slope and place;
-; above/below are the palettes on each side.
-.macro EDGE_ROWS page, sum, pal_above, pal_below
+; Draws rows X..lim-1 of a boundary at screen y `yy`. Y = edge set; `step` packs its slope;
+; pal_above and pal_below are the palettes on each side.
+.macro EDGE_ROWS step, yy, pal_above, pal_below
     .local row, lower, put, done
     lda pf_bank,y
     sta $5115
-    lda pf_page,y
+    lda step
+    and #7
     clc
-    adc page
+    adc pf_page,y
     sta ep+1
     lda pf_chr,y
     sta echr
-    lda sum
+    lda step
+    and #$C0
+    clc
+    adc yy
     clc
     adc rowoff-ROW0,x
     tay
@@ -942,7 +1038,7 @@ done:
     ora #16
     tay
     .endif
-    EDGE_ROWS bpage, bsum, spal, bpal
+    EDGE_ROWS bstep, boty, spal, bpal
 none:
     rts
 .endmacro
@@ -966,7 +1062,7 @@ none:
     ora #8
     tay
     .endif
-    EDGE_ROWS tpage, tsum, tpal, spal
+    EDGE_ROWS tstep, topy, tpal, spal
 none:
     rts
 .endmacro
@@ -976,11 +1072,73 @@ resolve_bot_wall: RESOLVE_BOT 1
 resolve_top_flat: RESOLVE_TOP 0
 resolve_top_wall: RESOLVE_TOP 1
 
+; The flat just drawn (palette spal) meets the wall of `new` at `ny`: both sides are known,
+; so the edge is drawn at once. Leaves spal = the wall's palette.
+.macro EDGE_NOW top
+    .local none
+    lda spal
+    sta fpalc
+    ldx new
+    lda rpal,x
+    sta spal
+    lda ny
+    lsr
+    tay
+    lda (kp2),y
+    sta estep
+    .if top
+    lda (kp1),y
+    cmp botend
+    bcc :+
+    lda botend
+:   ldx toprow
+    cmp toprow
+    beq none
+    bcc none
+    sta lim
+    sta toprow
+    ldy s
+    lda fogl,y
+    ora #8
+    .else
+    lda (kp0),y
+    cmp toprow
+    bcs :+
+    lda toprow
+:   cmp botend
+    bcs none
+    tax
+    lda botend
+    sta lim
+    stx botend
+    ldy s
+    lda fogl,y
+    ora #16
+    .endif
+    tay
+    .if top
+    EDGE_ROWS estep, ny, fpalc, spal
+    .else
+    EDGE_ROWS estep, ny, spal, fpalc
+    .endif
+none:
+    lda #$FF
+    .if top
+    sta tpf
+    .else
+    sta bpf
+    .endif
+    rts
+.endmacro
+
+edge_floor_wall: EDGE_NOW 0
+edge_ceil_wall:  EDGE_NOW 1
+
 ; ---------------------------------------------------------------- walls
 
-; Everything about the wall face at this crossing, worked out at most once.
-wall_surface:
-    inc wready
+; The face of `new` at this crossing, from row X to botend-1. spal = its palette.
+wall_rows:
+    stx ra
     ldy umode
     beq @haveu
     ; minor face: how far along did the ray cross? acc / m
@@ -998,10 +1156,11 @@ wall_surface:
     adc t0
     eor uflip
     sta uu
+    lda #0
+    sta umode
 @haveu:
     ldx kp0+1
     lda kvb-$80,x
-    sta wsb
     sta $5114
     ldy la
     lda $8000+W_RATIO,y
@@ -1013,7 +1172,7 @@ wall_surface:
     tay                         ; wall index
     lda $8000+W_CHR,y
     ora spal
-    sta wex
+    sta exv
     cpy #48
     bcs @textured
 
@@ -1032,9 +1191,10 @@ wall_surface:
     and #7
     tay
     lda (sp_),y
-    sta wtile
-    lda #0
-    sta wtex
+    ldx ra
+    jsr const_rows
+    lda #KAPPA_BANK
+    sta $5114
     rts
 
 @textured:
@@ -1053,57 +1213,18 @@ wall_surface:
     adc $8000+W_PAGE,y
     sta tp+1
     lda $8000+W_BANK,y
-    ora #$80
-    sta wbk
+    sta $5115
     lda uu                      ; patterns shift half a repeat every 16 units
     and #64
     asl
     eor eyev
     sta veye
-    cpx #192
-    bcc @near
-    ldx #191
-@near:
-    txa
-    asl
-    asl
-    asl
-    and #$E0
+    lda $8000+W_LO,x
     sta sp_
-    txa
-    lsr
-    lsr
-    lsr
-    lsr
-    lsr
     ldy kp0+1
+    lda $8000+W_HI,x
     ora kvh-$80,y
     sta sp_+1
-    lda #1
-    sta wtex
-    rts
-
-; X = first row; the last is botend-1.
-wall_rows:
-    stx ra
-    lda wready
-    bne :+
-    jsr wall_surface
-:   lda wex
-    sta exv
-    lda wtex
-    bne @textured
-    ldx ra
-    lda wtile
-    jsr const_rows
-    lda #KAPPA_BANK
-    sta $5114
-    rts
-@textured:
-    lda wsb
-    sta $5114
-    lda wbk
-    sta $5115
     CODEBANK 82
     ldx ra
     cpx #ROWMID

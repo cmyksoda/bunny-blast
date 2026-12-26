@@ -34,6 +34,8 @@ pub const P_LX: usize = 0; // B_LOGS: 13 pages, scale by gridline number and off
 pub const W_PAGE: usize = 0x600; // by wall index: first tile page, or row of the stripe table
 pub const W_BANK: usize = 0x6C0;
 pub const W_CHR: usize = 0xE00;
+pub const W_LO: usize = 0xF00; // by scale: strip address, low and high
+pub const W_HI: usize = 0x1700;
 pub const W_RATIO: usize = 0x1600; // by lx or ly
 pub const W_STRIPE: usize = 0x1E00; // by wall index | u phase, 8 phases
 
@@ -275,7 +277,7 @@ pub fn build() -> Rom {
                     // A combination's pages stay inside one 8 KB bank.
                     if next_page % 32 + pages > 32 { next_page = next_page.next_multiple_of(32); }
                     let w = pat * 48 + rc * 16 + sc;
-                    wall_bank[w] = (B_WALL + next_page / 32) as u8;
+                    wall_bank[w] = 0x80 | (B_WALL + next_page / 32) as u8;
                     wall_chr[w] = cbank as u8;
                     wall_page[w] = 0xA0 + (next_page % 32) as u8;
                     let at = B_WALL * BANK + next_page * 256;
@@ -298,6 +300,9 @@ pub fn build() -> Rom {
         for l in 0..256 {
             // Stored values are log2 minus a bias, so always negative.
             let log = (l as f64 - 256.0 + LD_BIAS as f64) / 32.0;
+            let strip = l.min(191) / 4 * 32;
+            b[W_LO + l] = strip as u8;
+            b[W_HI + l] = (strip >> 8) as u8;
             b[W_RATIO + l] = argmin(3, |i| (paint::RATIOS[i].log2() + log).abs()) as u8 * 16;
         }
     }

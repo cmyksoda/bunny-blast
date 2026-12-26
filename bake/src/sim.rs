@@ -2,8 +2,8 @@
 
 use crate::{geom::*, map::*, paint, rom::*};
 
-/// Steps and lintels no taller than this many pixels are left out.
-pub const THIN: i32 = 2;
+/// Surfaces no taller than this many pixels are left out.
+pub const THIN: i32 = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose { pub x: i32, pub y: i32, pub theta: u8, pub eye: i32 }
@@ -86,7 +86,7 @@ impl Column<'_> {
         let eye = (self.pose.eye as u8) << 3 ^ if u & 64 != 0 { 0x80 } else { 0 };
         let shift = if s >= 112 { 2 } else if s >= 64 { 3 } else { 4 };
         let page = t[W_PAGE + w] as usize - 0xA0 + ((u as usize & 63) >> shift);
-        (self.rom.prg[t[W_BANK + w] as usize * BANK + page * 256 + strip.wrapping_add(eye) as usize], ex)
+        (self.rom.prg[(t[W_BANK + w] & 0x7F) as usize * BANK + page * 256 + strip.wrapping_add(eye) as usize], ex)
     }
 
     fn tile(&mut self, surf: Surf, row: i32) {
@@ -158,15 +158,6 @@ impl Column<'_> {
         self.top = Some(p);
     }
 
-    fn finish(&mut self, surf: Surf) {
-        self.resolve_top(surf);
-        self.resolve_bot(surf);
-        while self.top_row <= self.bot_row {
-            self.tile(surf, self.top_row);
-            self.top_row += 1;
-        }
-    }
-
     fn lh(&self, rel: i32) -> u8 { self.rom.log_rel[(rel + 256) as usize] }
 
     /// Screen y of a height at scale `s`, whichever side of the eye it is on.
@@ -181,29 +172,45 @@ impl Column<'_> {
         self.frame.stats.events += 1;
         let (a, b) = (*map.sector(cur), *map.sector(new));
         let fog = self.rom.fog_level[s as usize];
-        let last = b.solid || (s as usize) < S_FAR;
-        let lf = self.lh(self.pose.eye - a.floor);
-        if lf != 0 && (last || (a.floor, a.floor_mat) != (b.floor, b.floor_mat)) {
-            let y = self.rom.exp_floor[s as usize + lf as usize];
-            if y < self.bot_y { self.fill_up(Surf::Floor { lh: lf, pal: a.floor_mat.pal << 6 }, y, k, fog); }
+        let far = (s as usize) < S_FAR;
+        let last = b.solid || far;
+        let thin = if last { 0 } else { THIN };
+        let wall = if far { Surf::Haze } else {
+            Surf::Wall { w: b.riser.pat as usize * 48 + w, s: s.min(191), kv: (k & 16) >> 1 | (k & 15) >> 1, u, pal: b.riser.pal << 6 }
+        };
+        if last || (a.floor, a.floor_mat) != (b.floor, b.floor_mat) {
+            let lh = self.lh(self.pose.eye - a.floor);
+            let y = self.rom.exp_floor[s as usize + lh as usize];
+            if lh != 0 && (y as i32) < self.bot_y as i32 - thin {
+                self.fill_up(Surf::Floor { lh, pal: a.floor_mat.pal << 6 }, y, k, fog);
+            }
+            if last {
+                self.resolve_bot(wall);
+            } else if b.floor > a.floor {
+                let y = self.project(b.floor, s);
+                if (y as i32) < self.bot_y as i32 - THIN { self.fill_up(wall, y, k, fog); }
+            }
         }
-        let lc = self.lh(a.ceil - self.pose.eye);
-        if lc != 0 && (last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat)) {
-            let y = self.rom.exp_ceil[s as usize + lc as usize];
-            if y > self.top_y { self.fill_down(Surf::Ceil { lh: lc, pal: a.ceil_mat.pal << 6 }, y, k, fog); }
+        if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
+            let lh = self.lh(a.ceil - self.pose.eye);
+            let y = self.rom.exp_ceil[s as usize + lh as usize];
+            if lh != 0 && y as i32 > self.top_y as i32 + thin {
+                self.fill_down(Surf::Ceil { lh, pal: a.ceil_mat.pal << 6 }, y, k, fog);
+            }
+            if last {
+                self.resolve_top(wall);
+            } else if b.ceil < a.ceil {
+                let y = self.project(b.ceil, s);
+                if y as i32 > self.top_y as i32 + THIN { self.fill_down(wall, y, k, fog); }
+            }
         }
-        if (s as usize) < S_FAR { self.finish(Surf::Haze); return true; }
-        let wall = Surf::Wall { w: b.riser.pat as usize * 48 + w, s: s.min(191), kv: (k & 16) >> 1 | (k & 15) >> 1, u, pal: b.riser.pal << 6 };
-        if b.solid { self.finish(wall); return true; }
-        if b.floor > a.floor {
-            let y = self.project(b.floor, s);
-            if (y as i32) < self.bot_y as i32 - THIN { self.fill_up(wall, y, k, fog); }
+        if last {
+            while self.top_row <= self.bot_row {
+                self.tile(wall, self.top_row);
+                self.top_row += 1;
+            }
         }
-        if b.ceil < a.ceil {
-            let y = self.project(b.ceil, s);
-            if y as i32 > self.top_y as i32 + THIN { self.fill_down(wall, y, k, fog); }
-        }
-        self.top_row > self.bot_row || self.top_y >= self.bot_y
+        last || self.top_row > self.bot_row || self.top_y >= self.bot_y
     }
 }
 

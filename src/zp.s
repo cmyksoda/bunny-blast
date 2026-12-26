@@ -19,6 +19,8 @@ combo0:   .res 1        ; floor tile set for this view angle, before the column'
 ; column
 col:      .res 1
 colx:     .res 1        ; col + 32, for attributes
+thbank:   .res 1
+sidec:    .res 1        ; side class the banks below are set for
 m:        .res 1
 lx:       .res 1
 ly:       .res 1
@@ -41,12 +43,7 @@ la:       .res 1        ; lx or ly, whichever the face uses
 lh:       .res 1        ; log height of the flat being drawn
 uu:       .res 1
 umode:    .res 1        ; nonzero: uu not worked out yet
-wready:   .res 1
-wtex:     .res 1        ; nonzero: textured, zero: wtile everywhere
 wtile:    .res 1
-wbk:      .res 1
-wsb:      .res 1
-wex:      .res 1
 ; open span: rows toprow..botend-1, as compose buffer pages
 boty:     .res 1
 topy:     .res 1
@@ -56,18 +53,19 @@ toprow:   .res 1
 bpf:      .res 1
 bpal:     .res 1
 blo:      .res 1
-bpage:    .res 1
-bsum:     .res 1
+bstep:    .res 1
 tpf:      .res 1
 tpal:     .res 1
 thi:      .res 1
-tpage:    .res 1
-tsum:     .res 1
+tstep:    .res 1
 ; the surface being filled
 spal:     .res 1
 ny:       .res 1
+stepy:    .res 1        ; far edge of a riser or lintel
 ; edge drawing
 echr:     .res 1
+estep:    .res 1
+fpalc:    .res 1
 idx:      .res 1
 lim:      .res 1
 savend:   .res 1
