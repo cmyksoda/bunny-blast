@@ -15,6 +15,7 @@ on("frame_begin", function()
   emu.write(SYM.late, 255, mem)      -- full detail however long it takes
   t0, intr = now(), 0
 end)
+on("start_over", function() emu.write(SYM.frozen, 1, mem) end)
 on("nmi", function() enter = now() end)
 on("irq", function() enter = now() end)
 local function leave() if enter then intr = intr + now() - enter + 13 enter = nil end end

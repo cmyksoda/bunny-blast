@@ -12,6 +12,8 @@ pub struct Sector {
     /// Shown on steps up into this sector and drops down from its ceiling.
     pub riser: WallMat,
     pub solid: bool,
+    /// Doors: the ceiling's height once open. 0 for everything else.
+    pub lift: i32,
 }
 
 pub struct Map {
@@ -22,6 +24,8 @@ pub struct Map {
     pub sectors: Vec<Sector>,
     /// x, y in 8.8 cells, view angle
     pub start: (i32, i32, u8),
+    /// kind (1 imp, 2 heart, 3 star), x, y in 8.8 cells
+    pub things: Vec<(u8, i32, i32)>,
 }
 
 /// The pattern drawn as one tile per column.
@@ -46,8 +50,8 @@ impl Map {
     pub fn load(path: &str) -> Map {
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let none = WallMat { pat: 0, pal: 0 };
-        let blank = Sector { floor: 0, ceil: 0, floor_mat: none, ceil_mat: none, riser: none, solid: true };
-        let mut map = Map { w: 0, h: 0, cells: Vec::new(), sectors: vec![blank; 128], start: (0, 0, 0) };
+        let blank = Sector { floor: 0, ceil: 0, floor_mat: none, ceil_mat: none, riser: none, solid: true, lift: 0 };
+        let mut map = Map { w: 0, h: 0, cells: Vec::new(), sectors: vec![blank; 128], start: (0, 0, 0), things: Vec::new() };
         let mut lines = text.lines().filter(|l| !l.starts_with("# "));
         for line in lines.by_ref() {
             let f: Vec<&str> = line.split_whitespace().collect();
@@ -61,8 +65,13 @@ impl Map {
                 Some(&"open") => map.sectors[f[1].as_bytes()[0] as usize] = Sector {
                     floor: num(2) as i32, ceil: num(3) as i32,
                     floor_mat: flat(4), ceil_mat: flat(5), riser: wall(f[6]), solid: false,
+                    lift: f.get(7).map_or(0, |v| v.parse().expect("number")),
                 },
                 Some(&"start") => map.start = ((num(1) * 256.0) as i32, (num(2) * 256.0) as i32, num(3) as u8),
+                Some(&"thing") => {
+                    let kind = index(&["imp", "heart", "star"], f[1]) + 1;
+                    map.things.push((kind, (num(2) * 256.0) as i32, (num(3) * 256.0) as i32));
+                }
                 Some(&"map") => break,
                 Some(other) => panic!("unknown level line: {other}"),
                 None => {}

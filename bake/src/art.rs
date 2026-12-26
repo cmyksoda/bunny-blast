@@ -354,85 +354,83 @@ pub fn sprites() -> (Vec<Tile>, Vec<Sprite>) {
 
 // ---------------------------------------------------------------- title
 
-/// One pixel of the title: palette group and role. Groups match the background palettes.
+const TAGLINE: &str = "LOVE THEM UNTIL THEY SMILE";
+const START: &str = "PRESS START";
+
+/// One pixel of the title: palette group and role. Groups match the title's palettes.
 fn title_px(x: f64, y: f64) -> (u8, Role) {
-    // The logo: five fat letters along a gentle arc
-    let bend = |lx: f64| y - 84.0 - 9.0 * ((lx - 128.0) / 100.0).powi(2);
-    let r = 11.5;
-    let (cb, cl, co1, co2, cm) = (40.0, 80.0, 114.0, 159.0, 211.0);
-    let letters = {
-        let b = {
-            let (px, py) = (x - cb, bend(cb));
-            let stem = capsule(px, py, (-11.0, -26.0), (-11.0, 26.0), r);
-            let bowl = |cy: f64, rr: f64| (((px + 6.0).max(0.0) * 0.95).hypot(py - cy) - rr).abs() - r * 0.82;
-            stem.min(bowl(-14.0, 14.0)).min(bowl(14.0, 16.0))
-        };
-        let l = {
-            let (px, py) = (x - cl, bend(cl));
-            capsule(px, py, (-8.0, -26.0), (-8.0, 26.0), r).min(capsule(px, py, (-8.0, 26.0), (8.0, 26.0), r))
-        };
-        let o = |c: f64| flower(x, bend(c) + 0.0, c, 4.0, 31.0);
-        let m = {
-            let (px, py) = (x - cm, bend(cm));
-            capsule(px, py, (-20.0, 26.0), (-17.0, -25.0), r).min(capsule(px, py, (20.0, 26.0), (17.0, -25.0), r))
-                .min(capsule(px, py, (-17.0, -25.0), (0.0, 8.0), r)).min(capsule(px, py, (17.0, -25.0), (0.0, 8.0), r))
-        };
-        [(b, 0u8), (l, 0), (o(co1), 3), (o(co2), 3), (m, 0)]
-    };
-    let mut best = (f64::MAX, 0u8, 0usize);
-    for (i, (d, pal)) in letters.iter().enumerate() { if *d < best.0 { best = (*d, *pal, i); } }
-    let (d, pal, i) = best;
-    if d < 7.0 {
-        // Thick white sticker rim, then a dark outline, then the letter
-        if d > 5.6 { return (0, 2); }
-        if d > 1.8 { return (0, 1); }
-        if d > -0.6 { return (if pal == 3 { 3 } else { 0 }, 3); }
-        if pal == 3 {
-            let c = if i == 2 { co1 } else { co2 };
-            let (px, py) = (x - c, bend(c) - 4.0);
-            let mid = px.hypot(py);
-            if mid < 11.0 {
-                // The flower's face
-                if mid > 9.6 { return (3, 3); }
-                if circle(px.abs(), py, 4.0, -1.5, 1.5) < 0.0 { return (3, 3); }
-                if circle(px, py, 0.0, 1.0, 3.6).abs() < 0.8 && py > 2.0 { return (3, 3); }
-                return (3, 1);
+    for (text, row) in [(TAGLINE, 18), (START, 22)] {
+        let x0 = (16 - text.len().div_ceil(2)) as f64 * 8.0;
+        let (cx, cy) = (x - x0, y - row as f64 * 8.0);
+        if cx >= 0.0 && cy >= 0.0 && cy < 8.0 {
+            if let Some(c) = text.chars().nth((cx / 8.0) as usize).filter(|c| *c != ' ') {
+                if letter(c)[cy as usize * 8 + cx as usize % 8] == 3 { return (0, 3); }
             }
-            if ellipse(px, py, -13.0, -15.0, 5.0, 3.2) < 0.0 { return (3, 1); }
-            return (3, 2);
         }
-        // Shine along the top left of each stroke
-        if d < -3.2 && d > -6.0 {
-            let up = letters_gradient(x, y, &bend, i, r);
-            if up { return (0, 1); }
+    }
+    // The logo: five fat letters along a gentle arc
+    let bend = |cx: f64| y - 80.0 - 8.0 * ((cx - 128.0) / 100.0).powi(2);
+    let r = 9.5;
+    // The flowers sit so that each face fills 3x3 tiles, which lets it have its own colors.
+    let centers = [33.0, 70.0, 116.0, 164.0, 217.0];
+    let stroke = |i: usize, a: (f64, f64), b: (f64, f64)| capsule(x - centers[i], bend(centers[i]), a, b, r);
+    let ring = |cy: f64, rr: f64| {
+        let (px, py) = (x - centers[0] + 6.0, bend(centers[0]) - cy);
+        if px > 0.0 { (px.hypot(py) - rr).abs() - r * 0.86 } else { f64::MAX }
+    };
+    let bar = |cy: f64| stroke(0, (-10.0, cy), (-5.0, cy));
+    let b = stroke(0, (-10.0, -24.0), (-10.0, 24.0)).min(ring(-12.5, 11.5)).min(ring(12.0, 13.5))
+        .min(bar(-24.0)).min(bar(0.0)).min(bar(25.0));
+    let l = stroke(1, (-7.0, -24.0), (-7.0, 24.0)).min(stroke(1, (-7.0, 25.0), (8.0, 25.0)));
+    let o = |i: usize| flower(x, y, centers[i], 84.0, 27.0);
+    let m = stroke(4, (-17.0, 24.0), (-15.0, -23.0)).min(stroke(4, (17.0, 24.0), (15.0, -23.0)))
+        .min(stroke(4, (-15.0, -23.0), (0.0, 6.0))).min(stroke(4, (15.0, -23.0), (0.0, 6.0)));
+    let letters = [b, l, o(2), o(3), m];
+    let i = (0..5).min_by(|&a, &b| letters[a].total_cmp(&letters[b])).unwrap();
+    let d = letters[i];
+    if d < 6.5 {
+        // White sticker rim, dark outline, then the letter
+        if d > 5.2 { return (0, 2); }
+        if d > 1.6 { return (0, 1); }
+        if i == 2 || i == 3 {
+            let (px, py) = (x - centers[i], y - 84.0);
+            let mid = px.hypot(py);
+            if px.abs() < 12.0 && py.abs() < 12.0 {
+                if mid > 12.0 { return (3, 1); }
+                if mid > 10.4 { return (3, 3); }
+                if ellipse(px.abs(), py, 4.0, -1.5, 1.4, 2.0) < 0.0 { return (3, 3); }
+                if circle(px, py, 0.0, 1.5, 3.8).abs() < 0.8 && py > 2.6 { return (3, 3); }
+                return (3, 2);
+            }
+            if d > -0.8 { return (2, 3); }
+            if mid < 17.2 { return (2, 1); }
+            return (2, if ellipse(px, py, -9.0, -18.0, 4.5, 3.0) < 0.0 { 1 } else { 2 });
         }
+        if d > -0.8 { return (0, 3); }
+        if i == 0 && ellipse(x - centers[0], bend(centers[0]), -1.0, -12.0, 3.6, 2.6).min(ellipse(x - centers[0], bend(centers[0]), 0.0, 12.5, 4.4, 3.4)) < 0.0 { return (0, 3); }
+        // Balloon shine near the top left
+        let (px, py) = (x - centers[i], bend(centers[i]));
+        let shine = [(-14.0, -21.0, 0.0, 26.0), (-11.0, -21.0, 0.0, 34.0), (0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 0.0), (-19.0, -20.0, -1.0, 34.0)][i];
+        if capsule(px, py, (shine.0, shine.1), (shine.0 + shine.2, shine.1 + 5.0), 2.0) < 0.0 { return (0, 1); }
+        if circle(px, py, shine.0 + shine.2, shine.1 + 12.0, 1.7) < 0.0 { return (0, 1); }
         return (0, 2);
     }
 
     // Hills, clouds and drifting hearts behind it
     let hill = |cx: f64, cy: f64, rx: f64, ry: f64| ((x - cx) / rx).hypot((y - cy) / ry) < 1.0;
-    let checks = |a: f64| ((x / a).floor() + ((y - 160.0) / a).floor()) as i64 & 1 == 0;
-    if hill(196.0, 262.0, 130.0, 62.0) { return (1, if checks(8.0) { 1 } else { 2 }); }
-    if hill(60.0, 262.0, 150.0, 80.0) { return (2, if checks(8.0) { 1 } else { 2 }); }
+    let checks = ((x / 8.0).floor() + (y / 8.0).floor()) as i64 & 1 == 0;
+    if hill(60.0, 262.0, 150.0, 68.0) { return (2, if checks { 1 } else { 2 }); }
+    if hill(196.0, 262.0, 130.0, 60.0) { return (1, if checks { 1 } else { 2 }); }
     let cloud = |cx: f64, cy: f64, s: f64| {
         circle(x, y, cx, cy, 11.0 * s).min(circle(x, y, cx - 13.0 * s, cy + 4.0 * s, 8.0 * s))
             .min(circle(x, y, cx + 14.0 * s, cy + 3.0 * s, 9.0 * s)).max(y - cy - 10.0 * s)
     };
-    let c = cloud(48.0, 30.0, 1.0).min(cloud(206.0, 26.0, 1.2)).min(cloud(128.0, 22.0, 0.8));
+    let c = cloud(48.0, 28.0, 0.9).min(cloud(206.0, 26.0, 1.0)).min(cloud(128.0, 24.0, 0.8));
     if c < 0.0 { return (0, 1); }
-    for (hx, hy, hr) in [(20.0, 62.0, 5.0), (238.0, 60.0, 6.0), (96.0, 32.0, 4.0), (168.0, 34.0, 5.0), (24.0, 146.0, 6.0), (232.0, 146.0, 5.0)] {
+    for (hx, hy, hr) in [(18.0, 44.0, 5.0), (240.0, 46.0, 6.0), (92.0, 36.0, 4.0), (168.0, 36.0, 5.0), (26.0, 134.0, 6.0), (230.0, 134.0, 5.0)] {
         if heart(x, y, hx, hy, hr) < 0.0 { return (0, 2); }
     }
     (0, 0)
-}
-
-/// True where a letter's edge faces up and to the left, for the shine.
-fn letters_gradient(x: f64, y: f64, bend: &dyn Fn(f64) -> f64, i: usize, r: f64) -> bool {
-    let _ = (bend, r);
-    let c = [40.0, 80.0, 114.0, 159.0, 211.0][i];
-    // A slanted band near each stroke's upper left reads as gloss on a balloon.
-    let (px, py) = (x - c, y - 84.0);
-    (px - 0.4 * py).rem_euclid(200.0) > 100.0 && py < 8.0 || py < -22.0 && px < 0.0
 }
 
 /// Title as 32x30 cells: a tile and a palette each, unique tiles numbered across CHR banks.

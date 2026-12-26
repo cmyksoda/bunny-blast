@@ -47,6 +47,10 @@ pub const C_STRIPE: usize = 31;
 pub const C_EDGE: usize = 32; // 8
 pub const C_WALL: usize = 40; // 24
 
+/// 4 KB banks of the whole CHR for the sprites and the title
+pub const C_SPRITES: usize = 128;
+pub const C_TITLE: usize = 192;
+
 /// First row of the view as a page of the compose buffer; rows are kept in this form.
 pub const ROW0: usize = 0x60;
 
@@ -77,6 +81,8 @@ pub struct Rom {
     pub floor_page: Vec<u8>, // 256 by log height: height class as a page of $A000
     pub ceil_page: Vec<u8>,
     pub plain: Vec<u8>,     // PLAIN_ROWS pages: tile for each row by the horizon, by log height
+    /// First tiles of the misc bank, by fog level; the art follows them.
+    pub misc: Vec<paint::Tile>,
     pub report: String,
 }
 
@@ -98,7 +104,7 @@ pub fn row_step(row: usize) -> usize {
     (UV_OCT * (76.0 / (row as f64 * 8.0 + 4.0)).log2()).round() as usize
 }
 
-fn put_tile(chr: &mut [u8], bank: usize, n: usize, tile: &[u8]) {
+pub fn put_tile(chr: &mut [u8], bank: usize, n: usize, tile: &[u8]) {
     let at = bank * 4096 + n * 16;
     for y in 0..8 {
         for x in 0..8 {
@@ -178,9 +184,10 @@ pub fn build() -> Rom {
         }
     }
 
+    let mut misc = Vec::new();
     for level in 0..EDGE_FOGS {
         let t = paint::plain_wall(level as f64 / EDGE_FOGS as f64);
-        for half in [0, 64] { put_tile(&mut chr, half + C_MISC, level, &t); }
+        misc.push(t);
     }
 
     // Boundary tiles: pair (above, below) and fog -> 4 pages, two pair/fogs per CHR bank
@@ -348,7 +355,7 @@ pub fn build() -> Rom {
         floor_page: hc(paint::FLOOR_HC),
         ceil_page: hc(paint::CEIL_HC),
         plain,
-        prg, chr, report,
+        prg, chr, misc, report,
     }
 }
 

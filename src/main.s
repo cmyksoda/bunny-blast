@@ -1,4 +1,4 @@
-; longshot: a pink, cute, Doom-style engine for the NES + MMC5.
+; BLOOM: a pink, cute, Doom-style shooter for the NES + MMC5.
 
 .include "bake.inc"
 .include "zp.s"
@@ -14,9 +14,12 @@
 
 .segment "DATA"
     .incbin "data.bin"
-
 .segment "CHR"
     .incbin "chr.bin"
+.segment "LEVEL"
+    .incbin "level.bin"
+.segment "SCREENS"
+    .incbin "screens.bin"
 
 .segment "TABLES"
     .include "tables.s"
@@ -25,13 +28,16 @@
     .include "upload.s"
     .include "render.s"
 
-UPLOAD_BANK = $80 | 86
-GAME_BANK   = $80 | 87
-SPLIT_LINE  = 94                ; horizon: tile sets change on the next line
-VIEW_END    = 207
-LATE        = 5                 ; ticks: just past the horizon of the third video frame
-PPUCTRL_ON  = %10100000         ; NMI, 8x16 sprites
-PPUMASK_ON  = %00011110
+UPLOAD_BANK  = $80 | 86
+GAME_BANK    = $80 | 87
+LEVEL_BANK   = $80 | 88
+SCREENS_BANK = $80 | 89
+SOUND_BANK   = $80 | 90
+SPLIT_LINE   = 94               ; horizon: tile sets change on the next line
+VIEW_END     = 207
+LATE         = 5                ; ticks: just past the horizon of the third video frame
+PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
+PPUMASK_ON   = %00011110
 
 .segment "CODE"
 
@@ -52,72 +58,43 @@ reset:
     sta $5101                   ; 1 KB CHR banks
     lda #2
     sta $5102
+    sta $5104
     lda #1
     sta $5103
-    lda #2
-    sta $5104
-    lda #0
-    sta $5105                   ; one screen
-    sta $5130
-    sta $5113
+    stx $5105                   ; one screen
+    stx $5113
     bit $2002
 @v1:
     bit $2002
     bpl @v1
     lda #0
-    tax
 @clear:
-    sta $00,x
-    sta $0100,x
-    sta $0200,x
-    sta $0300,x
-    sta $0400,x
-    sta $0500,x
-    sta $0600,x
-    sta $0700,x
-    sta $5C00,x
-    sta $5D00,x
-    sta $5E00,x
-    sta $5F00,x
+    .repeat 8, i
+    sta i*256,x
+    .endrepeat
     inx
     bne @clear
 @v2:
     bit $2002
     bpl @v2
 
-    lda #$20
-    sta $2006
-    lda #0
-    sta $2006
-    ldy #8
-    ldx #0
-@nt:
-    sta $2007
+    ; sprites live in the third CHR window; the register keeps those bits
+    lda #C_SPRITES / 64
+    sta $5130
+@spr:
+    txa
+    sta $5120,x
     inx
-    bne @nt
-    dey
-    bne @nt
-    lda #$3F
-    sta $2006
-    stx $2006
-@pal:
-    lda bgpal,x
-    sta $2007
-    inx
-    cpx #16
-    bne @pal
+    cpx #8
+    bne @spr
     ldx #0
+    stx $5130
 @bg:
     txa
     sta $5128,x
     inx
     cpx #4
     bne @bg
-
-    lda #GAME_BANK
-    sta cbank
-    sta $5116
-    jsr load_level
 
     ; pointers with fixed low bytes
     lda #80
@@ -144,21 +121,36 @@ reset:
     inx
     cpx #16
     bne @thp
-
     lda #LATE
     sta late
-    lda #1
-    sta $5104
+
+start_over:
+    sei
+    ldx #$FF
+    txs
+    lda #GAME_BANK
+    sta cbank
+    sta $5116
+    lda frozen
+    bne :+
+    jsr title_loop
+:   jsr screen_off
+    jsr new_game
     lda #SPLIT_LINE
     sta $5203
+    lda #0
+    sta irqstep
+    sta topwin
+    bit $2002
+:   bit $2002
+    bpl :-
     lda #$80
     sta $5204
-    bit $2002
-    lda #PPUCTRL_ON
-    sta $2000
     lda #0
     sta $2005
     sta $2005
+    lda #PPUCTRL_ON
+    sta $2000
     lda #PPUMASK_ON
     sta $2001
     cli
@@ -171,9 +163,14 @@ frame_loop:
 frame_begin:
     jsr render_frame
 frame_done:
+    lda #GAME_BANK
+    sta cbank
+    sta $5116
+    jsr draw_sprites
 @wait:
     lda ready
     bne @wait
+    jsr status
     lda wb
     sta upbank
     eor #1
@@ -189,22 +186,40 @@ frame_done:
 
 nmi:
     pha
-    lda #0
+    txa
+    pha
+    tya
+    pha
+    lda topwin
     sta $5130
+    lda #0
     sta irqstep
     lda #SPLIT_LINE
     sta $5203
     inc vcount
     inc ticks
+    jsr play_sound
+    pla
+    tay
+    pla
+    tax
     pla
 nmi_end:
     rti
+
+play_sound:
+    lda #SOUND_BANK
+    sta $5116
+    jsr sound_tick
+    lda cbank
+    sta $5116
+    rts
 
 irq:
     pha
     lda $5204
     lda irqstep
-    bne irq_upload
+    bne irq_view_end
     txa
     pha
     ldx #13                     ; reach the end of the scanline
@@ -228,9 +243,9 @@ irq_wait:
 wait_end:
     rti
 
-; The new picture goes up while the screen is blanked below the view, then its attributes
-; stay ahead of the beam.
-irq_upload:
+; The new picture goes up while the screen is blanked below the status bar, then its
+; attributes stay ahead of the beam.
+irq_view_end:
     lda ready
     beq irq_wait
     lda vcount                  ; three video frames per picture, never fewer
@@ -240,10 +255,13 @@ irq_upload:
     bcc irq_wait
     txa
     pha
-    ldx #12
+    tya
+    pha
+    ldx #11
 @edge:
     dex
     bne @edge
+irq_upload:
     lda #0
     sta $2001
     sta $2000
@@ -254,14 +272,13 @@ irq_upload:
     lda upbank
     sta $5113
     bit $2002
-    lda #$20
-    sta $2006
-    lda #$40
-    sta $2006
     jsr upload_nt
-    lda #0
+    lda hudgo
+    beq :+
+    jsr upload_hud
+:   lda #0
     sta $2003
-    lda #2
+    lda #>OAM
     sta $4014
     inc vcount
     lda vcount
@@ -284,15 +301,42 @@ irq_upload:
     sta ready
     lda wb
     sta $5113
-    lda cbank
-    sta $5116
+    jsr play_sound
+    pla
+    tay
     pla
     tax
     pla
 upload_end:
     rti
 
+; Status bar tiles: two rows of digits, four rows of face.
+.segment "UPLOAD"
+.macro HUD_RUN row, column, from, count
+    lda #>($2000 + (row)*32 + (column))
+    sta $2006
+    lda #<($2000 + (row)*32 + (column))
+    sta $2006
+    .repeat count, i
+    lda from + i
+    sta $2007
+    .endrepeat
+.endmacro
+
+upload_hud:
+    HUD_RUN 23, 5, hudtop, 4
+    HUD_RUN 24, 5, hudlow, 4
+    HUD_RUN 23, 24, hudtop+4, 4
+    HUD_RUN 24, 24, hudlow+4, 4
+    .repeat 4, r
+    HUD_RUN 22+r, 14, hudface+r*4, 4
+    .endrepeat
+    lda #0
+    sta hudgo
+    rts
+
 .segment "VECTORS"
     .word nmi, reset, irq
 
+    .include "sound.s"
     .include "game.s"

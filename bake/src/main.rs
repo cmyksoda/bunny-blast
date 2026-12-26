@@ -2,6 +2,7 @@ mod art;
 mod emit;
 mod geom;
 mod map;
+mod music;
 mod nes;
 mod paint;
 mod rom;
@@ -35,6 +36,17 @@ fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usi
         for at in 0..COLS * ROWS {
             let (r, c) = (at / COLS, at % COLS);
             let bank = (f.ex[at] & 63) as usize + if r >= ROWS / 2 { 64 } else { 0 };
+            if f.ex[at] & 63 == rom::C_MISC as u8 {
+                // Misc tiles are added when the cartridge is written.
+                let t = rom.misc[f.nt[at] as usize];
+                for p in 0..64 * zoom * zoom {
+                    let (x, y) = (p % (8 * zoom), p / (8 * zoom));
+                    let rgb = nes::RGB[nes::BG[(f.ex[at] >> 6) as usize][t[y / zoom * 8 + x / zoom] as usize] as usize];
+                    let at = (((i / across) * h + 4 + r * 8 * zoom + y) * sw + (i % across) * w + 4 + c * 8 * zoom + x) * 3;
+                    buf[at..at + 3].copy_from_slice(&rgb);
+                }
+                continue;
+            }
             blit(rom, bank, f.nt[at], (f.ex[at] >> 6) as usize, &mut buf, sw,
                  (i % across) * w + 4 + c * 8 * zoom, (i / across) * h + 4 + r * 8 * zoom, zoom);
         }
@@ -58,7 +70,7 @@ fn survey(rom: &rom::Rom, map: &map::Map) -> Vec<(f64, Pose)> {
         let mut line = String::new();
         for x in 0..map.w as i32 {
             let s = map.sector(map.at(x, y));
-            if s.solid { line += "  ##"; continue; }
+            if s.solid || s.lift != 0 { line += "  ##"; continue; }
             let mut worst = 0f64;
             for (fx, fy) in [(80, 80), (176, 80), (80, 176), (176, 176)] {
                 for t in 0..32 {
@@ -91,7 +103,7 @@ fn art_sheet(path: &str) {
         }
     };
     let (tiles, cells) = art::title();
-    for (i, (n, pal)) in cells.iter().enumerate() { put(i % 32 * 8, i / 32 * 8, &tiles[*n as usize], nes::BG[*pal as usize], false); }
+    for (i, (n, pal)) in cells.iter().enumerate() { put(i % 32 * 8, i / 32 * 8, &tiles[*n as usize], nes::TITLE[*pal as usize], false); }
     let misc = art::misc(&[]);
     for (i, (n, pal)) in misc.screen.iter().enumerate() { put(256 + i % 32 * 8, i / 32 * 8, &misc.tiles[*n as usize], nes::BG[*pal as usize], false); }
     for mood in 0..4 { for q in 0..16 { put(290 + mood * 40 + q % 4 * 8, 40 + q / 4 * 8, &misc.tiles[misc.faces as usize + mood * 16 + q], nes::BG[0], false); } }
@@ -125,7 +137,7 @@ fn main() {
         while poses.len() < n {
             let (x, y) = (rnd(24 * 256) as i32, rnd(24 * 256) as i32);
             let s = map.sector(map.at(x >> 8, y >> 8));
-            if !s.solid { poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + 38 + rnd(7) as i32 }); }
+            if !s.solid && s.lift == 0 { poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + 38 + rnd(7) as i32 }); }
         }
         poses
     };

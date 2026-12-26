@@ -1,37 +1,337 @@
-; Level loading, movement, and everything that isn't drawing.
+; Everything that isn't drawing the view: the title, walking, doors, imps, pickups, sprites.
+
+BTN_A      = $80
+BTN_B      = $40
+BTN_START  = $10
+BTN_UP     = $08
+BTN_DOWN   = $04
+BTN_LEFT   = $02
+BTN_RIGHT  = $01
+
+EYE_HEIGHT = 41
+STEP_UP    = 24                 ; tallest step that can be walked
+HEADROOM   = 50
+RADIUS     = 80                 ; how close the camera gets to a wall, 1/256 cells
+WALK       = 48                 ; top speed, 1/256 cells a picture
+TURN       = 6
+
+OAM        = $7F00              ; sprites travel with their picture, one page in each WRAM bank
+
+IMP        = 1
+HEART      = 2
+STAR       = 3
+; imp states
+ASLEEP     = 0
+GRUMPY     = 1
+HAPPY      = 2                  ; counting down to leaving
+
+.zeropage
+fspd:     .res 1                ; forward and sideways speed, signed
+sspd:     .res 1
+turnv:    .res 1
+movex:    .res 2
+movey:    .res 2
+relx:     .res 2
+rely:     .res 2
+tryx:     .res 2
+tryy:     .res 2
+oami:     .res 1
+sprx:     .res 1
+sprbot:   .res 1
+sprcol:   .res 1
+sprrow:   .res 1
+sprpat:   .res 1
+sprattr:  .res 1
+sprs:     .res 1
+sprscale: .res 1
+nearer:   .res 1                ; log scale added for distances kept in finer steps
+cellp:    .res 2
+
+.bss
+dtop:     .res 64               ; doors: open height, 0 = not a door
+kind:     .res THINGS
+xlo:      .res THINGS
+xhi:      .res THINGS
+ylo:      .res THINGS
+yhi:      .res THINGS
+state:    .res THINGS
+timer:    .res THINGS
+love:     .res THINGS           ; hits an imp still needs
+see:      .res THINGS           ; scale this picture, 0 = out of sight
+seex:     .res THINGS
+seen:     .res THINGS           ; was in view last picture
+dstate:   .res 48               ; doors: 0 shut, 1 lifting, 2 open, 3 lowering
+dtimer:   .res 48
+pfloor:   .res 1                ; floor the player stands on
+eyebase:  .res 1                ; eye before the bob
+bobt:     .res 1
+hearts:   .res 1
+stars:    .res 1
+grumpy:   .res 1                ; imps left to love
+target:   .res 1
+firet:    .res 1
+ouch:     .res 1
+yay:      .res 1
+over:     .res 1                ; 0 playing, 1 won, 2 out of hearts
+overt:    .res 1
+padnew:   .res 1
+zbuf:     .res 32               ; scale of the wall that ends each column
+hudtop:   .res 8                ; status bar: hearts then stars, upper halves of the digits
+hudlow:   .res 8
+hudface:  .res 16
+hudgo:    .res 1
 
 .segment "GAME"
+    .include "game.inc"
 
-LEVEL_COLS = level + 1152
+; ---------------------------------------------------------------- screens
+
+; Copies a whole screen (A = page of `screens` at $A000) while the picture is off.
+show_screen:
+    sta cellp+1
+    lda #0
+    sta cellp
+    lda #SCREENS_BANK
+    sta $5115
+    bit $2002
+    lda #$20
+    sta $2006
+    lda #0
+    sta $2006
+    tay
+    ldx #4
+@nt:
+    lda (cellp),y
+    sta $2007
+    iny
+    bne @nt
+    inc cellp+1
+    dex
+    bne @nt
+    lda #2
+    sta $5104
+    ldx #$5C
+@page:
+    stx t2
+    lda cellp+1
+    pha
+    ldy #0
+@at:
+    pla
+    pha
+    sta cellp+1
+    lda (cellp),y
+    ldx t2
+    stx cellp+1
+    sta (cellp),y
+    iny
+    bne @at
+    pla
+    tax
+    inx
+    stx cellp+1
+    ldx t2
+    inx
+    cpx #$60
+    bne @page
+    lda #1
+    sta $5104
+    rts
+
+; A/X = palette table for the background; sprites always use theirs.
+palettes:
+    sta cellp
+    stx cellp+1
+    bit $2002
+    lda #$3F
+    sta $2006
+    ldy #0
+    sty $2006
+@bg:
+    lda (cellp),y
+    sta $2007
+    iny
+    cpy #16
+    bne @bg
+    ldy #0
+@sp:
+    lda sprpal,y
+    sta $2007
+    iny
+    cpy #16
+    bne @sp
+    rts
+
+screen_off:
+    lda #0
+    sta $2000
+    sta $5204
+    bit $2002
+:   bit $2002
+    bpl :-
+    lda #0
+    sta $2001
+    rts
+
+title_loop:
+    jsr screen_off
+    lda #$A8
+    jsr show_screen
+    lda #<titlepal
+    ldx #>titlepal
+    jsr palettes
+    jsr hide_sprites
+    lda #3                      ; the title has a tile window to itself
+    sta $5130
+    sta topwin
+    lda #SONG_TITLE
+    sta songreq
+    bit $2002
+:   bit $2002
+    bpl :-
+    lda #0
+    sta $2005
+    sta $2005
+    lda #%00001010
+    sta $2001
+    lda #PPUCTRL_ON
+    sta $2000
+@wait:
+    lda vcount
+:   cmp vcount
+    beq :-
+    jsr read_pad
+    lda padnew
+    and #BTN_START | BTN_A
+    beq @wait
+    lda #SFX_START
+    sta sfxreq
+    ldx #30
+@pause:
+    lda vcount
+:   cmp vcount
+    beq :-
+    dex
+    bne @pause
+    jsr screen_off
+    rts
+
+hide_sprites:
+    ldx #0
+    lda #$F8
+@one:
+    sta OAM,x
+    inx
+    inx
+    inx
+    inx
+    bne @one
+    stx $2003
+    lda #>OAM
+    sta $4014
+    rts
+
+; ---------------------------------------------------------------- starting a level
+
+new_game:
+    jsr load_level
+    lda #$A0
+    jsr show_screen
+    lda #<bgpal
+    ldx #>bgpal
+    jsr palettes
+    jsr hide_sprites
+    lda #50
+    sta hearts
+    lda #40
+    sta stars
+    lda #0
+    sta fspd
+    sta sspd
+    sta turnv
+    sta bobt
+    sta firet
+    sta ouch
+    sta yay
+    sta over
+    sta grumpy
+    sta ready
+    sta padold
+    lda #$FF
+    sta target
+    ldx #THINGS-1
+@thing:
+    lda #0
+    sta state,x
+    sta timer,x
+    sta see,x
+    lda #2
+    sta love,x
+    lda kind,x
+    cmp #IMP
+    bne :+
+    inc grumpy
+:   dex
+    bpl @thing
+    jsr floor_here
+    lda fh,y
+    sta pfloor
+    clc
+    adc #EYE_HEIGHT
+    sta eyebase
+    sta eye
+    lda #SONG_LEVEL
+    sta songreq
+    rts
+
+LV      = $A000                 ; the level, in its own bank
+LV_COLS = LV + 1152
+LV_REST = LV_COLS + 9*64
 
 load_level:
+    lda #LEVEL_BANK
+    sta $5115
     lda #0
     jsr copy_bank
     lda #1
     jsr copy_bank
     ldx #0
 @cols:
-    lda LEVEL_COLS,x
+    lda LV_COLS,x
     sta fh,x
-    lda LEVEL_COLS+128,x
-    sta fh+128,x
-    lda LEVEL_COLS+256,x
+    lda LV_COLS+256,x
     sta fh+256,x
-    lda LEVEL_COLS+384,x
-    sta fh+384,x
     inx
-    bpl @cols
-    lda LEVEL_COLS+512
-    sta nsec
+    bne @cols
+    ldx #63
+@doors:
+    lda LV_COLS+512,x
+    sta dtop,x
+    dex
+    bpl @doors
+    ldx #47
     lda #0
-    sta wb
-    sta $5113
+@shut:
+    sta dstate,x
+    dex
+    bpl @shut
+    lda LV_REST
+    sta nsec
     ldx #4
 @start:
-    lda LEVEL_COLS+513,x
+    lda LV_REST+1,x
     sta px,x                    ; px, py and theta are laid out like the level's start
     dex
     bpl @start
+    ldx #THINGS*5-1
+@things:
+    lda LV_REST+6,x
+    sta kind,x
+    dex
+    bpl @things
+    lda #0
+    sta wb
+    sta $5113
     rts
 
 ; Maps and ray code go into both WRAM banks, since either may be on show while drawing.
@@ -39,35 +339,27 @@ copy_bank:
     sta $5113
     ldx #0
 @map:
-    lda level,x
+    lda LV,x
     sta MAPN,x
-    lda level+256,x
+    lda LV+256,x
     sta MAPN+256,x
-    lda level+512,x
+    lda LV+512,x
     sta MAPN+512,x
-    lda level+768,x
+    lda LV+768,x
     sta MAPN+768,x
     inx
     bne @map
 @tail:
-    lda level+1024,x
+    lda LV+1024,x
     sta MAPN+1024,x
     inx
     bpl @tail
     ldx #0
 @code:
-    lda __RAYCODE_LOAD__,x
-    sta __RAYCODE_RUN__,x
-    lda __RAYCODE_LOAD__+256,x
-    sta __RAYCODE_RUN__+256,x
-    lda __RAYCODE_LOAD__+512,x
-    sta __RAYCODE_RUN__+512,x
-    lda __RAYCODE_LOAD__+768,x
-    sta __RAYCODE_RUN__+768,x
-    lda __RAYCODE_LOAD__+1024,x
-    sta __RAYCODE_RUN__+1024,x
-    lda __RAYCODE_LOAD__+1280,x
-    sta __RAYCODE_RUN__+1280,x
+    .repeat 6, i
+    lda __RAYCODE_LOAD__+i*256,x
+    sta __RAYCODE_RUN__+i*256,x
+    .endrepeat
     inx
     bne @code
     rts
@@ -75,15 +367,1306 @@ copy_bank:
 .import __RAYCODE_LOAD__, __RAYCODE_RUN__, __RAYCODE_SIZE__
 .assert __RAYCODE_SIZE__ <= 1536, lderror, "ray code outgrew its copy loop"
 
+; ---------------------------------------------------------------- one step of the game
+
 game_tick:
-    ldx #6                      ; stand-in for the game: about 7,700 cycles
-    ldy #0
-@burn:
-    dey
-    bne @burn
-    dex
-    bne @burn
+    lda frozen
+    beq :+
+    rts
+:   jsr read_pad
+    lda over
+    beq @playing
+    dec overt
+    bne @still
+    jmp start_over
+@still:
+    lda #0
+    sta pad
+@playing:
+    jsr steer
+    jsr walk
+    jsr stand
+    jsr doors
+    jsr think
+    jmp trigger
+
+read_pad:
+    lda pad
+    sta padold
+    lda #1
+    sta $4016
+    sta pad
+    lsr
+    sta $4016
+:   lda $4016
+    lsr
+    rol pad
+    bcc :-
+    lda padold
+    eor #$FF
+    and pad
+    sta padnew
     rts
 
-level:
-    .incbin "level.bin"
+; Turning and speeds ease in and out, so taps are small and holds are quick.
+steer:
+    lda pad
+    and #BTN_B
+    bne @strafe
+    lda pad
+    lsr
+    bcs @right
+    lsr
+    bcs @left
+    lda #0
+    sta turnv
+    beq @noturn
+@right:
+    lda turnv
+    bmi :+
+    cmp #TURN
+    bcs @noturn
+    adc #2
+    bne @set
+:   lda #2
+    bne @set
+@left:
+    lda turnv
+    beq :+
+    bpl :+
+    cmp #<-TURN+1
+    bcc @noturn
+    sbc #2
+    bne @set
+:   lda #<-2
+@set:
+    sta turnv
+@noturn:
+    lda theta
+    clc
+    adc turnv
+    sta theta
+    lda #0
+    beq @side
+@strafe:
+    lda #0
+    sta turnv
+    lda pad
+    lsr
+    bcc :+
+    lda #WALK
+    bne @side
+:   lsr
+    lda #0
+    bcc @side
+    lda #<-WALK
+@side:
+    ldx #sspd
+    jsr ease
+    lda pad
+    and #BTN_UP
+    beq :+
+    lda #WALK
+    bne @go
+:   lda pad
+    and #BTN_DOWN
+    beq @go
+    lda #<-WALK
+@go:
+    ldx #fspd
+
+; Moves the speed at zero page X a third of the way or so toward A.
+ease:
+    sec
+    sbc 0,x
+    beq @done
+    bmi @down
+    cmp #14
+    bcc @add
+    lda #14
+    bne @add
+@down:
+    cmp #<-14
+    bcs @add
+    lda #<-14
+@add:
+    clc
+    adc 0,x
+    sta 0,x
+@done:
+    rts
+
+; A * X, both signed, over 128 -> 16 bits in t0 (low) and A (high).
+smul:
+    sta t1
+    stx t2
+    sta $5205
+    stx $5206
+    lda $5205
+    sta t0
+    lda $5206
+    ldx t1
+    bpl :+
+    sec
+    sbc t2
+:   ldx t2
+    bpl :+
+    sec
+    sbc t1
+:   asl t0
+    rol
+    rts
+
+.macro ADD16 var
+    pha
+    lda t0
+    clc
+    adc var
+    sta var
+    pla
+    adc var+1
+    sta var+1
+.endmacro
+
+walk:
+    lda #0
+    sta movex
+    sta movex+1
+    sta movey
+    sta movey+1
+    lda theta
+    clc
+    adc #64
+    tay
+    ldx sine,y                  ; forward = (cos, sin), right = (-sin, cos)
+    lda fspd
+    beq @noforward
+    jsr smul_speed
+    ADD16 movex
+    ldy theta
+    ldx sine,y
+    lda fspd
+    jsr smul_speed
+    ADD16 movey
+@noforward:
+    lda sspd
+    beq @nosteps
+    lda theta
+    clc
+    adc #64
+    tay
+    ldx sine,y
+    lda sspd
+    jsr smul_speed
+    ADD16 movey
+    lda theta
+    eor #$80
+    tay
+    ldx sine,y
+    lda sspd
+    jsr smul_speed
+    ADD16 movex
+@nosteps:
+    ; one axis at a time, so walls are slid along
+    lda px
+    clc
+    adc movex
+    sta tryx
+    lda px+1
+    adc movex+1
+    sta tryx+1
+    lda movex
+    ora movex+1
+    beq @y
+    lda py
+    sta tryy
+    lda py+1
+    sta tryy+1
+    lda movex+1
+    jsr clear_x
+    bcs @y
+    lda tryx
+    sta px
+    lda tryx+1
+    sta px+1
+@y:
+    lda movey
+    ora movey+1
+    beq @out
+    lda px
+    sta tryx
+    lda px+1
+    sta tryx+1
+    lda py
+    clc
+    adc movey
+    sta tryy
+    lda py+1
+    adc movey+1
+    sta tryy+1
+    lda movey+1
+    jsr clear_y
+    bcs @out
+    lda tryy
+    sta py
+    lda tryy+1
+    sta py+1
+@out:
+    rts
+
+; Speeds are in 1/256 cells, so the product's high byte is the distance.
+smul_speed:
+    jsr smul
+    sta t0
+    asl
+    lda #0
+    bcc :+
+    lda #$FF
+:   rts
+
+; Can the player's leading side move to tryx? A = direction (sign). Carry set: no.
+clear_x:
+    asl
+    lda tryx
+    bcs @left
+    adc #RADIUS
+    lda tryx+1
+    adc #0
+    bne @side
+@left:
+    sbc #RADIUS
+    lda tryx+1
+    sbc #0
+@side:
+    sta sprx                    ; cell column being entered
+    lda tryy
+    sec
+    sbc #RADIUS
+    lda tryy+1
+    sbc #0
+    tay
+    ldx sprx
+    jsr passable
+    bcs @no
+    lda tryy
+    clc
+    adc #RADIUS
+    lda tryy+1
+    adc #0
+    tay
+    ldx sprx
+    jsr passable
+@no:
+    rts
+
+clear_y:
+    asl
+    lda tryy
+    bcs @up
+    adc #RADIUS
+    lda tryy+1
+    adc #0
+    bne @side
+@up:
+    sbc #RADIUS
+    lda tryy+1
+    sbc #0
+@side:
+    sta sprx
+    tay
+    lda tryx
+    sec
+    sbc #RADIUS
+    lda tryx+1
+    sbc #0
+    tax
+    jsr passable
+    bcs @no
+    ldy sprx
+    lda tryx
+    clc
+    adc #RADIUS
+    lda tryx+1
+    adc #0
+    tax
+    jsr passable
+@no:
+    rts
+
+; Sector of cell X, Y -> Y.
+sector_at:
+    lda row24lo,y
+    sta cellp
+    lda row24hi,y
+    sta cellp+1
+    txa
+    tay
+    lda (cellp),y
+    tay
+    rts
+
+; May the player stand in cell X, Y? Carry set: no. Touching a shut door opens it.
+passable:
+    jsr sector_at
+    cpy #SOLID
+    bcs @no
+    lda fh,y
+    sec
+    sbc pfloor
+    bcc @down
+    cmp #STEP_UP+1
+    bcs @no
+@down:
+    lda ch,y
+    sec
+    sbc fh,y
+    cmp #HEADROOM
+    bcc @low
+    lda ch,y
+    sec
+    sbc pfloor
+    bcc @no
+    cmp #HEADROOM
+    bcc @no
+    clc
+    rts
+@low:
+    lda dtop,y
+    beq @no
+    lda dstate,y
+    beq @open
+    cmp #3
+    bne @no
+@open:
+    lda #1
+    sta dstate,y
+    lda #SFX_DOOR
+    sta sfxreq
+@no:
+    sec
+    rts
+
+floor_here:
+    ldx px+1
+    ldy py+1
+    jmp sector_at
+
+; Floor under the player, a smooth eye on steps, and the bob.
+stand:
+    jsr floor_here
+    lda fh,y
+    sta pfloor
+    clc
+    adc #EYE_HEIGHT
+    sec
+    sbc eyebase
+    beq @level
+    bcc @fall
+    cmp #7
+    bcc @move
+    lda #7
+    bne @move
+@fall:
+    cmp #<-9
+    bcs @move
+    lda #<-9
+@move:
+    clc
+    adc eyebase
+    sta eyebase
+@level:
+    lda fspd
+    ora sspd
+    beq @still
+    lda bobt
+    clc
+    adc #20
+    sta bobt
+    jmp @bob
+@still:
+    lda #0
+    sta bobt
+@bob:
+    ldy bobt
+    lda bob,y
+    clc
+    adc eyebase
+    sta eye
+    rts
+
+doors:
+    ldx nsec
+    dex
+@next:
+    lda dstate,x
+    beq @skip
+    cmp #2
+    beq @open
+    bcs @lower
+    lda ch,x
+    clc
+    adc #8
+    cmp dtop,x
+    bcc @set
+    lda #60
+    sta dtimer,x
+    lda #2
+    sta dstate,x
+    lda dtop,x
+@set:
+    sta ch,x
+    jmp @skip
+@open:
+    dec dtimer,x
+    bne @skip
+    cpx home                    ; never shut on the player
+    bne @shut
+    lda #20
+    sta dtimer,x
+    bne @skip
+@shut:
+    inc dstate,x
+    bne @skip
+@lower:
+    cpx home
+    beq @reopen
+    lda ch,x
+    sec
+    sbc #6
+    bcc @closed
+    cmp fh,x
+    beq @closed
+    bcs @set
+@closed:
+    lda #0
+    sta dstate,x
+    lda fh,x
+    jmp @set
+@reopen:
+    lda #1
+    sta dstate,x
+@skip:
+    dex
+    bpl @next
+    rts
+
+; ---------------------------------------------------------------- imps and pickups
+
+; Where thing X is from the camera, in 8.8 cells.
+relative:
+    lda xlo,x
+    sec
+    sbc px
+    sta relx
+    lda xhi,x
+    sbc px+1
+    sta relx+1
+    lda ylo,x
+    sec
+    sbc py
+    sta rely
+    lda yhi,x
+    sbc py+1
+    sta rely+1
+    rts
+
+.macro ABS_CELLS var            ; A = whole cells away on one axis
+    lda var+1
+    bpl :+
+    eor #$FF
+:
+.endmacro
+
+think:
+    lda ouch
+    beq :+
+    dec ouch
+:   lda yay
+    beq :+
+    dec yay
+:   ldx #THINGS-1
+@next:
+    lda kind,x
+    bne :+
+    jmp @skip
+:   jsr relative
+    ABS_CELLS relx
+    sta t0
+    ABS_CELLS rely
+    sta t1
+    ldy kind,x
+    cpy #IMP
+    beq @imp
+    ; a pickup, taken by walking over it
+    ora t0
+    bne @go
+    lda relx
+    eor relx+1
+    bmi @go                     ; more than half a cell away
+    lda rely
+    eor rely+1
+    bmi @go
+    lda #0
+    sta kind,x
+    lda #14
+    sta yay
+    cpy #HEART
+    bne @star
+    lda hearts
+    clc
+    adc #15
+    jsr cap
+    sta hearts
+    jmp @got
+@star:
+    lda stars
+    clc
+    adc #20
+    jsr cap
+    sta stars
+@got:
+    lda #SFX_PICKUP
+    sta sfxreq
+@go:
+    jmp @skip
+
+@imp:
+    lda state,x
+    cmp #HAPPY
+    bne @awake
+    dec timer,x
+    bne @go
+    lda #0
+    sta kind,x
+    dec grumpy
+    bne @go
+    lda #1
+    jsr finish
+    jmp @go
+@awake:
+    cmp #ASLEEP
+    bne @chase
+    lda t0
+    clc
+    adc t1
+    cmp #5
+    bcs @go
+    lda seen,x                  ; wakes when it could see you too
+    beq @go
+    lda #GRUMPY
+    sta state,x
+    lda #SFX_IMP
+    sta sfxreq
+@chase:
+    lda t0
+    ora t1
+    beq @close
+    inc timer,x
+    lda relx
+    ldy relx+1
+    jsr toward
+    sta tryx
+    sty tryx+1
+    lda rely
+    ldy rely+1
+    jsr toward
+    sta tryy
+    sty tryy+1
+    lda xlo,x
+    sec
+    sbc tryx
+    sta tryx
+    lda xhi,x
+    sbc tryx+1
+    sta tryx+1
+    lda yhi,x
+    tay
+    lda tryx+1
+    jsr imp_fits
+    bcs :+
+    lda tryx
+    sta xlo,x
+    lda tryx+1
+    sta xhi,x
+:   lda ylo,x
+    sec
+    sbc tryy
+    sta tryy
+    lda yhi,x
+    sbc tryy+1
+    tay
+    sta tryy+1
+    lda xhi,x
+    jsr imp_fits
+    bcs @skip
+    lda tryy
+    sta ylo,x
+    lda tryy+1
+    sta yhi,x
+    jmp @skip
+@close:                         ; within a cell: headbutt now and then
+    inc timer,x
+    lda timer,x
+    and #15
+    bne @skip
+    lda over
+    bne @skip
+    lda #SFX_OUCH
+    sta sfxreq
+    lda #8
+    sta ouch
+    lda hearts
+    sec
+    sbc #5
+    beq @empty
+    bcs @hurt
+@empty:
+    lda #2
+    jsr finish
+    lda #0
+@hurt:
+    sta hearts
+@skip:
+    dex
+    bmi :+
+    jmp @next
+:   rts
+
+cap:
+    cmp #99
+    bcc :+
+    lda #99
+:   rts
+
+; One step toward an offset (A low, Y high): its sign times the imp's speed.
+toward:
+    cpy #0
+    bne :+
+    cmp #96
+    bcs @plus
+    lda #0
+    tay
+    rts
+:   tya
+    bmi @minus
+@plus:
+    lda #10
+    ldy #0
+    rts
+@minus:
+    lda #<-10
+    ldy #$FF
+    rts
+
+; May imp X enter cell A, Y? Carry set: no. Keeps X.
+imp_fits:
+    stx t2
+    tax
+    jsr sector_at
+    cpy #SOLID
+    bcs @no
+    lda ch,y
+    sec
+    sbc fh,y
+    cmp #HEADROOM
+    bcc @blocked
+    lda fh,y
+    sta t0
+    sty t1
+    ldx t2
+    lda yhi,x
+    tay
+    lda xhi,x
+    tax
+    jsr sector_at
+    lda t0
+    sec
+    sbc fh,y
+    bcc @drop
+    cmp #STEP_UP+1
+    ldx t2
+    rts
+@drop:
+    ldx t2
+    rts
+@blocked:
+    sec
+@no:
+    ldx t2
+    rts
+
+finish:
+    sta over
+    lda #100
+    sta overt
+    lda over
+    cmp #1
+    bne :+
+    lda #100
+    sta yay
+    lda #SFX_WIN
+    sta sfxreq
+    rts
+:   lda #SFX_LOSE
+    sta sfxreq
+    rts
+
+; The wand: hits whatever the last picture had in the middle.
+trigger:
+    lda firet
+    beq @ready
+    dec firet
+    rts
+@ready:
+    lda pad
+    and #BTN_A
+    beq @out
+    lda stars
+    beq @out
+    dec stars
+    lda #5
+    sta firet
+    lda #SFX_FIRE
+    sta sfxreq
+    ldx target
+    bmi @out
+    lda #GRUMPY
+    sta state,x
+    dec love,x
+    bne @out
+    lda #HAPPY
+    sta state,x
+    lda #24
+    sta timer,x
+    lda #14
+    sta yay
+    lda #SFX_HAPPY
+    sta sfxreq
+    rts
+@out:
+    rts
+
+; ---------------------------------------------------------------- sprites
+
+; Fills the sprite page for the picture that was just drawn.
+draw_sprites:
+    lda #0
+    sta oami
+
+    ; the wand sways with the steps
+    lda bobt
+    lsr
+    tay
+    lda sway,y
+    clc
+    adc #128
+    sta sprx
+    lda bobt
+    tay
+    lda bob,y
+    bpl :+
+    eor #$FF
+    clc
+    adc #1
+:   clc
+    adc #176
+    sta sprbot
+    lda #1
+    sta sprattr
+    lda #255
+    sta sprs
+    lda #SPR_WAND
+    ldy firet
+    cpy #3
+    bcc :+
+    lda #SPR_WANDFIRE
+:   ldx #SPR_WAND_COLS
+    ldy #SPR_WAND_ROWS
+    jsr put_sprite
+    ; aim
+    lda #128
+    sta sprx
+    lda #100
+    sta sprbot
+    lda #SPR_AIM
+    ldx #1
+    ldy #1
+    jsr put_sprite
+
+    lda #$FF
+    sta target
+    ldx #THINGS-1
+@place:
+    lda #0
+    sta see,x
+    sta seen,x
+    lda kind,x
+    beq :+
+    jsr place_thing
+:   dex
+    bpl @place
+
+    ; nearest first, so they win the sprite slots
+@pick:
+    ldx #THINGS-1
+    ldy #$FF
+    lda #0
+@best:
+    cmp see,x
+    bcs :+
+    txa
+    tay
+    lda see,y
+:   dex
+    bpl @best
+    tya
+    bmi @done
+    tax
+    jsr draw_thing
+    lda #0
+    sta see,x
+    lda oami
+    cmp #200
+    bcc @pick
+@done:
+    ; what's left of the page goes off screen
+    ldy oami
+    lda #$F8
+@hide:
+    sta OAM,y
+    iny
+    iny
+    iny
+    iny
+    bne @hide
+    rts
+
+; Scale and screen column of thing X.
+place_thing:
+    jsr relative
+    stx savend
+    ABS_CELLS relx
+    sta t0
+    ABS_CELLS rely
+    ora t0
+    ; to signed bytes: 1/16 cells, or 1/32 and 1/64 up close
+    ldy #4
+    ldx #0
+    cmp #8
+    bcc :+
+    jmp @behind
+:   cmp #4
+    bcs @shift
+    dey
+    ldx #32
+    cmp #2
+    bcs @shift
+    dey
+    ldx #64
+@shift:
+    lsr relx+1
+    ror relx
+    lsr rely+1
+    ror rely
+    dey
+    bne @shift
+    stx nearer
+    ; depth = dx*cos + dy*sin
+    lda theta
+    clc
+    adc #64
+    tay
+    ldx sine,y
+    lda relx
+    jsr smul
+    sta tryx+1
+    lda t0
+    sta tryx
+    ldy theta
+    ldx sine,y
+    lda rely
+    jsr smul
+    tay
+    lda t0
+    clc
+    adc tryx
+    tya
+    adc tryx+1
+    bmi @back
+    cmp #7
+    bcs :+
+@back:
+    jmp @behind
+:   tay
+    lda zscale,y
+    sta sprs
+    clc
+    adc nearer
+    cmp #S_FAR
+    bcc @back
+    cmp #170
+    bcs @back
+    sta sprscale
+    ; sideways = dy*cos - dx*sin
+    lda theta
+    clc
+    adc #64
+    tay
+    ldx sine,y
+    lda rely
+    jsr smul
+    sta tryx+1
+    lda t0
+    sta tryx
+    lda theta
+    eor #$80
+    tay
+    ldx sine,y
+    lda relx
+    jsr smul
+    tay
+    lda t0
+    clc
+    adc tryx
+    tya
+    adc tryx+1
+    php
+    bpl :+
+    eor #$FF
+    clc
+    adc #1
+:   cmp #64                     ; to height units, for the log
+    bcc :+
+    lda #63
+:   asl
+    asl
+    tay
+    lda logt,y
+    clc
+    adc sprs
+    tay
+    lda #0
+    adc #>expx
+    sta cellp+1
+    lda #<expx
+    sta cellp
+    lda (cellp),y
+    cmp #124
+    bcs @offside
+    plp
+    bpl :+
+    eor #$FF
+    clc
+    adc #1
+:   clc
+    adc #128
+    ldx savend
+    sta seex,x
+    lda sprscale
+    sta see,x
+    sta seen,x
+    rts
+@offside:
+    plp
+@behind:
+    ldx savend
+    rts
+
+; Picks a size for thing X, stands it on its floor and draws it. Keeps X.
+draw_thing:
+    stx savend
+    lda see,x
+    sta sprs
+    lda seex,x
+    sta sprx
+    ; its floor on screen
+    ldy yhi,x
+    lda xhi,x
+    tax
+    jsr sector_at
+    lda eye
+    sec
+    sbc fh,y
+    beq @hidden
+    bcc @hidden
+    tay
+    lda logt,y
+    clc
+    adc sprs
+    LOOKUP expf
+    clc
+    adc #16
+    sta sprbot
+    ldx savend
+    ldy kind,x
+    dey
+    beq @imp
+    dey
+    php
+    lda #1
+    plp
+    beq :+
+    lda #3
+:   sta sprattr
+    ldy #0
+    lda sprs
+    cmp #84
+    bcs :+
+    iny
+    cmp #58
+    bcs :+
+    iny
+:   lda heart_pat,y
+    pha
+    lda sprattr
+    lsr
+    lsr
+    pla
+    bcc :+
+    lda star_pat,y
+:   ldx heart_cols,y
+    pha
+    lda heart_rows,y
+    tay
+    pla
+    jsr put_sprite
+@hidden:
+    ldx savend
+    rts
+
+@imp:
+    lda savend                  ; every other imp is mint
+    lsr
+    lda #0
+    bcc :+
+    lda #2
+:   sta sprattr
+    ldy #0
+    lda sprs
+@size:
+    cmp imp_scale,y
+    bcs @sized
+    iny
+    cpy #4
+    bne @size
+@sized:
+    ; a clear shot? centered, awake to being loved, and nothing in front
+    lda state,x
+    cmp #HAPPY
+    beq @glad
+    lda target
+    bpl @step
+    lda sprx
+    sec
+    sbc #128
+    bcs :+
+    eor #$FF
+    adc #1
+:   cmp imp_half,y
+    bcs @step
+    lda sprs
+    cmp zbuf+16
+    bcc @step
+    stx target
+@step:
+    lda timer,x
+    and #4
+    beq @walkb
+    lda imp_a,y
+    jmp @put
+@walkb:
+    lda imp_b,y
+    jmp @put
+@glad:                          ; floats up, then hearts
+    lda #24
+    sec
+    sbc timer,x
+    asl
+    eor #$FF
+    sec
+    adc sprbot
+    sta sprbot
+    lda timer,x
+    cmp #9
+    bcs :+
+    lda #1
+    sta sprattr
+    lda #SPR_SPARKLE
+    ldx #SPR_SPARKLE_COLS
+    ldy #SPR_SPARKLE_ROWS
+    jsr put_sprite
+    ldx savend
+    rts
+:   lda imp_c,y
+@put:
+    pha
+    ldx imp_cols,y
+    lda imp_rows,y
+    tay
+    pla
+    jsr put_sprite
+    ldx savend
+    rts
+
+imp_scale:  .byte 89, 73, 57, 32
+imp_half:   .byte 24, 17, 13, 9, 6
+imp_a:      .byte SPR_IMP48A, SPR_IMP32A, SPR_IMP24A, SPR_IMP16A, SPR_IMP8A
+imp_b:      .byte SPR_IMP48B, SPR_IMP32B, SPR_IMP24B, SPR_IMP16B, SPR_IMP8B
+imp_c:      .byte SPR_IMP48C, SPR_IMP32C, SPR_IMP24C, SPR_IMP16C, SPR_IMP8C
+imp_cols:   .byte SPR_IMP48A_COLS, SPR_IMP32A_COLS, SPR_IMP24A_COLS, SPR_IMP16A_COLS, SPR_IMP8A_COLS
+imp_rows:   .byte SPR_IMP48A_ROWS, SPR_IMP32A_ROWS, SPR_IMP24A_ROWS, SPR_IMP16A_ROWS, SPR_IMP8A_ROWS
+heart_pat:  .byte SPR_HEART24, SPR_HEART16, SPR_HEART8
+star_pat:   .byte SPR_STAR24, SPR_STAR16, SPR_STAR8
+heart_cols: .byte SPR_HEART24_COLS, SPR_HEART16_COLS, SPR_HEART8_COLS
+heart_rows: .byte SPR_HEART24_ROWS, SPR_HEART16_ROWS, SPR_HEART8_ROWS
+
+; Picture A, X columns by Y rows, standing on sprbot and centered on sprx. Columns behind a
+; nearer wall are left out.
+put_sprite:
+    sta sprpat
+    stx sprcol
+    sty sprrow
+    txa
+    asl
+    asl
+    eor #$FF
+    sec
+    adc sprx
+    sta sprx
+@column:
+    lda sprx
+    cmp #16
+    bcc @skip
+    cmp #233
+    bcs @skip
+    adc #4
+    lsr
+    lsr
+    lsr
+    tay
+    lda sprs
+    cmp zbuf,y
+    bcc @skip
+    lda sprrow
+    tax
+    asl
+    asl
+    asl
+    asl
+    eor #$FF
+    sec
+    adc sprbot                  ; top of this column
+    sta t0
+    ldy oami
+@row:
+    cpy #252
+    bcs @full
+    lda t0
+    cmp #176                    ; keep out of the status bar
+    bcs @below
+    sbc #0                      ; sprites show one line late (carry is clear)
+    sta OAM,y
+    iny
+    lda sprpat                  ; pattern table goes in bit 0
+    asl
+    adc #0
+    sta OAM,y
+    iny
+    lda sprattr
+    sta OAM,y
+    iny
+    lda sprx
+    sta OAM,y
+    iny
+@below:
+    inc sprpat
+    lda t0
+    clc
+    adc #16
+    sta t0
+    dex
+    bne @row
+    sty oami
+    jmp @next
+@skip:
+    lda sprpat
+    clc
+    adc sprrow
+    sta sprpat
+@next:
+    lda sprx
+    clc
+    adc #8
+    sta sprx
+    dec sprcol
+    bne @column
+    rts
+@full:
+    sty oami
+    rts
+
+; ---------------------------------------------------------------- status bar
+
+; Works out the digits and face; the upload copies them while the screen is blanked.
+status:
+    lda hearts
+    ldx #0
+    jsr two_digits
+    lda stars
+    ldx #4
+    jsr two_digits
+    ldy #0
+    lda ouch
+    beq :+
+    ldy #32
+    bne @face
+:   lda yay
+    beq :+
+    ldy #16
+    bne @face
+:   lda hearts
+    cmp #20
+    bcs @face
+    ldy #48
+@face:
+    tya
+    clc
+    adc #FACES
+    ldx #0
+@copy:
+    sta hudface,x
+    clc
+    adc #1
+    inx
+    cpx #16
+    bne @copy
+    lda #1
+    sta hudgo
+    rts
+
+; A = 0..99, X = where in hudtop and hudlow its two digits go.
+two_digits:
+    ldy #0
+:   cmp #10
+    bcc :+
+    sbc #10
+    iny
+    bne :-
+:   pha
+    tya
+    jsr @one
+    pla
+    inx
+    inx
+@one:
+    asl
+    asl
+    adc #DIGITS
+    sta hudtop,x
+    adc #1
+    sta hudtop+1,x
+    adc #1
+    sta hudlow,x
+    adc #1
+    sta hudlow+1,x
+    rts

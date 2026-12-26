@@ -17,14 +17,33 @@ open  _ 40 104 butter     strawberry hearts/lavender
 open  : 32 144 mint       strawberry blocks/butter
 open  + 56 144 strawberry strawberry stripes/mint
 open  = 32 88  mint       butter     hearts/mint
+# Doors: ceiling = floor, plus the height it lifts to at the end.
+open  D 32 32  strawberry butter     hearts/strawberry 96
+open  E 32 32  mint       butter     hearts/mint       88
 start 2.5 5.5 224
+# thing: imp, heart or star, then where
+thing star 1.5 1.5
+thing heart 5.5 3.5
+thing imp 10.5 7.5
+thing imp 14.5 1.5
+thing star 11.5 10.5
+thing imp 18.5 3.5
+thing heart 21.5 7.5
+thing imp 20.5 8.5
+thing imp 12.5 17.5
+thing imp 19.5 21.5
+thing heart 16.5 19.5
+thing star 21.5 16.5
+thing imp 4.5 18.5
+thing imp 2.5 21.5
+thing star 7.5 15.5
 map
 ########################
 #.....##SSSSSSSSQQQQQQQQ
 #.....##S,,,,,,SQoooooQQ
 #...pp##S,,,,,,SQoooooQQ
-#...ppB--,,mm,,B_oooooQQ
-#.....B--,,mm,,B_ooQooQQ
+#...ppBD-,,mm,,B_oooooQQ
+#.....BD-,,mm,,B_ooQooQQ
 #.....##S,,mm,,SQooQooQQ
 #.....##S,,,,,,SQoooooQQ
 ####.###S,,,,,,SQoooooQQ
@@ -33,7 +52,7 @@ map
 ####-####BB--BBBBBB_BBBB
 B----BBBBBB--BBBBBB=BBBB
 B-BBBBBBBBB--=======BBBB
-T-TTTTTTTBBBBBBBBBB=BBBB
+T-TTTTTTTBBBBBBBBBBEBBBB
 T:::::::THHHHHHHHHH=HHHH
 T:::::::THH::::::::::::H
 T::S::S:=============::H

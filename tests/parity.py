@@ -6,7 +6,7 @@ build = f"{root}/project-data/build"
 subprocess.run([f"{root}/project-data/target/release/bake", "expect", f"{root}/levels/star-cafe.txt", f"{build}/expect.txt"], check=True, stdout=subprocess.DEVNULL)
 want = [l.split(" ", 6) for l in open(f"{build}/expect.txt")]
 sym = {m[2]: int(m[1], 16) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())}
-names = "px py theta eye frame_begin frame_done nmi irq late nmi_end split_end wait_end upload_end".split()
+names = "px py theta eye frame_begin frame_done nmi irq late frozen start_over nmi_end split_end wait_end upload_end".split()
 lua = "SYM = {" + ",".join(f"{n}={sym[n]}" for n in names) + "}\n"
 lua += "POSES = {" + ",".join("{%s}" % ",".join(w[:4]) for w in want) + "}\n"
 open(f"{build}/parity.lua", "w").write(lua + open(f"{root}/tests/parity.lua").read())

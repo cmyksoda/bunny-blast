@@ -31,6 +31,14 @@ pub const SPRITES: [[u8; 4]; 4] = [
     [HAZE, 0x30, 0x28, 0x17], // stars
 ];
 
+/// Title palettes: letters, green hill, flowers and purple hill, flower faces.
+pub const TITLE: [[u8; 4]; 4] = [
+    [HAZE, 0x30, 0x25, 0x05],
+    [HAZE, 0x30, 0x3B, 0x1C],
+    [HAZE, 0x30, 0x33, 0x13],
+    [HAZE, 0x30, 0x38, 0x17],
+];
+
 pub fn write_png(path: &str, w: usize, h: usize, rgb: &[u8]) {
     let file = std::fs::File::create(path).expect("create png");
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);

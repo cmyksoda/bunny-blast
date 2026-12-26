@@ -8,7 +8,7 @@ want = [l.split(" ", 6) for l in open(f"{build}/expect.txt")]
 syms = [(int(m[1], 16), m[2]) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())]
 sym = {n: a for a, n in syms}
 code = sorted((a, n) for a, n in syms if a >= 0x7900 and not re.match(r"(floor|ceil|wallt|wallb|constt|constb)_\d|__|LOCAL|@", n))
-lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in "px py theta eye frame_begin frame_done nmi irq late nmi_end split_end wait_end upload_end".split()) + "}\n"
+lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in "px py theta eye frame_begin frame_done nmi irq late frozen start_over nmi_end split_end wait_end upload_end".split()) + "}\n"
 lua += "POSES={" + ",".join("{%s}" % ",".join(want[i][:4]) for i in poses) + "}\n"
 lua += """
 local mem, n, on, last, pc0 = emu.memType.nesDebug, 0, false, 0, 0
@@ -16,7 +16,8 @@ local cost, hits = {}, {}
 local inside, resume = false, false
 local function now() return emu.getState()["cpu.cycleCount"] end
 emu.addMemoryCallback(function(a)
-  if a == SYM.frame_begin then
+  if a == SYM.start_over then emu.write(SYM.frozen, 1, mem)
+  elseif a == SYM.frame_begin then
     n = n + 1
     local p = POSES[n]
     if not p then

@@ -79,26 +79,28 @@ render_frame:
     bcs @even
     lda #COL_LAST
     sta col
-@odd:
+odd_column:
     lda ready                   ; the last picture is still waiting its turn: plenty of time
     bne @full
     lda ticks
     cmp late
-    bcs @late
+    bcs late_column
 @full:
     jsr column
-@next:
+next_odd:
     dec col
     dec col
     lda col
     cmp #COL_FIRST
-    bcs @odd
+    bcs odd_column
     rts
-@late:
+late_column:
     CODEBANK 83
     ldx col
+    lda zbuf-1,x
+    sta zbuf,x
     jsr copy_column
-    jmp @next
+    jmp next_odd
 
 ; Scale at the first 13 gridlines in each direction.
 gridlines:
@@ -698,6 +700,9 @@ lintel_bottom:
     rts
 
 last_haze:
+    ldy col
+    lda #0
+    sta zbuf,y
     jsr floor_to_here
     lda #0
     sta spal
@@ -717,6 +722,9 @@ last_haze:
     rts
 
 last_wall:
+    ldy col
+    lda s
+    sta zbuf,y
     lda lf,x
     beq @nofloor
     sta lh

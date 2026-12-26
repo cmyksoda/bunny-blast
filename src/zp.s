@@ -109,6 +109,8 @@ late:     .res 1        ; the tick after which odd columns are copied
 lastup:   .res 1
 pad:      .res 1
 padold:   .res 1
+frozen:   .res 1        ; set by the test scripts: no title, nothing moves
+topwin:   .res 1        ; CHR window at the top of the screen
 
 .bss
 fh:       .res 64
