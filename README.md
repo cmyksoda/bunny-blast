@@ -27,7 +27,7 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 
 ## Limits
 
-- Busy views aren't drawn in full. Of 7,808 ordinary test views, 2,060 had copied columns, typically 6 of the 28 and at most 14. With four imps up close it was 1,612 of 3,904 views, typically 7 columns and at most 14. At 14, the whole view has half its sideways detail.
+- Busy views aren't drawn in full. Of 7,808 ordinary test views, 2,071 had copied columns, typically 6 of the 28 and at most 14. With four imps up close it was 1,615 of 3,904 views, typically 7 columns and at most 14. At 14, the whole view has half its sideways detail.
 - This is a ray caster over a grid, and Doom's own engine is a BSP renderer. Doom's walls can have any length and angle. Here a cell holds one slanted line at most, the lines bend only at the edges of cells, and a level can only have a few different slopes.
 - It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES. Given the same buttons, TetaNES and Mesen drew 178 of 179 pictures exactly alike.
 - TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
