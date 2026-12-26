@@ -23,6 +23,14 @@ pub const BG: [[u8; 4]; 4] = [
     [HAZE, 0x30, 0x37, 0x17], // butter
 ];
 
+/// Sprite palettes; index 0 is transparent.
+pub const SPRITES: [[u8; 4]; 4] = [
+    [HAZE, 0x30, 0x23, 0x03], // imps
+    [HAZE, 0x30, 0x25, 0x05], // hearts and the wand
+    [HAZE, 0x30, 0x2B, 0x0C], // minty imps
+    [HAZE, 0x30, 0x28, 0x17], // stars
+];
+
 pub fn write_png(path: &str, w: usize, h: usize, rgb: &[u8]) {
     let file = std::fs::File::create(path).expect("create png");
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);

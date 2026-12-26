@@ -76,6 +76,13 @@ copy_bank:
 .assert __RAYCODE_SIZE__ <= 1536, lderror, "ray code outgrew its copy loop"
 
 game_tick:
+    ldx #6                      ; stand-in for the game: about 7,700 cycles
+    ldy #0
+@burn:
+    dey
+    bne @burn
+    dex
+    bne @burn
     rts
 
 level:

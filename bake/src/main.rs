@@ -1,3 +1,4 @@
+mod art;
 mod emit;
 mod geom;
 mod map;
@@ -77,11 +78,41 @@ fn survey(rom: &rom::Rom, map: &map::Map) -> Vec<(f64, Pose)> {
     all
 }
 
+/// Contact sheet of the title, status bar and sprites.
+fn art_sheet(path: &str) {
+    let (w, h, zoom) = (512, 480, 2);
+    let mut buf = vec![90u8; w * h * 3 * zoom * zoom];
+    let mut put = |x0: usize, y0: usize, tile: &paint::Tile, pal: [u8; 4], clear: bool| for i in 0..64 {
+        if clear && tile[i] == 0 { continue; }
+        let rgb = nes::RGB[pal[tile[i] as usize] as usize];
+        for z in 0..zoom * zoom {
+            let (x, y) = ((x0 + i % 8) * zoom + z % zoom, (y0 + i / 8) * zoom + z / zoom);
+            buf[(y * w * zoom + x) * 3..][..3].copy_from_slice(&rgb);
+        }
+    };
+    let (tiles, cells) = art::title();
+    for (i, (n, pal)) in cells.iter().enumerate() { put(i % 32 * 8, i / 32 * 8, &tiles[*n as usize], nes::BG[*pal as usize], false); }
+    let misc = art::misc(&[]);
+    for (i, (n, pal)) in misc.screen.iter().enumerate() { put(256 + i % 32 * 8, i / 32 * 8, &misc.tiles[*n as usize], nes::BG[*pal as usize], false); }
+    for mood in 0..4 { for q in 0..16 { put(290 + mood * 40 + q % 4 * 8, 40 + q / 4 * 8, &misc.tiles[misc.faces as usize + mood * 16 + q], nes::BG[0], false); } }
+    let (tiles, list) = art::sprites();
+    let (mut x, mut y) = (4, 250);
+    for s in &list {
+        if x + s.cols * 8 > 500 { x = 4; y += 52; }
+        let pal = nes::SPRITES[if s.name.starts_with("imp") { 0 } else if s.name.starts_with("star") { 3 } else { 1 }];
+        for c in 0..s.cols { for r in 0..s.rows * 2 { put(x + c * 8, y + r * 8, &tiles[(s.first + c * s.rows) * 2 + r], pal, true); } }
+        x += s.cols * 8 + 6;
+    }
+    println!("title {} tiles, misc {}, sprites {}", art::title().0.len(), misc.tiles.len(), tiles.len());
+    nes::write_png(path, w * zoom, h * zoom, &buf);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
         return eprintln!("usage: bake look|expect|survey|cart LEVEL OUTPUT");
     }
+    if args[1] == "art" { return art_sheet(&args[2]); }
     let map = map::Map::load(&args[2]);
     let rom = rom::build();
     println!("{}", rom.report);
