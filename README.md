@@ -49,6 +49,13 @@ web/build.sh
 web/pack.py "a sentence about speed" "a sentence about copied columns"
 ```
 
+The trailer is made in code too. `trailer/record.js` plays the game by pressing buttons and films it, and `trailer/make.py` puts the video together. They need `node`, `ffmpeg`, Pillow, and NumPy.
+
+```sh
+node trailer/record.js CLIPS
+python3 trailer/make.py CLIPS FONTS trailer.mp4
+```
+
 ## Tests
 
 The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`. They were written with MesenCE. The two that film also need `ffmpeg`.
