@@ -31,7 +31,7 @@ thing imp 18.5 3.5
 thing heart 21.5 7.5
 thing imp 20.5 8.5
 thing imp 12.5 17.5
-thing imp 19.5 21.5
+thing imp 20.5 20.5
 thing heart 16.5 19.5
 thing star 21.5 16.5
 thing imp 4.5 18.5
@@ -58,7 +58,7 @@ T:::::::THH::::::::::::H
 T::S::S:===::::::::::::H
 T:::::::===::::::::::::H
 T::S::S:THH::::::::::::H
-T:::::::THH:::++++++:::H
-T:::::::THH:::++++++:::H
+T:::::::THH::::+++:::::H
+T:::::::THH::::+++:::::H
 TTTTTTTTTHHHHHHHHHHHHHHH
 ########################

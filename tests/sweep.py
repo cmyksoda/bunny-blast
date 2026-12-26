@@ -14,7 +14,7 @@ sym = {m[2]: int(m[1], 16) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{bui
 names = "px py theta hearts over frame_begin late_column irq_upload vcount".split()
 lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in names) + "}\nPOSES={" + ",".join("{%d,%d,%d}" % p for p in poses) + "}\n"
 lua += """
-local mem, n, i, pic, last, copies = emu.memType.nesDebug, 0, 1, 0, nil, 0
+local mem, n, i, pic, last, copies, before = emu.memType.nesDebug, 0, 1, 0, nil, 0, 0
 local function on(name, f) emu.addMemoryCallback(f, emu.callbackType.exec, SYM[name], SYM[name], emu.cpuType.nes) end
 emu.addEventCallback(function() emu.setInput({start = n > 60 and n < 66}, 0) end, emu.eventType.inputPolled)
 emu.addEventCallback(function() n = n + 1 end, emu.eventType.endFrame)
@@ -26,19 +26,19 @@ on("frame_begin", function()
   emu.write(SYM.py, p[2] & 255, mem) emu.write(SYM.py + 1, p[2] >> 8, mem)
   emu.write(SYM.theta, p[3], mem)
   emu.write(SYM.hearts, 50, mem) emu.write(SYM.over, 0, mem)
-  if pic == 1 then copies = 0 end
+  before, copies = copies, 0
 end)
 on("irq_upload", function()
   if n < 100 then return end
   pic = pic + 1
-  -- Three pictures a spot: arrive, settle, measure
-  if pic == 3 then print("W " .. i .. " " .. n - last .. " " .. copies / 2) i, pic = i + 1, 0 end
+  -- Three pictures a spot: arrive, settle, measure. Drawing of the next one may have begun.
+  if pic == 3 then print("W " .. i .. " " .. n - last .. " " .. math.max(copies, before)) i, pic = i + 1, 0 end
   last = n
 end)
 """
 open(f"{build}/sweep.lua", "w").write(lua)
 run = subprocess.run([f"{root}/project-data/tools/mesen/Mesen", "--testrunner", "--timeout=3000", f"{build}/longshot.nes", f"{build}/sweep.lua"], capture_output=True, text=True, timeout=3100)
-got = [(int(a) - 1, int(b), float(c)) for _, a, b, c in (l.split() for l in run.stdout.splitlines() if l.startswith("W "))]
+got = [(int(a) - 1, int(b), int(c)) for _, a, b, c in (l.split() for l in run.stdout.splitlines() if l.startswith("W "))]
 worst, pace = {}, {}
 for i, f, c in got:
     k = poses[i][0] >> 8, poses[i][1] >> 8

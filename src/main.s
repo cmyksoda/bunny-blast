@@ -36,7 +36,7 @@ SOUND_BANK   = $80 | 90
 SPLIT_LINE   = 94               ; horizon: tile sets change on the next line
 VIEW_END     = 208              ; first blank line under the status bar
 TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
-ODD_QUOTA    = 3                ; odd columns there is time for from the tick before that
+ODD_QUOTA    = 2                ; odd columns there is time for from the tick before that
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUMASK_ON   = %00011110
 
