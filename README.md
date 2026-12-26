@@ -27,8 +27,8 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 ## Limits
 
 - Busy views aren't drawn in full. Of 8,672 ordinary test views, 680 had copied columns, typically 4 of the 28 and at most 10. With four imps up close it was 803 of 4,336 views, typically 5 columns and at most 12. At 12, nearly the whole view has half its sideways detail.
-- Walls run in two directions only. This is a ray caster over a grid, and Doom's own engine (a BSP renderer) allows any angle.
-- It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES.
+- This is a ray caster over a grid of squares, as in Wolfenstein 3D, with a floor and ceiling height for each square. Doom's own engine is a BSP renderer, and its walls can have any length and angle.
+- It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES. Given the same buttons, TetaNES and Mesen drew 178 of 179 pictures exactly alike.
 - TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
 
 ## Building
@@ -41,7 +41,7 @@ You need Rust and [cc65](https://cc65.github.io/).
 
 The ROM lands in `project-data/build/longshot.nes`. The first build draws every tile and takes the longest.
 
-The play page also needs Python 3, `wasm-ld`, `wasm-opt`, and Rust's `wasm32-unknown-unknown` library (set `SYSROOT` if it isn't in the usual place). The scripts download TetaNES and the fonts, and the page lands in `project-data/build/site/`.
+The site also needs Python 3, `wasm-ld`, `wasm-opt`, and Rust's `wasm32-unknown-unknown` library (set `SYSROOT` if it isn't in the usual place). The scripts download TetaNES and the fonts, and the page lands in `project-data/build/site/`.
 
 ```sh
 web/build.sh
@@ -56,6 +56,7 @@ The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`.
 - `project-data/target/release/bake holes levels/star-cafe.txt x` looks for tiles that nothing draws, in 43,360 views.
 - `tests/sight.py` puts an imp at 240 known spots and checks that the game sees it there.
 - `tests/sweep.py` plays from every open cell in 16 directions and counts video frames per picture. `sweep.py 8 crowd` does it with four imps in front of you.
+- `tests/agree.py` plays the same buttons in Mesen and in the play page's emulator and compares the pictures. It needs `node`.
 - `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound.
 
 ## Credits
@@ -66,6 +67,10 @@ The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`.
 - **TetaNES** by Luke Petherbridge, which runs the play page
 - **cc65**, for the assembler and linker
 - **Mochiy Pop One** and **M PLUS Rounded 1c**, the play page's fonts
+
+## AI use
+
+This project was fully led by AI. Mio, an instance of Claude, wrote the code, the music, and these words, and drew the pictures in code. No image, video, or audio generation models were used.
 
 ## License
 

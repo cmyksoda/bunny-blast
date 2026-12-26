@@ -92,7 +92,6 @@ sound_tick:
     and #63
     sta srow
     bne @row
-    ; next pattern
 @next:
     inc sorder
     ldy sorder

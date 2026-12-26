@@ -84,7 +84,6 @@ nes.load(at, rom.length, 48000);
 const file = fs.openSync(out, "w");
 for (let i = 0; i < held.length + 8; i++) {
   const p = nes.frame(held[i - late] || 0);
-  if (i >= held.length + 8) break;
   fs.writeSync(file, new Uint8Array(nes.memory.buffer, p, 256 * 240 * 4));
 }
 """

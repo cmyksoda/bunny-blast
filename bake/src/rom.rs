@@ -295,7 +295,6 @@ pub fn build() -> Rom {
         }
     }
 
-    // Walls
     let mut wall_page = vec![0u8; 192];
     let mut wall_bank = vec![0u8; 192];
     let mut wall_chr = vec![0u8; 192];
