@@ -174,7 +174,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     put("chr.bin", &chr);
     // Whole screens: tile numbers, then attributes
     let mut screen: Vec<u8> = misc.screen.iter().map(|c| c.0).collect();
-    screen.resize(1024, misc.screen[2 * 32 + 2].0);
+    screen.resize(1024, 0);
     screen.extend(misc.screen.iter().map(|c| C_MISC as u8 | c.1 << 6));
     screen.resize(2048, 0);
     screen.extend(cells.iter().map(|c| c.0 as u8));

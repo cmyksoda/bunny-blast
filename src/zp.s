@@ -104,8 +104,9 @@ ready:    .res 1
 cbank:    .res 1        ; what $C000 shows, for the interrupt to restore
 irqstep:  .res 1
 vcount:   .res 1
-ticks:    .res 1        ; half video frames since the last picture went up, roughly
-late:     .res 1        ; the tick after which odd columns are copied
+ticks:    .res 1        ; since the last picture went up: 3 a video frame, at 95, 208 and 241
+odd:      .res 1
+quota:    .res 1
 lastup:   .res 1
 pad:      .res 1
 padold:   .res 1

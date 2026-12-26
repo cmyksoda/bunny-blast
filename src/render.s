@@ -77,22 +77,35 @@ render_frame:
     lda col
     cmp #COL_FIRST
     bcs @even
-    lda #COL_LAST
-    sta col
+    ldx #0
+    lda #$FF
+    sta quota
 odd_column:
-    lda ready                   ; the last picture is still waiting its turn: plenty of time
+    stx odd
+    lda odds,x
+    sta col
+    ; Time left? The last picture still waiting its turn means plenty.
+    lda ready
+    ora frozen
     bne @full
     lda ticks
-    cmp late
+    cmp #TICK_LAST
     bcs late_column
+    cmp #TICK_LAST-1
+    bne @full
+    lda quota                   ; about two thirds of a video frame to go
+    bpl :+
+    lda #ODD_QUOTA
+    sta quota
+:   beq late_column
+    dec quota
 @full:
     jsr column
 next_odd:
-    dec col
-    dec col
-    lda col
-    cmp #COL_FIRST
-    bcs odd_column
+    ldx odd
+    inx
+    cpx #COLUMNS_ODD
+    bne odd_column
     rts
 late_column:
     CODEBANK 83
@@ -101,6 +114,12 @@ late_column:
     sta zbuf,x
     jsr copy_column
     jmp next_odd
+
+; From the middle outward, so copies land at the edges of the view.
+odds:
+    .byte 15, 17, 13, 19, 11, 21, 9, 23, 7, 25, 5, 27, 3, 29
+COLUMNS_ODD = * - odds
+.assert COLUMNS_ODD * 2 = COL_LAST - COL_FIRST + 1, error
 
 ; Scale at the first 13 gridlines in each direction.
 gridlines:

@@ -12,7 +12,6 @@ on("frame_begin", function()
   emu.write(SYM.px, p[1] & 255, mem) emu.write(SYM.px + 1, p[1] >> 8, mem)
   emu.write(SYM.py, p[2] & 255, mem) emu.write(SYM.py + 1, p[2] >> 8, mem)
   emu.write(SYM.theta, p[3], mem) emu.write(SYM.eye, p[4], mem)
-  emu.write(SYM.late, 255, mem)      -- full detail however long it takes
   t0, intr = now(), 0
 end)
 on("start_over", function() emu.write(SYM.frozen, 1, mem) end)

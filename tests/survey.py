@@ -11,7 +11,7 @@ floor = {m[1]: int(m[2]) for m in re.finditer(r"^open\s+(\S) (\d+) +(\d+)", head
 spots = [(x, y, fx, fy) for y in range(24) for x in range(24) if cells[y][x] in floor for fx, fy in ((90, 90), (166, 166))]
 poses = [(x * 256 + fx, y * 256 + fy, t * 16 + (fx > 128) * 8, floor[cells[y][x]] + 41) for x, y, fx, fy in spots for t in range(16)]
 sym = {m[2]: int(m[1], 16) for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())}
-names = "px py theta eye frame_begin frame_done late frozen start_over nmi irq nmi_end split_end wait_end upload_end".split()
+names = "px py theta eye frame_begin frame_done frozen start_over nmi irq nmi_end split_end wait_end upload_end".split()
 lua = "SYM={" + ",".join(f"{n}={sym[n]}" for n in names) + "}\nPOSES={" + ",".join("{%d,%d,%d,%d}" % p for p in poses) + "}\n"
 text = open(f"{root}/tests/parity.lua").read()
 cut = text.index("  local nt, ex = {}, {}"); end = text.index("end)\nlocal frames")

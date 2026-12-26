@@ -80,6 +80,8 @@ hudtop:   .res 8                ; status bar: hearts then stars, upper halves of
 hudlow:   .res 8
 hudface:  .res 16
 hudgo:    .res 1
+hudlast:  .res 1
+mood:     .res 1
 
 .segment "GAME"
     .include "game.inc"
@@ -259,6 +261,7 @@ new_game:
     sta padold
     lda #$FF
     sta target
+    sta hudlast
     ldx #THINGS-1
 @thing:
     lda #0
@@ -1159,7 +1162,7 @@ draw_sprites:
     tay
     lda sway,y
     clc
-    adc #128
+    adc #166
     sta sprx
     lda bobt
     tay
@@ -1607,29 +1610,39 @@ put_sprite:
 
 ; ---------------------------------------------------------------- status bar
 
-; Works out the digits and face; the upload copies them while the screen is blanked.
+; Works out the digits and face when something changed; the upload copies them while the
+; screen is blanked.
 status:
+    ldy #0
+    lda ouch
+    beq :+
+    ldy #32
+    bne @mood
+:   lda yay
+    beq :+
+    ldy #16
+    bne @mood
+:   lda hearts
+    cmp #20
+    bcs @mood
+    ldy #48
+@mood:
+    tya
+    eor hearts
+    asl
+    eor stars
+    cmp hudlast                 ; a cheap fingerprint of all three
+    bne :+
+    rts
+:   sta hudlast
+    sty mood
     lda hearts
     ldx #0
     jsr two_digits
     lda stars
     ldx #4
     jsr two_digits
-    ldy #0
-    lda ouch
-    beq :+
-    ldy #32
-    bne @face
-:   lda yay
-    beq :+
-    ldy #16
-    bne @face
-:   lda hearts
-    cmp #20
-    bcs @face
-    ldy #48
-@face:
-    tya
+    lda mood
     clc
     adc #FACES
     ldx #0

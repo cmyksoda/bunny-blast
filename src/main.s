@@ -34,8 +34,9 @@ LEVEL_BANK   = $80 | 88
 SCREENS_BANK = $80 | 89
 SOUND_BANK   = $80 | 90
 SPLIT_LINE   = 94               ; horizon: tile sets change on the next line
-VIEW_END     = 207
-LATE         = 5                ; ticks: just past the horizon of the third video frame
+VIEW_END     = 208              ; first blank line under the status bar
+TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
+ODD_QUOTA    = 5                ; odd columns there is time for from the tick before that
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUMASK_ON   = %00011110
 
@@ -90,7 +91,8 @@ reset:
     ldx #0
     stx $5130
 @bg:
-    txa
+    txa                         ; the lace, for lines drawn while attributes are being written
+    ora #C_MISC*4
     sta $5128,x
     inx
     cpx #4
@@ -121,8 +123,6 @@ reset:
     inx
     cpx #16
     bne @thp
-    lda #LATE
-    sta late
 
 start_over:
     sei
@@ -239,6 +239,7 @@ split_end:
     rti
 
 irq_wait:
+    inc ticks
     pla
 wait_end:
     rti
@@ -257,14 +258,13 @@ irq_view_end:
     pha
     tya
     pha
-    ldx #11
-@edge:
-    dex
-    bne @edge
+    ; By now the beam is in the middle of the line. Switching off near a line's ends would
+    ; scramble sprite memory once the picture returns.
 irq_upload:
     lda #0
     sta $2001
-    sta $2000
+    lda #PPUCTRL_ON & $7F       ; no NMI in the middle of this, but keep the sprite size:
+    sta $2000                   ; the MMC5 picks tile banks by it
     lda #2
     sta $5104
     lda #UPLOAD_BANK
@@ -292,6 +292,7 @@ irq_upload:
     lda #SPLIT_LINE
     sta $5203
     lda #PPUMASK_ON
+picture_on:
     sta $2001
     jsr upload_ex
     bit $2002
