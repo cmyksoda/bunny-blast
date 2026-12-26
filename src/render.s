@@ -7,7 +7,6 @@ KAPPA_BANK = $80 | B_KAPPA
 LOGS_BANK  = $80 | B_LOGS
 SOLID      = 48                 ; first solid sector id
 CUT        = 64                 ; first number of a cell with a slanted line through it
-CUTS_BANK  = $80 | 91
 ROWMID     = ROW0 + 10          ; first row below the horizon
 ROWEND     = ROW0 + 20
 

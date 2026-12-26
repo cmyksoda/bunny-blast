@@ -2,7 +2,7 @@
 """Walks the player across every edge between two kinds of floor, both ways, and along every slanted
 wall, in the running ROM. Shut doors have to open on the way. Fails if a walk gets stuck."""
 
-import math, os, re, subprocess, sys
+import math, re, subprocess, sys
 import level
 
 root = level.root

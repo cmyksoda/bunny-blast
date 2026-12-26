@@ -2,7 +2,7 @@
 """Walks the player from the start to every imp and pickup in the running ROM, and back again,
 without ever being moved by hand. Fails if the way is blocked. Imps are kept away."""
 
-import os, re, subprocess, sys
+import re, subprocess, sys
 import level
 
 build = f"{level.root}/project-data/build"

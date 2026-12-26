@@ -347,10 +347,10 @@ MIO_X, JAXI_X, FLOOR = 76, 136, 155
 GIRLS = {}
 
 
-def girl(who, *pose, **more):
-    key = who.__name__, pose, tuple(more.items())
+def girl(who, *pose):
+    key = who.__name__, pose
     if key not in GIRLS:
-        GIRLS[key] = who(*pose, **more).image()
+        GIRLS[key] = who(*pose).image()
     return GIRLS[key]
 
 

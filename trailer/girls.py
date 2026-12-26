@@ -161,10 +161,10 @@ def heart(s, x, y, r, color, low, light, line):
     )
 
 
-def legs(s, c, tall, step=0):
-    """`tall`: pixels of extra leg. `step`: 1 or 2 lifts one foot."""
+def legs(s, c, tall):
+    """`tall`: pixels of extra leg"""
     for side in (-1, 1):
-        x, y = 44 + side * 5, 88 + tall - (3 if step == (3 + side) // 2 else 0)
+        x, y = 44 + side * 5, 88 + tall
         s.fill(s.stroke([(x, 76), (x, y)], [3.2, 2.7]), SKIN, LINE, [(s.y < 84.5, SKIN_LOW)])
         shoe = s.stroke([(x, y), (x, y + 6)], [3.2, 3.8]) | s.ellipse(x + side * 1.3, y + 7.2, 5, 3)
         shoe &= (s.y > y) & (s.y < y + 9.6)
@@ -321,7 +321,7 @@ def needle_head(s, x):
         s.fill(s.ellipse(a, y, 2.6, 2.6), bead, LINE, [(s.ellipse(a - 0.8, y - 0.8, 1, 1), light)])
 
 
-def mio(look="open", step=0, reach=False, only=None):
+def mio(look="open", reach=False, only=None):
     """`only`: "tail", "body" or "hand", to layer two girls standing together"""
     s, c = Sprite(W, H, 16, 1), MIO
     if only != "body":
@@ -358,7 +358,7 @@ def mio(look="open", step=0, reach=False, only=None):
             (s.stroke([(62, 50), (65, 64), (61, 74)], [1.2, 1.4, 0.6]), c["hair"]),
         ],
     )
-    legs(s, c, 3, step)
+    legs(s, c, 3)
     dress(s, c, (RED, RED_LOW, RED_LIGHT, "#6e0f33"))
     collar(s)
     bow(s, 44, 61, False, RED, RED_LOW, RED_LIGHT, "#6e0f33")
@@ -423,7 +423,7 @@ def mio(look="open", step=0, reach=False, only=None):
     return s
 
 
-def jaxi(look="open", step=0, reach=False, only=None):
+def jaxi(look="open", reach=False, only=None):
     s, c = Sprite(W, H, 12, 4), JAXI
     if only != "body":
         tail(s, c, 1, "#7fe3c0", "#17605f") if only != "hand" else free_arm(s, c, -1, reach)
@@ -436,7 +436,7 @@ def jaxi(look="open", step=0, reach=False, only=None):
     wave = [(29, 44), (31, 52), (26.5, 60), (30, 68), (24.5, 76), (27, 82)]
     back |= s.stroke(wave, [4.5, 4.6, 4.4, 3.8, 2.6, 0.8])
     s.fill(back, c["back"], c["dark"], [(s.stroke(wave, [1, 1.1, 1.1, 1, 0.7, 0.4]), c["low"])])
-    legs(s, c, 0, step)
+    legs(s, c, 0)
     dress(s, c, ("#a8f0cf", "#5cc7a6", "#dcfff0", "#17605f"))
     collar(s)
     bow(s, 44, 61, False, "#7fe3c0", "#3fae90", "#dcfff0", "#17605f")

@@ -2,7 +2,7 @@
 """Plays the same buttons in Mesen and in the play page's emulator and compares the pictures, pixel by pixel.
 Colors are matched up first, since each emulator has its own palette. Needs node."""
 
-import collections, json, os, re, subprocess, sys
+import collections, json, os, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = f"{root}/project-data/build"

@@ -1,9 +1,24 @@
 // What happens in each clip. Everything before `shoot` gets there off camera.
 const { UP, DOWN, LEFT, RIGHT, B } = require("./record.js");
 
-const toHall = [[4.4, 6.4], [4.5, 7.6]];
-const toTea = [[4.5, 9], [4.5, 11.2], [3.4, 12.3], [2.1, 12.6], [1.5, 13.5], [1.6, 15.4]]; // the green striped room
-const toBig = [[4.6, 4.9], [5.6, 4.9], [7.5, 5], [9.2, 5]]; // the tall striped room, through the door
+const toHall = [
+  [4.4, 6.4],
+  [4.5, 7.6],
+];
+const toTea = [
+  [4.5, 9],
+  [4.5, 11.2],
+  [3.4, 12.3],
+  [2.1, 12.6],
+  [1.5, 13.5],
+  [1.6, 15.4],
+]; // the green striped room
+const toBig = [
+  [4.6, 4.9],
+  [5.6, 4.9],
+  [7.5, 5],
+  [9.2, 5],
+]; // the tall striped room, through the door
 
 // Through the green room to the big pink one, and everyone there gets some love
 function bigRoom(p) {
