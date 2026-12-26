@@ -21,7 +21,7 @@ col:      .res 1
 colx:     .res 1        ; col + 32, for attributes
 thbank:   .res 1
 sidec:    .res 1        ; side class the banks below are set for
-m:        .res 1
+m:        .res 2        ; what the ray gains across for a cell along; also points into tables by it
 lx:       .res 1
 ly:       .res 1
 lu:       .res 1        ; log direction along the floor pattern's axes
@@ -45,6 +45,23 @@ lh:       .res 1        ; log height of the flat being drawn
 uu:       .res 1
 umode:    .res 1        ; nonzero: uu not worked out yet
 wtile:    .res 1
+; cut cells and their slanted lines
+octn:     .res 1        ; ray octant * 2
+homec:    .res 1        ; the camera's cell, bit 7 set, if it is cut
+cut:      .res 1
+into:     .res 1        ; sector past the line, negative when the ray misses it
+along:    .res 1
+fmaj:     .res 1        ; how far along its cell the camera is, the way the ray goes
+nmaj:     .res 1        ; gridlines crossed on the ray's main axis
+cutdir:   .res 1        ; normal of the line `resolve` looked at last
+atx:      .res 1        ; a point in a cell
+aty:      .res 1
+lie:      .res 2
+sides:    .res 2
+here:     .res 1        ; places of its two sectors in the tables: this one and CUT apart
+near:     .res 2
+past:     .res 2
+pull:     .res 1        ; how the ray's slope and the line's work together
 ; open span: rows toprow..botend-1, as compose buffer pages
 boty:     .res 1
 topy:     .res 1

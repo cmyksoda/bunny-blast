@@ -21,7 +21,7 @@ lua = (
     "SYM={"
     + ",".join(
         f"{n}={sym[n]}"
-        for n in "px py theta eye frame_begin frame_done nmi irq frozen start_over nmi_end split_end wait_end upload_end".split()
+        for n in "px py theta eye frame_begin frame_done nmi irq frozen start_over nmi_end split_end wait_end upload_end cbank".split()
     )
     + "}\n"
 )
@@ -32,6 +32,7 @@ local cost, hits = {}, {}
 local inside, resume = false, false
 local function now() return emu.getState()["cpu.cycleCount"] end
 emu.addMemoryCallback(function(a)
+  if a >= 0xC000 and a < 0xE000 then a = a + (emu.read(SYM.cbank, mem) << 16) end
   if a == SYM.start_over then emu.write(SYM.frozen, 1, mem)
   elseif a == SYM.frame_begin then
     n = n + 1
@@ -76,13 +77,20 @@ out = subprocess.run(
 import bisect
 
 addrs = [a for a, _ in code]
+cuts = [(sym[n], n) for n in ("meet", "meet_home", "enter_cut", "slant_face", "point_side")]
+cut_addrs = [a for a, _ in cuts]
 total, calls, by = 0, {}, {}
 for l in out.splitlines():
     if not l.startswith("PC"):
         continue
     _, pc, cyc, hit = l.split()
     pc, cyc, hit = int(pc), int(float(cyc)), int(hit)
-    name = "tiles (generated)" if 0xC000 <= pc < 0xE000 else code[bisect.bisect(addrs, pc) - 1][1]
+    bank, pc = pc >> 16, pc & 0xFFFF
+    # The cuts' code shares its addresses with the generated code in other banks.
+    here, at = (cuts, cut_addrs) if bank == 0x80 | 91 else (code, addrs)
+    name = here[bisect.bisect(at, pc) - 1][1]
+    if 0xC000 <= pc < 0xE000 and here is code:
+        name = "tiles (generated)"
     if pc < 0x8000:
         name = "rays"
     by[name] = by.get(name, 0) + cyc

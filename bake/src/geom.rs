@@ -54,6 +54,15 @@ pub struct ColDir {
     pub m: i32,
 }
 
+/// How a ray that gains `m` across a cell closes in on a line that gains `run`: whether it
+/// loses ground to the line, and the shift and factor that turn its distance from the line at the
+/// cell's near edge into the place along where they meet. The shift depends on `run` alone.
+pub fn closing(run: i32, m: i32) -> (bool, u32, i32) {
+    let fastest = run.abs().max((255 - run).abs());
+    let shift = (0..).find(|s| fastest >> s <= 256).unwrap();
+    (m < run, shift, ((65536 << shift) / (m - run).abs().max(1)).min(65535))
+}
+
 pub fn theta_rad(theta: u8) -> f64 {
     theta as f64 * std::f64::consts::TAU / 256.0
 }

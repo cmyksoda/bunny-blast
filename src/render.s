@@ -6,6 +6,8 @@
 KAPPA_BANK = $80 | B_KAPPA
 LOGS_BANK  = $80 | B_LOGS
 SOLID      = 48                 ; first solid sector id
+CUT        = 64                 ; first number of a cell with a slanted line through it
+CUTS_BANK  = $80 | 91
 ROWMID     = ROW0 + 10          ; first row below the horizon
 ROWEND     = ROW0 + 20
 
@@ -98,6 +100,8 @@ odd_column:
     lda #CROWD-1                ; sprites come last, and a crowd of them needs the time more
     cmp nfound
     lda #ODD_QUOTA
+    sbc #0
+    cpx #SLOW                   ; few odd columns by now: this view's columns take long
     sbc #0
     sta quota
 :   beq late_column
@@ -232,7 +236,33 @@ aim_windows:
     sta jv+1
     ldy #0
     lda (jv),y
-    sta home
+    ldx fxp
+    stx atx
+    ldx fyp
+    stx aty
+    tay
+    ldx #0
+    cpy #CUT
+    bcc :+
+    tya
+    ora #$80
+    tax
+    jsr resolve
+:   stx homec
+    sty home
+    rts
+
+; Y = cut cell -> Y = the sector at atx, aty in it. Keeps X.
+resolve:
+    stx t0
+    lda cbank
+    pha
+    CODEBANK 91
+    jsr point_side
+    pla
+    sta cbank
+    sta $5116
+    ldx t0
     rts
 
 ; The floor pattern looks the same after a quarter turn, so angles fold into one quarter.
@@ -345,6 +375,11 @@ column:
     sta uvbank
     lda #KAPPA_BANK
     sta $5114
+    stx octn
+    lda lies,x
+    sta lie+1
+    adc #8                      ; carry is clear after the rol
+    sta sides+1
     lda octants,x
     sta jv
     lda octants+1,x
@@ -364,13 +399,17 @@ column:
     sta tpf
     jmp (jv)
 
+lies:                           ; the slanted lines' tables, by octant * 2
+    .repeat 8, i
+    .byte >cut_at + i, 0
+    .endrepeat
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
 
 ; Ray stepping. A holds the minor-axis fraction, Y the place in the map window. Lives in
 ; WRAM because the map reads are patched every frame.
 .macro OCTANT name, ymaj, negx, negy
-    .local ent, lp, mj, mc, mc2, far, done, majneg, minneg
+    .local ent, lp, mj, mc, mc2, hs, beyond, done, majneg, minneg
     .if ymaj
     majneg = negy
     minneg = negx
@@ -401,6 +440,8 @@ name:
         .endif
     .endif
     sta $5206
+    eor #$FF
+    sta fmaj
     ldy #majneg*23 + minneg*216
     lda $5206
     clc
@@ -417,6 +458,13 @@ name:
         adc fyp
         .endif
     .endif
+    ldx homec
+    bmi hs
+    jmp ent
+hs: jsr home_ray
+    bvc :+
+    rts
+:   ldy #majneg*23 + minneg*216
     jmp ent
 lp: clc
     adc m
@@ -454,10 +502,10 @@ mc: sta acc                     ; crossed a minor gridline on the way
     tya
     .if minneg
     sbc #24
-    bcc far
+    bcc beyond
     .else
     adc #23
-    bcs far
+    bcs beyond
     .endif
     tay
 .ident(.concat(.string(name), "_b")):
@@ -478,7 +526,7 @@ mc: sta acc                     ; crossed a minor gridline on the way
 mc2:
     lda acc
     jmp mj
-far:
+beyond:
     .if ymaj
     lda kx
     .else
@@ -553,6 +601,70 @@ ok: sta s
 
 ; ---------------------------------------------------------------- crossings
 
+; Into cut cell Y: first the sector on this side of its line, then the one past it.
+cut_cell:
+    ; where the ray was at the cell's near edge, or would have been if it came in from the side
+    ldx #0
+    lda umode
+    beq :+
+    lda acc
+    sec
+    sbc m
+    dex
+    bne :++
+:   lda acc
+:   sta near
+    stx near+1
+    CODEBANK 91
+    jsr enter_cut
+    bcs event
+    lda new
+    cmp cur
+    beq cut_line
+    jsr event
+    bcc cut_line
+    rts
+cut_line:
+    lda into
+    bmi @missed
+    CODEBANK 91
+    jsr slant_face
+    jmp event
+@missed:
+    clc
+    rts
+
+; A ray that starts in a cut cell. A and carry = where it is across when it leaves; both are kept.
+; Overflow set: column finished.
+home_ray:
+    sta acc
+    lda #0
+    rol
+    pha
+    tax
+    lda acc
+    sec
+    sbc m
+    sta near
+    bcs :+
+    dex
+:   stx near+1
+    CODEBANK 91
+    lda homec
+    and #$7F
+    tay
+    jsr meet_home
+    jsr cut_line
+    pla
+    bcs @done
+    lsr
+    lda acc
+    clv
+    rts
+@done:
+    bit @done-1                 ; an RTS has bit 6 set
+    rts
+
 ; A = scale + log height already added: screen y from one of the 512-entry tables.
 .macro LOOKUP table
     tay
@@ -563,10 +675,13 @@ ok: sta s
 :
 .endmacro
 
-; The ray moves from sector `cur` into `new` at scale `s`. Carry set: column finished.
+; The ray moves from sector `cur` into the cell or sector `new` at scale `s`. Carry set: column
+; finished.
 event:
     ldx cur
     ldy new
+    cpy #CUT
+    bcs cut_cell
     lda s
     cmp #S_FAR
     bcs @near

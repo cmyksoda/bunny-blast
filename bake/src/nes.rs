@@ -82,7 +82,7 @@ pub const BG: [[u8; 4]; 4] = [
 /// The striped cloth under the status bar: first line and color of each stripe. Rendering is off
 /// there while a picture goes up, so on those video frames it is the background color that changes.
 pub const CLOTH: [(usize, u8); 7] =
-    [(209, 0x25), (216, 0x30), (218, 0x33), (224, 0x30), (226, 0x3B), (232, 0x30), (234, 0x37)];
+    [(210, 0x25), (216, 0x30), (218, 0x33), (224, 0x30), (226, 0x3B), (232, 0x30), (234, 0x37)];
 
 /// Sprite palettes; index 0 is transparent.
 pub const SPRITES: [[u8; 4]; 4] = [

@@ -3,26 +3,26 @@
 survey.py [x0 y0 x1 y1]: only those cells"""
 
 import os, re, subprocess, sys
+import level
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = f"{root}/project-data/build"
-level = f"{root}/levels/star-cafe.txt"
 BUDGET = int(os.environ.get("BUDGET", 72000))
-head, cells = open(level).read().split("\nmap\n")
-cells = cells.split("\n")[:24]
-floor = {
-    m[1]: int(m[2]) for m in re.finditer(r"^open\s+(\S) (\d+) +(\d+)", head, re.M) if m[3] != m[2]
-}  # not shut doors
 x0, y0, x1, y1 = [int(a) for a in sys.argv[1:5]] or [0, 0, 23, 23]
 spots = [
     (x, y, fx, fy)
     for y in range(24)
     for x in range(24)
-    if x0 <= x <= x1 and y0 <= y <= y1 and cells[y][x] in floor
     for fx, fy in ((90, 90), (166, 166))
+    if x0 <= x <= x1 and y0 <= y <= y1 and level.standable(x + fx / 256, y + fy / 256)
 ]
 poses = [
-    (x * 256 + fx, y * 256 + fy, t * 16 + (fx > 128) * 8, floor[cells[y][x]] + 41)
+    (
+        x * 256 + fx,
+        y * 256 + fy,
+        t * 16 + (fx > 128) * 8,
+        level.floor(x + fx / 256, y + fy / 256) + 41,
+    )
     for x, y, fx, fy in spots
     for t in range(16)
 ]

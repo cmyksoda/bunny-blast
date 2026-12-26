@@ -19,6 +19,8 @@ pub struct Frame {
     pub nt: [u8; COLS * ROWS],
     pub ex: [u8; COLS * ROWS],
     pub drawn: [bool; COLS * ROWS],
+    /// Scale of the wall that ends each column, 0 if it ends in haze or on something nearer
+    pub ends: [u8; COLS],
 }
 
 /// What a fill draws with; everything a column needs to know about one surface.
@@ -328,6 +330,7 @@ impl Column<'_> {
             }
         }
         if last {
+            self.frame.ends[self.c] = if far { 0 } else { s };
             while self.top_row <= self.bot_row {
                 self.tile(wall, self.top_row);
                 self.top_row += 1;
@@ -344,8 +347,42 @@ impl Column<'_> {
     }
 }
 
+/// Where a ray meets a cut cell's line
+#[derive(Clone, Copy)]
+struct Hit {
+    /// Distance from the cell's near edge along the ray's main axis, 0 to 255
+    along: i32,
+    pace: u8,
+    /// The ray starts on the line's side with the smaller coordinate
+    falling: bool,
+    into: u8,
+}
+
+/// The sector a ray enters a cut cell in, and where it meets the line, if it does. `near` is its
+/// place across at the cell's near edge, `m` how much of that it gains in this cell. A meeting
+/// before `from` along is behind the ray's start.
+fn meet(lie: &Lie, near: i32, m: i32, from: i32) -> (u8, Option<Hit>) {
+    let past = near - lie.at;
+    let falling = past < 0;
+    let (here, beyond) = (lie.sides[!falling as usize], lie.sides[falling as usize]);
+    if (lie.at, lie.run) == RISING && near + m > 255 {
+        return (here, None);
+    }
+    let (loses, shift, factor) = closing(lie.run, m);
+    let along = (past.abs() >> shift) * factor >> 8;
+    if falling == loses || past.abs() >> shift > 255 || along > 255 {
+        return (here, None);
+    }
+    let across = near + (m * along >> 8);
+    if along < from || across < 0 && !lie.stays() {
+        return (beyond, None);
+    }
+    let inside = across < 256 || lie.stays();
+    (here, inside.then_some(Hit { along, pace: lie.pace, falling, into: beyond }))
+}
+
 pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
-    let mut frame = Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640] };
+    let mut frame = Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640], ends: [0; COLS] };
     let th = &rom.prg
         [(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
     let scale =
@@ -358,7 +395,7 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
         let (fx, fy) = (toward(pose.x, neg_x), toward(pose.y, neg_y));
         let (fmaj, fmin) = if y_major { (fy, fx) } else { (fx, fy) };
         let (mut cx, mut cy) = (pose.x >> 8, pose.y >> 8);
-        let cur = map.at(cx, cy);
+        let cur = map.sector_at(pose.x, pose.y);
         let mut col = Column {
             rom,
             c,
@@ -380,18 +417,46 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
         let mut window = if maj_neg { 23 } else { 0 } + if min_neg { 216 } else { 0 };
         // One face: x-face when `x_face`, at gridline n, u coordinate along the face.
         let cur_cell = std::cell::Cell::new(cur);
+        // The slanted line of a cell, once the ray is known to meet it there
+        let slant = |col: &mut Column, cut: &Cut, hit: Hit, n_maj: usize| -> bool {
+            let turned = pose.theta.wrapping_sub(cut.normal) as usize;
+            let th2 = &rom.prg[(B_THETA + turned / 32) * BANK + turned % 32 * 256..][..256];
+            let back = fmaj - hit.along;
+            let far = scale(n_maj - (back >= 0) as usize, (back & 255) as usize);
+            let s = add_neg(far, th[if y_major { T_LY } else { T_LX } + c]).unwrap_or(0);
+            let ratio = rom.prg[B_STRIP * BANK + W_RATIO + th2[T_LX + c] as usize] as usize;
+            let w = ratio + (s.min(191) >> 4) as usize;
+            let u = (hit.along * hit.pace as i32 >> 1) as u8;
+            let flip = (neg_x == neg_y) == y_major;
+            let u = if flip != hit.falling { !u } else { u };
+            let new = hit.into;
+            let done =
+                col.event(map, cur_cell.get(), new, s, (th2[T_KX + c] - 0x80) as usize, w, u);
+            cur_cell.set(new);
+            done
+        };
+        // `near`: where the ray is across at the cell's near edge, inside it or not
         let cross = |col: &mut Column,
                      x_face: bool,
                      n: usize,
                      f: i32,
                      coord: i32,
+                     near: i32,
+                     n_maj: usize,
                      cx: i32,
                      cy: i32|
          -> bool {
-            let new = map.at(cx, cy);
+            let mut new = map.at(cx, cy);
             let cur = cur_cell.get();
+            let mut inside = None;
+            if new >= CUT {
+                let cut = &map.cuts[(new - CUT) as usize];
+                let (first, hit) = meet(&cut.lie(oct & 7), near, m, 0);
+                new = first;
+                inside = hit.map(|h| (cut, h));
+            }
             if new == cur {
-                return false;
+                return inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj));
             }
             let (l, k, flip) = if x_face { (T_LX, T_KX, flip_x) } else { (T_LY, T_KY, flip_y) };
             let s = add_neg(scale(n, f as usize), th[l + c]).unwrap_or(0);
@@ -400,8 +465,16 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
             let u = if flip { !(coord as u8) } else { coord as u8 };
             let done = col.event(map, cur, new, s, (th[k + c] - 0x80) as usize, w, u);
             cur_cell.set(new);
-            done
+            done || inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj))
         };
+        let home = map.at(cx, cy);
+        if home >= CUT {
+            let cut = &map.cuts[(home - CUT) as usize];
+            let (_, hit) = meet(&cut.lie(oct & 7), acc - m, m, fmaj + 1);
+            if hit.is_some_and(|hit| slant(&mut col, cut, hit, 0)) {
+                continue;
+            }
+        }
         loop {
             if acc >= 256 {
                 acc -= 256;
@@ -420,7 +493,7 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
                 }
                 let coord = along(if y_major { neg_y } else { neg_x });
                 n_min += 1;
-                if cross(&mut col, y_major, n_min - 1, fmin, coord, cx, cy) {
+                if cross(&mut col, y_major, n_min - 1, fmin, coord, acc - m, n_maj, cx, cy) {
                     break;
                 }
             }
@@ -432,7 +505,7 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
             let coord = if if y_major { neg_x } else { neg_y } { 255 - acc } else { acc };
             n_maj += 1;
             window += if maj_neg { -1 } else { 1 };
-            if cross(&mut col, !y_major, n_maj - 1, fmaj, coord, cx, cy) {
+            if cross(&mut col, !y_major, n_maj - 1, fmaj, coord, acc, n_maj, cx, cy) {
                 break;
             }
             acc += m;

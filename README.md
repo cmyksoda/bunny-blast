@@ -18,6 +18,7 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 ## How it draws
 
 - The level is a 24×24 grid. Every cell is solid wall or has its own floor height, ceiling height, and colors.
+- A slanted line can cut a cell in two, with solid wall or another floor and ceiling on its far side. Walls, steps, and platforms run at an angle that way. The level uses diagonals and one steeper wall.
 - Floors come in checks or gingham, and ceilings in stars or a trellis. Walls and steps come in stripes, hearts, blocks, and quilting. Everything has four color sets.
 - One ray is cast for each 8-pixel column, 28 in all. Distances are kept as logarithms, so projecting an edge takes one addition and one table lookup.
 - The picture is built from 8×8 tiles that `bake` draws ahead of time on a PC. The console picks the tile, its bank, and its palette for every spot of every picture.
@@ -26,8 +27,8 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 
 ## Limits
 
-- Busy views aren't drawn in full. Of 8,672 ordinary test views, 680 had copied columns, typically 4 of the 28 and at most 10. With four imps up close it was 803 of 4,336 views, typically 5 columns and at most 12. At 12, nearly the whole view has half its sideways detail.
-- This is a ray caster over a grid of squares, as in Wolfenstein 3D, with a floor and ceiling height for each square. Doom's own engine is a BSP renderer, and its walls can have any length and angle.
+- Busy views aren't drawn in full. Of 7,808 ordinary test views, 2,060 had copied columns, typically 6 of the 28 and at most 14. With four imps up close it was 1,612 of 3,904 views, typically 7 columns and at most 14. At 14, the whole view has half its sideways detail.
+- This is a ray caster over a grid, and Doom's own engine is a BSP renderer. Doom's walls can have any length and angle. Here a cell holds one slanted line at most, the lines bend only at the edges of cells, and a level can only have a few different slopes.
 - It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES. Given the same buttons, TetaNES and Mesen drew 178 of 179 pictures exactly alike.
 - TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
 
@@ -52,10 +53,11 @@ web/pack.py "a sentence about speed" "a sentence about copied columns"
 
 The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`. They were written with MesenCE. The two that film also need `ffmpeg`.
 
-- `tests/parity.py` compares 120 pictures, tile for tile, with a simulator on the PC.
-- `project-data/target/release/bake holes levels/star-cafe.txt x` looks for tiles that nothing draws, in 43,360 views.
+- `tests/parity.py` compares 180 pictures, tile for tile, with a simulator on the PC.
+- `project-data/target/release/bake holes levels/star-cafe.txt x` looks for tiles that nothing draws, in 39,168 views. `bake depth` checks wall distances against ones found by walking along each ray in tiny steps.
 - `tests/sight.py` puts an imp at 240 known spots and checks that the game sees it there.
-- `tests/walk.py` walks through every doorway, step, and door in both directions.
+- `tests/walk.py` walks through every doorway, step, and door in both directions, and slides along every slanted wall.
+- `tests/tour.py` walks from the start to every imp and pickup and back again.
 - `tests/sweep.py` plays from every open cell in 16 directions and counts video frames per picture. `sweep.py 8 crowd` does it with four imps in front of you.
 - `tests/agree.py` plays the same buttons in Mesen and in the play page's emulator and compares the pictures. It needs `node`.
 - `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound.

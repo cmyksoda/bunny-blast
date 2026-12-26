@@ -22,6 +22,8 @@
     .incbin "level.bin"
 .segment "SCREENS"
     .incbin "screens.bin"
+.segment "MEETS"
+    .incbin "meets.bin"
 
 .segment "TABLES"
     .include "tables.s"
@@ -29,6 +31,8 @@
     .include "fills.s"
     .include "upload.s"
     .include "render.s"
+
+    .include "cuts.s"
 
 UPLOAD_BANK  = $80 | 86
 GAME_BANK    = $80 | 87
@@ -40,6 +44,7 @@ VIEW_END     = 208              ; first blank line under the status bar
 TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
 ODD_QUOTA    = 2                ; odd columns there is time for from the tick before that
 CROWD        = 3                ; things in view that cost one of those columns
+SLOW         = 4                ; fewer odd columns than this drawn by then cost another one
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUCTRL_OFF  = %00100000        ; with 8x8 ones the MMC5 forgets which tile banks came last
 PPUMASK_ON   = %00011110
@@ -298,14 +303,6 @@ irq_upload:
     lda #PPUCTRL_OFF            ; no NMI in the middle of this
     sta $2000
     bit $2002
-    lda #$3F                    ; the cloth's first stripe, timed to start with the next line
-    sta $2006
-    lda #0
-    sta $2006
-    nop
-    nop
-    lda #CLOTH_FIRST
-    sta $2007
     lda #>UPLOAD_FIRST
     sta $2006
     lda #<UPLOAD_FIRST
@@ -369,26 +366,37 @@ upload_end:
     .endrepeat
 .endmacro
 
-; There is time for one part a picture: the hearts, then the stars, then the face.
+.macro PAUSE turns              ; 5 cycles each, and one more
+    ldx #turns
+:   dex
+    bne :-
+.endmacro
+
+; There is time for one part a picture: the hearts, then the stars, then the face. Each takes two
+; whole lines with its pause, so what comes after still happens between lines.
 upload_hud:
     dec hudgo
     bne :+
-    jmp @face
+    jmp hud_face
 :   lda hudgo
     lsr
-    bcc :+
+    bcc hud_hearts
     HUD_RUN 23, 24, hudtop+4, 4
     HUD_RUN 24, 24, hudmid+4, 4
     HUD_RUN 25, 24, hudlow+4, 4
+    PAUSE 13
     rts
-:   HUD_RUN 23, 5, hudtop, 4
+hud_hearts:
+    HUD_RUN 23, 5, hudtop, 4
     HUD_RUN 24, 5, hudmid, 4
     HUD_RUN 25, 5, hudlow, 4
+    PAUSE 13
     rts
-@face:
+hud_face:
     .repeat 4, r
     HUD_RUN 22+r, 14, hudface+r*4, 4
     .endrepeat
+    PAUSE 6
     rts
 
 .segment "VECTORS"

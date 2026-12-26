@@ -13,7 +13,7 @@
   <h2>The bounty’s list</h2>
   <p>From <a href="https://x.com/CommodoreKulor/status/2136576394117460235">CommodoreKulor’s bounty</a> for a Doom-style NES game.</p>
   <table>
-    <tr><th scope="row">Doom engine on NES + MMC5</th><td>It runs on the NES and MMC5, with 1 MB of program and 1 MB of tiles. The engine isn’t Doom’s, as the next section explains.</td></tr>
+    <tr><th scope="row">Doom engine on NES + MMC5</th><td>It runs on the NES and MMC5, with 1 MB of program and 1 MB of tiles, and it has slanted walls and platforms. The engine isn’t Doom’s, as the next section explains.</td></tr>
     <tr><th scope="row">Full movement</th><td>Walk, step sideways, and turn all the way around. You slide along walls and climb steps.</td></tr>
     <tr><th scope="row">Floors and ceilings</th><td>Both change height and color from one part of a room to the next. Floors come in checks or gingham, ceilings in stars or a trellis.</td></tr>
     <tr><th scope="row">Distance fog</th><td>Far things fade into pink haze.</td></tr>
@@ -25,7 +25,8 @@
 <section>
   <h2>Where it stops short of Doom</h2>
   <ul>
-    <li>The level is a grid of squares, as in Wolfenstein 3D, but every square has its own floor and ceiling height. Doom’s walls can have any length and angle.</li>
+    <li>Walls and platforms can slant, but only at a few angles. Doom’s walls can have any length and angle.</li>
+    <li>It casts one ray for each column of the picture across a grid. Doom sorts its walls with a BSP tree instead.</li>
     <li>The 8×8 tiles were drawn ahead of time on a PC. The NES works out each view live from them.</li>
     <li>/*COPIES*/</li>
   </ul>

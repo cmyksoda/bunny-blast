@@ -13,6 +13,7 @@ STEP_UP    = 24                 ; tallest step that can be walked
 HEADROOM   = 50
 RADIUS     = 80                 ; how close the camera gets to a wall, 1/256 cells
 WALK       = 48                 ; top speed, 1/256 cells a picture
+NUDGE      = 3                  ; how far a slanted wall pushes back, so sliding never sticks
 TURN       = 6
 
 OAM        = $7F00              ; sprites travel with their picture, one page in each WRAM bank
@@ -35,6 +36,14 @@ relx:     .res 2
 rely:     .res 2
 tryx:     .res 2
 tryy:     .res 2
+wasx:     .res 2                ; where the player stood before this step
+wasy:     .res 2
+touched:  .res 1                ; the place tried last was in a cut cell
+stopped:  .res 1                ; one of those was in the way,
+stopdir:  .res 1                ; and this is its line's normal
+nudge:    .res 1
+glide:    .res 1                ; distance to go along the line
+ahead:    .res 1
 oami:     .res 1
 sprx:     .res 1
 sprbot:   .res 1
@@ -316,6 +325,10 @@ ending:
     iny
     cpy #4
     bne @row
+    .repeat 3, r                ; the screen comes with zeros: put the real numbers there
+    HUD_RUN 23+r, 5, hudtop + r*8, 4
+    HUD_RUN 23+r, 24, hudtop + r*8 + 4, 4
+    .endrepeat
     lda #0
     sta topwin
     sta $5130
@@ -677,6 +690,14 @@ walk:
     jsr smul_speed
     ADD16 movex
 @nosteps:
+    lda #0
+    sta stopped
+    ldx #3
+@keep:
+    lda px,x
+    sta wasx,x
+    dex
+    bpl @keep
     ; one axis at a time, so walls are slid along
     lda px
     clc
@@ -722,6 +743,103 @@ walk:
     lda tryy+1
     sta py+1
 @out:
+    lda stopped
+    bne slide
+    rts
+
+; Along the slanted line instead, as far as this step goes that way, and a hair away from it.
+slide:
+    lda stopdir
+    sta along
+    jsr speed_toward            ; into the line, or out of it
+    asl
+    lda #<-NUDGE
+    bcc :+
+    lda #NUDGE
+:   sta nudge
+    lda along
+    pha
+    clc
+    adc #64
+    sta along
+    jsr speed_toward
+    sta glide
+    lda #0
+    sta movex
+    sta movex+1
+    sta movey
+    sta movey+1
+    lda glide
+    jsr @add
+    pla
+    sta along
+    lda nudge
+    jsr @add
+    lda wasx
+    clc
+    adc movex
+    sta tryx
+    lda wasx+1
+    adc movex+1
+    sta tryx+1
+    lda wasy
+    clc
+    adc movey
+    sta tryy
+    lda wasy+1
+    adc movey+1
+    sta tryy+1
+    lda #0                      ; the two corners on each side
+    jsr clear_x
+    bcs @stay
+    lda #$80
+    jsr clear_x
+    bcs @stay
+    ldx #3
+@go:
+    lda tryx,x
+    sta px,x
+    dex
+    bpl @go
+@stay:
+    rts
+@add:                           ; A = distance to go at angle `along`
+    pha
+    ldy along
+    ldx sine,y
+    jsr smul_speed
+    ADD16 movey
+    lda along
+    clc
+    adc #64
+    tay
+    ldx sine,y
+    pla
+    jsr smul_speed
+    ADD16 movex
+    rts
+
+; The step's speed in the direction of angle `along` -> A
+speed_toward:
+    lda theta
+    sec
+    sbc along
+    pha
+    clc
+    adc #64
+    tay
+    ldx sine,y                  ; cosine
+    lda fspd
+    jsr smul
+    sta ahead
+    pla
+    tay
+    ldx sine,y                  ; stepping right is a quarter turn on: minus the sine
+    lda sspd
+    jsr smul
+    eor #$FF
+    sec
+    adc ahead
     rts
 
 ; Speeds are in 1/256 cells, so the product's high byte is the distance.
@@ -740,11 +858,13 @@ clear_x:
     lda tryx
     bcs @left
     adc #RADIUS
+    sta atx
     lda tryx+1
     adc #0
     bne @side
 @left:
     sbc #RADIUS
+    sta atx
     lda tryx+1
     sbc #0
 @side:
@@ -752,6 +872,7 @@ clear_x:
     lda tryy
     sec
     sbc #RADIUS
+    sta aty
     lda tryy+1
     sbc #0
     tay
@@ -761,6 +882,7 @@ clear_x:
     lda tryy
     clc
     adc #RADIUS
+    sta aty
     lda tryy+1
     adc #0
     tay
@@ -774,11 +896,13 @@ clear_y:
     lda tryy
     bcs @up
     adc #RADIUS
+    sta aty
     lda tryy+1
     adc #0
     bne @side
 @up:
     sbc #RADIUS
+    sta aty
     lda tryy+1
     sbc #0
 @side:
@@ -787,6 +911,7 @@ clear_y:
     lda tryx
     sec
     sbc #RADIUS
+    sta atx
     lda tryx+1
     sbc #0
     tax
@@ -796,6 +921,7 @@ clear_y:
     lda tryx
     clc
     adc #RADIUS
+    sta atx
     lda tryx+1
     adc #0
     tax
@@ -815,9 +941,21 @@ sector_at:
     tay
     rts
 
-; May the player stand in cell X, Y? Carry set: no. Touching a shut door opens it.
-passable:
+; Sector at the point atx, aty of cell X, Y -> Y.
+sector_in:
     jsr sector_at
+    lda #0
+    sta touched
+    cpy #CUT
+    bcc :+
+    inc touched
+    jmp resolve
+:   rts
+
+; May the player stand at the point atx, aty of cell X, Y? Carry set: no. Touching a shut door
+; opens it.
+passable:
+    jsr sector_in
     cpy #SOLID
     bcs @no
     lda fh,y
@@ -853,13 +991,22 @@ passable:
     lda #SFX_DOOR
     sta sfxreq
 @no:
-    sec
+    lda touched
+    beq :+
+    sta stopped
+    lda cutdir
+    sta stopdir
+:   sec
     rts
 
 floor_here:
+    lda px
+    sta atx
+    lda py
+    sta aty
     ldx px+1
     ldy py+1
-    jmp sector_at
+    jmp sector_in
 
 ; Floor under the player, a smooth eye on steps, and the bob.
 stand:
@@ -1575,10 +1722,14 @@ draw_thing:
     lda fcol,y
     sta sprx
     ; its floor on screen
+    lda xlo,x
+    sta atx
+    lda ylo,x
+    sta aty
     ldy yhi,x
     lda xhi,x
     tax
-    jsr sector_at
+    jsr sector_in
     lda eye
     sec
     sbc fh,y

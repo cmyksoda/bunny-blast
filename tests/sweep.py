@@ -4,17 +4,19 @@
 stand 1 to 3 cells ahead at every spot. sweep.py [angles per spot] [crowd]"""
 
 import math, os, re, subprocess, sys
+import level
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = f"{root}/project-data/build"
 crowd = "crowd" in sys.argv
 turns = next((int(a) for a in sys.argv[1:] if a.isdigit()), 16)
-head, cells = open(f"{root}/levels/star-cafe.txt").read().split("\nmap\n")
-cells = cells.split("\n")[:24]
-floor = {
-    m[1]: int(m[2]) for m in re.finditer(r"^open\s+(\S) (\d+) +(\d+)", head, re.M) if m[3] != m[2]
-}
-spots = [(x, y, f) for y in range(24) for x in range(24) if cells[y][x] in floor for f in (90, 166)]
+spots = [
+    (x, y, f)
+    for y in range(24)
+    for x in range(24)
+    for f in (90, 166)
+    if level.standable(x + f / 256, y + f / 256)
+]
 poses = [
     (x * 256 + f, y * 256 + f, int(t * 256 / turns) + (f > 128) * 5)
     for x, y, f in spots

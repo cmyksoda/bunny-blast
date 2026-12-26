@@ -478,7 +478,11 @@ pub fn misc(first: &[Tile]) -> Misc {
         let px = (0..p.w * h).map(|i| {
             let (x, y) = (i % p.w, i / p.w);
             let own = if y >= drop && y < drop + p.h { p.px[i - drop * p.w] } else { 0 };
-            if own == 0 { trim_px(x, 208 - h + y) } else { own }
+            if own == 0 {
+                trim_px(x, 208 - h + y)
+            } else {
+                own
+            }
         });
         Picture { w: p.w, h, px: px.collect() }
     };
@@ -721,10 +725,8 @@ fn logo_px(x: f64, y: f64) -> Option<(u8, Role)> {
 /// The logo for the web page: smooth, see-through around the letters, in the page's own colors.
 pub fn logo_sheet(width: usize) -> (usize, usize, Vec<u8>) {
     const SMOOTH: usize = 4;
-    const COLORS: [[[u32; 3]; 2]; 2] = [
-        [[0xFF, 0x66, 0xCB], [0x60, 0x01, 0x35]],
-        [[0xC5, 0x6F, 0xFF], [0x31, 0x04, 0x99]],
-    ];
+    const COLORS: [[[u32; 3]; 2]; 2] =
+        [[[0xFF, 0x66, 0xCB], [0x60, 0x01, 0x35]], [[0xC5, 0x6F, 0xFF], [0x31, 0x04, 0x99]]];
     let (x0, y0, w, h) = (15.0, 14.0, 226.0, 124.0);
     let zoom = width as f64 / w;
     let height = (h * zoom) as usize;

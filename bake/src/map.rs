@@ -1,4 +1,5 @@
-//! Level data: sectors and the cell grid, read from a text file.
+//! Level data: sectors, the cell grid, and the slanted lines that cut cells in two, read from a
+//! text file.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat {
@@ -19,10 +20,106 @@ pub struct Sector {
     pub lift: i32,
 }
 
+/// A cell with a slanted line through it. The line may leave the cell before it gets across, so
+/// its ends here can lie outside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// The line's y at the cell's left and right edge, in 1/256 cells from the cell's corner
+    pub y: [i32; 2],
+    /// Its x at the cell's top and bottom edge
+    pub x: [i32; 2],
+    /// Direction of its normal, as a view angle
+    pub normal: u8,
+    /// Pattern half-lengths used up by one cell in x, and by one in y
+    pub pace: [u8; 2],
+    /// Sectors on the side with smaller y and on the other
+    pub sides: [u8; 2],
+}
+
+/// How a cut lies for a ray, with "along" and "across" counted in the ray's own direction.
+#[derive(Clone, Copy, Debug)]
+pub struct Lie {
+    /// Where the line is across at the near edge, and how much it gains to the far one
+    pub at: i32,
+    pub run: i32,
+    pub pace: u8,
+    /// Sectors before the line across, and past it
+    pub sides: [u8; 2],
+}
+
+impl Lie {
+    /// The line gets across the cell without leaving it, so whatever meets it does so inside.
+    pub fn stays(&self) -> bool {
+        [self.at, self.at + self.run].iter().all(|v| (0..=256).contains(v))
+    }
+}
+
+/// `at` and `run` of the two full diagonals, which have shorter code of their own
+pub const RISING: (i32, i32) = (0, 256);
+pub const FALLING: (i32, i32) = (256, -256);
+
+impl Cut {
+    fn new(p: [f64; 4], cx: i32, cy: i32, sides: [u8; 2]) -> Cut {
+        let slope = (p[3] - p[1]) / (p[2] - p[0]);
+        let unit = |v: f64| (v * 256.0).round() as i32;
+        let y = |x: i32| unit(p[1] + ((cx + x) as f64 - p[0]) * slope - cy as f64);
+        let x = |y: i32| unit(p[0] + ((cy + y) as f64 - p[1]) / slope - cx as f64);
+        let steep = slope.abs().max(1.0 / slope.abs());
+        // Whole half-lengths a cell, so the pattern continues from one cell to the next
+        let short = if steep < 1.4 { 3.0 } else { 2.0 };
+        let long = short * steep;
+        assert!((long - long.round()).abs() < 0.01, "a slope of {slope} would break patterns");
+        let pace = [short as u8, long.round() as u8];
+        Cut {
+            y: [y(0), y(1)],
+            x: [x(0), x(1)],
+            normal: (1f64.atan2(-slope) * 256.0 / std::f64::consts::TAU).round() as i32 as u8,
+            pace: if slope.abs() <= 1.0 { pace } else { [pace[1], pace[0]] },
+            sides,
+        }
+    }
+
+    /// Octants as in the view tables: x backward, y backward, mostly along y.
+    pub fn lie(&self, octant: u8) -> Lie {
+        let (neg_x, neg_y, y_major) = (octant & 1 != 0, octant & 2 != 0, octant & 4 != 0);
+        let falling = self.y[1] > self.y[0];
+        let (mut at, pace, mut swap, back, mirror) = if y_major {
+            (self.x, self.pace[1], falling, neg_y, neg_x)
+        } else {
+            (self.y, self.pace[0], false, neg_x, neg_y)
+        };
+        if back {
+            at.reverse();
+        }
+        if mirror {
+            at = at.map(|v| 256 - v);
+            swap = !swap;
+        }
+        let [a, b] = self.sides;
+        Lie { at: at[0], run: at[1] - at[0], pace, sides: if swap { [b, a] } else { [a, b] } }
+    }
+
+    /// No steeper than a diagonal
+    pub fn is_flat(&self) -> bool {
+        (self.y[1] - self.y[0]).abs() <= 256
+    }
+
+    /// The sector at a point of the cell.
+    pub fn side(&self, fx: i32, fy: i32) -> u8 {
+        let flat = self.is_flat();
+        let lie = self.lie(if flat { 0 } else { 4 });
+        let (along, across) = if flat { (fx, fy) } else { (fy, fx) };
+        let line = lie.at + lie.run.signum() * (lie.run.abs() * along >> 8);
+        lie.sides[(across >= line) as usize]
+    }
+}
+
 pub struct Map {
     pub w: usize,
     pub h: usize,
+    /// Sector characters, or CUT and up for the cells in `cuts`
     pub cells: Vec<u8>,
+    pub cuts: Vec<Cut>,
     /// By cell character.
     pub sectors: Vec<Sector>,
     /// x, y in 8.8 cells, view angle
@@ -46,9 +143,27 @@ fn mat(patterns: &[&str], text: &str) -> Mat {
     Mat { pat: index(patterns, pat), pal: index(&COLORS, color) }
 }
 
+/// Different cut cells a level can have. Cells that look the same share one.
+pub const MAX_CUTS: usize = 64;
+/// First cell number that means a cut
+pub const CUT: u8 = 128;
+/// Tallest step the game lets you walk up, and the least room between floor and ceiling
+const STEP_UP: i32 = 24;
+const HEADROOM: i32 = 50;
+/// Half the player's width, in 1/256 cells
+const RADIUS: i32 = 80;
+
 impl Map {
     pub fn at(&self, x: i32, y: i32) -> u8 {
         self.cells[y as usize * self.w + x as usize]
+    }
+
+    /// The sector at a point, in 8.8 cells.
+    pub fn sector_at(&self, x: i32, y: i32) -> u8 {
+        match self.at(x >> 8, y >> 8) {
+            cut @ CUT.. => self.cuts[(cut - CUT) as usize].side(x & 255, y & 255),
+            sector => sector,
+        }
     }
 
     pub fn sector(&self, id: u8) -> &Sector {
@@ -71,10 +186,12 @@ impl Map {
             w: 0,
             h: 0,
             cells: Vec::new(),
+            cuts: Vec::new(),
             sectors: vec![blank; 128],
             start: (0, 0, 0),
             things: Vec::new(),
         };
+        let mut slants = Vec::new();
         let mut lines = text.lines().filter(|l| !l.starts_with("# "));
         for line in lines.by_ref() {
             let f: Vec<&str> = line.split_whitespace().collect();
@@ -102,6 +219,8 @@ impl Map {
                     let kind = index(&["imp", "heart", "star"], f[1]) + 1;
                     map.things.push((kind, (num(2) * 256.0) as i32, (num(3) * 256.0) as i32));
                 }
+                Some(&"slant") => slants
+                    .push(([num(1), num(2), num(3), num(4)], [5, 6].map(|i| f[i].as_bytes()[0]))),
                 Some(&"map") => break,
                 Some(other) => panic!("unknown level line: {other}"),
                 None => {}
@@ -114,52 +233,88 @@ impl Map {
             map.cells.extend(row.bytes());
         }
         assert!(map.w == 24 && map.h == 24, "the ray code's map window needs 24 x 24 cells");
+        for (ends, sides) in slants {
+            map.cut(ends, sides);
+        }
         map.check_reach();
         map
     }
 
-    /// The game's own rule for walking from one cell into the next.
-    fn can_step(&self, from: (i32, i32), to: (i32, i32)) -> bool {
-        let (here, there) = (self.sector(self.at(from.0, from.1)), self.sector(self.at(to.0, to.1)));
+    /// Cuts every cell on the way from one point to another.
+    fn cut(&mut self, p: [f64; 4], sides: [u8; 2]) {
+        let (dx, dy) = (p[2] - p[0], p[3] - p[1]);
+        let mut stops = vec![0.0, 1.0];
+        for line in 0..=24 {
+            stops.extend([(line as f64 - p[0]) / dx, (line as f64 - p[1]) / dy]);
+        }
+        stops.retain(|t| (0.0..=1.0).contains(t));
+        stops.sort_by(f64::total_cmp);
+        stops.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        for pair in stops.windows(2) {
+            let t = (pair[0] + pair[1]) / 2.0;
+            let (cx, cy) = ((p[0] + dx * t) as i32, (p[1] + dy * t) as i32);
+            let at = cy as usize * self.w + cx as usize;
+            assert!(sides.contains(&self.cells[at]), "the map shows neither side at {cx},{cy}");
+            let cut = Cut::new(p, cx, cy, sides);
+            let n = self.cuts.iter().position(|c| *c == cut).unwrap_or(self.cuts.len());
+            if n == self.cuts.len() {
+                self.cuts.push(cut);
+            }
+            assert!(n < MAX_CUTS, "more than {MAX_CUTS} kinds of cut cells");
+            self.cells[at] = CUT + n as u8;
+        }
+    }
+
+    /// The game's own rule for walking from one sector into another.
+    fn can_step(&self, from: u8, to: u8) -> bool {
+        let (here, there) = (self.sector(from), self.sector(to));
         !here.solid
             && !there.solid
-            && there.floor - here.floor <= 24
-            && there.ceil.max(there.lift) - there.floor.max(here.floor) >= 50
+            && there.floor - here.floor <= STEP_UP
+            && there.ceil.max(there.lift) - there.floor.max(here.floor) >= HEADROOM
     }
 
-    /// Cells that can be walked to from the start or, with `back`, that the start can be walked to from.
-    fn walkable(&self, back: bool) -> Vec<bool> {
-        let mut seen = vec![false; self.cells.len()];
-        let mut todo = vec![(self.start.0 >> 8, self.start.1 >> 8)];
-        while let Some((x, y)) = todo.pop() {
-            if std::mem::replace(&mut seen[y as usize * self.w + x as usize], true) {
-                continue;
-            }
-            for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
-                let (from, to) = if back { (next, (x, y)) } else { ((x, y), next) };
-                if self.can_step(from, to) {
-                    todo.push(next);
+    /// Every place the player fits can be reached from the start, on an eighth-cell grid, and the
+    /// start can be reached again from there. Things lie where the player can touch them.
+    fn check_reach(&self) {
+        let side = self.w as i32 * 8;
+        let floor = |(x, y): (i32, i32)| self.sector_at(x * 32, y * 32);
+        let corners = |(x, y): (i32, i32)| {
+            [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+                .map(|(a, b)| self.sector_at(x * 32 + a * RADIUS, y * 32 + b * RADIUS))
+        };
+        let fits = |at| corners(at).iter().all(|c| !self.sector(*c).solid);
+        let walkable = |back: bool| {
+            let mut seen = vec![false; (side * side) as usize];
+            let mut todo = vec![(self.start.0 >> 5, self.start.1 >> 5)];
+            while let Some((x, y)) = todo.pop() {
+                if std::mem::replace(&mut seen[(y * side + x) as usize], true) {
+                    continue;
+                }
+                for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                    let (from, to) = if back { (next, (x, y)) } else { ((x, y), next) };
+                    if fits(next) && corners(to).iter().all(|c| self.can_step(floor(from), *c)) {
+                        todo.push(next);
+                    }
                 }
             }
+            seen
+        };
+        let (there, back) = (walkable(false), walkable(true));
+        let inside =
+            |i: &i32| (8..side - 8).contains(&(i % side)) && (8..side - 8).contains(&(i / side));
+        for i in (0..side * side).filter(inside).filter(|i| fits((i % side, i / side))) {
+            let (x, y) = ((i % side) as f64 / 8.0, (i / side) as f64 / 8.0);
+            assert!(there[i as usize], "{x},{y} can't be reached");
+            assert!(back[i as usize], "there is no way back from {x},{y}");
         }
-        seen
-    }
-
-    /// Every open cell can be reached on foot and left again, and nothing sits inside a wall.
-    fn check_reach(&self) {
-        let (there, back) = (self.walkable(false), self.walkable(true));
-        for (i, id) in self.cells.iter().enumerate() {
-            let (x, y) = (i % self.w, i / self.w);
-            let solid = self.sector(*id).solid;
-            assert!(solid || there[i], "cell {x},{y} can't be reached");
-            assert!(solid || back[i], "there is no way back from cell {x},{y}");
-        }
-        for (_, x, y) in &self.things {
+        for &(_, x, y) in &self.things {
+            let near = |i: &i32| (i % side * 32 - x).abs().max((i / side * 32 - y).abs()) <= 64;
             assert!(
-                !self.sector(self.at(x >> 8, y >> 8)).solid,
-                "a thing at {},{} is inside a wall",
-                x >> 8,
-                y >> 8
+                (0..side * side).filter(near).any(|i| there[i as usize]),
+                "nobody can get to the thing at {},{}",
+                x as f64 / 256.0,
+                y as f64 / 256.0
             );
         }
     }
