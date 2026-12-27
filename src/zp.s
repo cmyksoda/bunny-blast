@@ -177,5 +177,6 @@ floortop: .res 32       ; first row of the nearest floor by column, its log heig
 floorlh:  .res 32
 floorpal: .res 32
 flats:    .res 16
+marks:    .res 32       ; nonzero: something in this column's wall that shouldn't be there twice
 nsec:     .res 1
 frames:   .res 2

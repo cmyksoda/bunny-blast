@@ -74,7 +74,8 @@ render_frame:
     lda col
     cmp #COL_FIRST
     bcs @even
-    ; Then the ones between walls that aren't equally far away: lines are steep there, or end.
+    ; Then the ones where a borrowed wall would show: next to a seam, a stripe's edge or a heart, or
+    ; between walls that aren't equally far away.
     lda #COLUMNS_ODD
     sta left
     lda #0
@@ -83,6 +84,9 @@ render_frame:
 @odd:
     stx odd
     ldy odds,x
+    lda marks-1,y
+    ora marks+1,y
+    bne @steep
     lda zbuf+1,y
     sec
     sbc zbuf-1,y
@@ -433,6 +437,7 @@ column:
     sta topy
     sta bopen
     sta topen
+    sta marks,y
     jmp (raycode)
 
 ; A = the ray's octant and which way it goes along the floor's v. Keeps Y.
@@ -1190,6 +1195,9 @@ last_wall:
     tay
     lda (jv),y
     sta wstate
+    and #7
+    ldx col
+    sta marks,x
     lda jv+1
     ora #$10
     sta jv+1
@@ -1216,6 +1224,8 @@ last_wall:
     ora #64
     tay
     lda (jv),y
+    ldx col
+    sta marks,x
     clc
     adc edist
     adc #BASE_BOARDS*DISTS
@@ -1822,6 +1832,8 @@ border:
     bcc :++
 :   rts
 :   sta hy
+    ldx col
+    sta marks,x
     lda hsize
     asl
     ldy la
