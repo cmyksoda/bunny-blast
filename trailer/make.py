@@ -50,6 +50,7 @@ MENU = [
 ]
 TITLE = SECTION
 MAIN = SECTION * len(MENU)
+CLIPS = [(m[0], TITLE + n * SECTION, SECTION) for n, m in enumerate(MENU)]
 TOTAL = TITLE + MAIN + END
 
 
@@ -480,9 +481,9 @@ def sound():
     song = load("song")[: at(TITLE + MAIN) + 2400].copy()
     song[-2400:] *= np.linspace(1, 0, 2400)
     mix[: len(song)] += song
-    for n, (name, *_) in enumerate(MENU):
-        part = load(name)[: at(SECTION)]
-        mix[at(TITLE + n * SECTION) :][: len(part)] += part - part.mean()
+    for name, start, length in CLIPS:
+        part = load(name)[: at(length)]
+        mix[at(start) :][: len(part)] += part - part.mean()
     # the second half of the title's tune, the part that comes home
     tune = load("music")[at(512) :][: at(END)].copy()
     tune[at(512) :] = 0
@@ -493,11 +494,7 @@ def sound():
     return round(rate)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) > 4:
-        for n in map(int, sys.argv[4:]):
-            Image.fromarray(frame(n)).save(f"{out}-{n:04d}.png")
-        raise SystemExit
+def build():
     silent = out + ".silent.mp4"
     color = "-color_primaries bt709 -color_trc bt709 -colorspace bt709".split()
     enc = subprocess.Popen(
@@ -523,3 +520,11 @@ if __name__ == "__main__":
     os.remove(silent)
     os.remove(out + ".f32")
     print(f"{TOTAL / FPS:.1f} seconds")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 4:
+        for n in map(int, sys.argv[4:]):
+            Image.fromarray(frame(n)).save(f"{out}-{n:04d}.png")
+        raise SystemExit
+    build()

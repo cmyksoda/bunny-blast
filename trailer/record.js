@@ -6,7 +6,8 @@ const fs = require("fs"),
 const root = path.dirname(__dirname),
   build = `${root}/project-data/build`,
   out = process.argv[2];
-const rom = fs.readFileSync(`${build}/longshot.nes`);
+const rom = fs.readFileSync(`${build}/longshot.nes`),
+  level = fs.readFileSync(`${root}/levels/bunny-parlor.txt`, "utf8");
 const sym = {};
 for (const m of fs.readFileSync(`${build}/longshot.lbl`, "utf8").matchAll(/al (\w+) \.(\w+)/g))
   sym[m[2]] = parseInt(m[1], 16);
@@ -49,15 +50,16 @@ class Play {
     this.run(10, START);
     this.run(40);
     const m = new Uint8Array(this.nes.memory.buffer),
+      [x, y, angle] = level.match(/^start (.*)$/m)[1].split(" ").map(Number),
       is = [
-        ["px", 0x80],
-        ["px", 2, 1],
-        ["py", 0x80],
-        ["py", 5, 1],
-        ["theta", 224],
+        ["px", (x * 256) & 255],
+        ["px", x | 0, 1],
+        ["py", (y * 256) & 255],
+        ["py", y | 0, 1],
+        ["theta", angle],
         ["hearts", 50],
         ["stars", 40],
-        ["grumpy", 8],
+        ["grumpy", level.match(/^thing imp/gm).length],
       ];
     this.ram = m.findIndex((_, i) => is.every(([n, v, k = 0]) => m[i + sym[n] + k] === v));
     if (this.ram < 0) throw new Error("the game's memory wasn't found");

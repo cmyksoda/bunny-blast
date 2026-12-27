@@ -112,7 +112,7 @@ pub fn group(items: &[Vec<f32>], weight: &[f32], k: usize) -> (Vec<usize>, Vec<u
 
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../project-data/tile-cache");
 /// Bump when the grouping itself changes.
-const VERSION: u32 = 2;
+const VERSION: u32 = 4;
 
 /// `group`, with results kept on disk: it is slow and depends only on its input.
 pub fn group_cached(items: &[Vec<f32>], weight: &[f32], k: usize) -> (Vec<usize>, Vec<usize>, f32) {
@@ -302,7 +302,7 @@ fn banks(groups: &[Vec<Tile>], weight: &[f32], n: usize) -> Banks {
             .collect()
     };
     let mut made = books(&bank);
-    for _ in 0..2 {
+    for _ in 0..6 {
         bank = (0..groups.len())
             .into_par_iter()
             .map(|i| {
