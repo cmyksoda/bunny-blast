@@ -24,8 +24,6 @@ pub struct Sector {
     pub lift: i32,
 }
 
-/// Whoever is in the water floats: their eyes stay this much higher over its surface than over a floor.
-pub const FLOAT: i32 = 20;
 pub const WATER: u8 = 1;
 
 impl Sector {
@@ -39,7 +37,7 @@ impl Sector {
     }
     /// Height of the eyes of somebody in here
     pub fn eye(&self) -> i32 {
-        self.floor + strips::EYE + if self.floor_mat.pat == WATER { FLOAT } else { 0 }
+        self.floor + strips::EYE
     }
 }
 

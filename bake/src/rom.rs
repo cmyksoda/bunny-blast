@@ -1,6 +1,6 @@
 //! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds them.
 
-use crate::{geom::*, map::Map, map::FLOAT, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
+use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
@@ -199,7 +199,7 @@ fn height_classes(map: &Map) -> [f64; 8] {
         *o = 2f64.powf((list[i] as f64 + LH_BIAS) / S_OCT);
     }
     out[..WATERS].sort_by(f64::total_cmp);
-    out[WATERS] = (strips::EYE + FLOAT) as f64;
+    out[WATERS] = strips::EYE as f64;
     out
 }
 

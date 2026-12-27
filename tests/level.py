@@ -9,7 +9,6 @@ solid = set(re.findall(r"^solid (\S)", head, re.M))
 heights = {
     m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^open\s+(\S) +(\d+) +(\d+)", head, re.M)
 }
-water = set(re.findall(r"^open\s+(\S) +\d+ +\d+ +water/", head, re.M))
 doors = {c for c, (floor, ceiling) in heights.items() if floor == ceiling}
 
 cuts = {}
@@ -38,11 +37,6 @@ def standable(x, y):
 
 def floor(x, y):
     return heights[sector(x, y)][0]
-
-
-def eye(x, y):
-    """Eye height of somebody there, who floats in water"""
-    return floor(x, y) + (68 if sector(x, y) in water else 48)
 
 
 def tour():

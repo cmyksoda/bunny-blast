@@ -8,7 +8,7 @@ solid # bunny
 solid C icecream
 open  . 32 128 tiles/strawberry lamps/lavender   butter
 open  , 32 128 tiles/lavender   lamps/strawberry butter
-open  w 12 128 water/mint       lamps/strawberry lavender
+open  w 32 128 water/mint       lamps/strawberry lavender
 open  t 48 128 tiles/butter     lamps/strawberry icecream
 open  T 64 128 tiles/strawberry lamps/strawberry icecream
 open  m 32 128 tiles/mint       lamps/butter     lavender
@@ -19,13 +19,9 @@ open  D 32 32  tiles/strawberry lamps/lavender   honeybunny   112
 open  E 32 32  tiles/strawberry lamps/lavender   honeybunny     128
 open  F 32 32  tiles/lavender   lamps/strawberry honeybunny 128
 start 1.9 2.5 0
-# slant: x y to x y, then the sector on its upper side and the one on its lower side. The curve:
-slant 13 1 17 3 # .
-slant 17 3 20 6 # .
-slant 20 6 22 10 # .
-slant 12 4 14 5 . #
-slant 14 5 17 8 . #
-slant 17 8 18 10 . #
+# slant: x y to x y, then the sector on its upper side and the one on its lower side. Long ones are fastest.
+slant 15 1 21 7 # .
+slant 13 4 18 9 . #
 # thing: imp, heart or star, then where
 thing imp 12.5 2.5
 thing imp 19.6 8.5
@@ -47,25 +43,25 @@ thing star 9.8 10.8
 thing star 11.5 15.9
 map
 ########################
-#..............#########
+#...............########
 #................#######
 #.................######
-####D#######.......#####
+####D########......#####
 CCCCoCCCCCCC##......####
 CmmmmmmmmmmC###......###
 CmmmmmmmmmmC####.....###
-CmmCCmmCCmmC#####.....##
-CmmCCmmCCmmC#####.....##
-CmmmmmmmmmmC######....##
-CmmmmmmmmmmC######....##
+CmmCCmmCCmmC#####....###
+CmmCCmmCCmmC######...###
+CmmmmmmmmmmC######...###
+CmmmmmmmmmmC######...###
 CCCCCFCCCCCCCCCCCCCEECCC
-#,,,,,,,,#CCCC,,,,,,,,CC
-#,,,,,,,,#CCCC,,,,,,,,CC
-#,,,,,,,,,,,,,,,,,,,,,CC
-###,,,,,,,,,,,,,,wwwwwCC
-#TTt,,,,,#CCCC,,,wwwwwCC
-#TTt,,,,,#CCCC,,,wwwwwCC
-#TTt,,,,,#CCCC,,,wwwwwCC
+#,,,,,,,,#CCCCwwwwwwwwCC
+#,,,,,,,,#CCCCwwwwwwwwCC
+#,,,,,,,,,,,,,wwwwwwwwCC
+###,,,,,,,,,,,wwwwwwwwCC
+###,,,,,,#CCCCwwwwwwwwCC
+#TTt,,,,,#CCCCwwwwwwwwCC
+#TTt,,,,,#CCCCwwwwwwwwCC
 ##########CCCCCCCCCCCCCC
 ##########CCCCCCCCCCCCCC
 ##########CCCCCCCCCCCCCC

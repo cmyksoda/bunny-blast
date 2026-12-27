@@ -69,18 +69,6 @@ both:
     tax
 .endmacro
 
-; For the columns beside this one. X = col
-.macro REMEMBER
-    lda new
-    sta colnew,x
-    lda wdp+1
-    sta colhi,x
-    lda wdp
-    sta collo,x
-    lda uu
-    sta colplace,x
-.endmacro
-
 ; A whole one, then the floor before it and the ceiling
 strip_wall:
     FIND_STRIP
@@ -193,15 +181,6 @@ strip_part:
     lda part_hi-ROW0,y
     sta jv+1
     ldx col
-    tya
-    sta colfrom,x
-    lda rto
-    sta colto,x
-    lda wabove
-    sta colabove,x
-    lda wbelow
-    sta colbelow,x
-    REMEMBER
     jmp (jv)
 
 ; One row after the other, until rto. All of a tile is wall here, also of those that show more of a ceiling
@@ -273,6 +252,8 @@ strip_flats:
     cpx #ROWEND
     bcs :+
     ldy cur
+    lda rpat,y
+    bmi strip_lines             ; water isn't like the ceiling
     lda lf,y
     sta lh
     lda fpal,y
@@ -299,6 +280,11 @@ strip_lines:
     lda wfloor
     sta colbelow,x
     REMEMBER
+    lda topy
+    bne :+
+    lda rend
+    sta colceil,x
+:
     lda toprow
     pha
     lda rend

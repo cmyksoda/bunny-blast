@@ -21,7 +21,7 @@ poses = [
         x * 256 + fx,
         y * 256 + fy,
         t * 16 + (fx > 128) * 8,
-        level.eye(x + fx / 256, y + fy / 256),
+        level.floor(x + fx / 256, y + fy / 256) + 48,
     )
     for x, y, fx, fy in spots
     for t in range(16)

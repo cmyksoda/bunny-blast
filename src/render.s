@@ -16,14 +16,31 @@ FLATFAR    = $C000 + 21 * 256   ; in every view angle's bank, after its other ta
 FLATCODE   = FLATFAR + FAR_LOGS
 
 ; What odd columns need to know about the walls beside them. Each row of tiles leaves most of its page free.
-colnew     = $6040              ; 0: nothing is in front of it, or it isn't one of the tables'
+colnew     = $6040              ; 0: it isn't one of the tables'
 colhi      = $6060              ; its `wdp`
 collo      = $6080
 colplace   = $60A0
 colfrom    = $60C0              ; rows that show it
-colto      = $60E0
+colto      = $60E0              ; 0: nothing is in front of it, and all of it shows
 colabove   = $6140              ; and what the tiles at its ends have beside them
 colbelow   = $6160
+colcur     = $6180              ; the sector before it
+colceil    = $61A0              ; first row under the ceiling, 0 if there is more than one
+
+; X = col
+.macro REMEMBER
+    lda new
+    sta colnew,x
+    lda wdp+1
+    sta colhi,x
+    lda wdp
+    sta collo,x
+    lda uu
+    sta colplace,x
+    lda cur
+    sta colcur,x
+.endmacro
+
 MAPN = $7400                    ; cells, row by row
 MAPT = MAPN + 576               ; the same cells, column by column
 
@@ -76,6 +93,18 @@ render_frame:
     lda #$FF                    ; no ray direction yet, and no wall
     sta octv
     sta wcol
+    lda theta                   ; walls along the map's axes
+    jsr lean_page
+    sta leanlo
+    lda wdp+1
+    sta leanhi
+    lda theta
+    clc
+    adc #64
+    jsr lean_page
+    sta leanlo+1
+    lda wdp+1
+    sta leanhi+1
     ldx #5
     lda posed
     beq @moved
@@ -113,23 +142,38 @@ render_frame:
     lda col
     cmp #COL_FIRST
     bcs @even
-    ; Then the ones between two different walls. A column of the same wall can be borrowed.
-    lda #0
-    sta nflat
+    ; Then the ones between two different walls, which need rays. Unless there isn't time for all of the
+    ; others: then those come first, halfway between their neighbors, which costs half as much.
+    ldx #0
+    stx nflat
+    stx rushed
+    lda ready
+    ora frozen
+    bne :+
+    ldy ticks
+    lda left
+    cmp roomy,y
+    bcc :+
+    inc rushed
+:
     ldx #COLUMNS_ODD-1
 @odd:
     stx odd
     ldy odds,x
     lda done,y
     bne @drawn
+    ldx #0
     lda colnew-1,y
-    beq @alone
+    beq :+
     cmp colnew+1,y
-    bne @alone
+    bne :+
     lda colhi-1,y
     cmp colhi+1,y
-    bne @alone
-    ldx nflat                   ; the others can wait
+    bne :+
+    inx                         ; the same wall on both sides
+:   cpx rushed
+    beq @now
+    ldx nflat                   ; the others wait
     tya
     sta flats,x
     inc nflat
@@ -138,9 +182,13 @@ render_frame:
     lda #0
     sta done,y
     beq @next
-@alone:
+@now:
     sty col
+    txa
+    bne :+
     jsr odd_column
+    jmp @next
+:   jsr quick_column
 @next:
     ldx odd
     dex
@@ -192,6 +240,21 @@ odds:
 COLUMNS_ODD = * - odds
 .assert COLUMNS_ODD * 2 = COL_LAST - COL_FIRST + 1, error
 
+; Always the second kind of those below
+quick_column:
+    dec left
+    .ifndef PATIENT
+    lda ticks
+:   cmp #TICKS*3-1
+    bcc :+
+    sbc #TICKS
+    bcs :-
+:   tax
+    jmp late_column
+    .else
+    jmp whole_column
+    .endif
+
 ; The column `col`, or in a busy view that is running late, the wall of the one to its left with a
 ; floor of its own. X = ticks for `late_column`.
 odd_column:
@@ -218,6 +281,7 @@ odd_column:
     bcs late_column
     .endif
 @full:
+whole_column:
     lda #0
     sta wcol
     jmp column
@@ -229,25 +293,152 @@ late_column:
     sta exact,y
     lda zbuf-1,y
     sta zbuf,y
-    cpx #LAST_TICK              ; about to miss the video frame: borrow the floor as well
+    cpx #LAST_TICK              ; about to miss the video frame: all of it is borrowed
+    bcc :+
+    lda left
+    cmp rush,x
+    bcc :+
     ldx #ROWEND
-    bcs :+
+    stx lim
+    jmp copy_column
+:   ldx colnew-1,y
+    beq @behind
+    lda colto-1,y
+    bne @behind
+    jsr halfway
+    bcs @behind
+    ; Nothing is in front of that wall, so this one can be whole.
+    jsr own_axes
+    ldx colcur-1,y
+    stx cur
+    lda fpal,x
+    eor wtint
+    sta wfloor
+    lda cpal,x
+    eor wtint
+    sta wceil
+    lda #0
+    sta bopen
+    sta topen
+    sta mixed
+    lda #ROW0
+    sta toprow
+    lda #ROWEND
+    sta botend
+    jmp to_strip
+
+@behind:                        ; its floor, ceiling, and wall are its own as far as that is known
+    ldy col
     ldx floortop-1,y
-:   stx lim
+    stx lim
+    jsr copy_column
+    ldy col
+    lda colceil-1,y
+    sta rfrom
+    ldx idx
+    lda left
+    cmp rush,x
+    bcs @wall
+    lda colnew-1,y
+    beq @wall
+    jsr halfway
+    bcs @wall
+    lda colabove-1,y
+    sta wabove
+    lda colbelow-1,y
+    sta wbelow
+    lda colfrom-1,y
+    sta toprow
+    lda colto-1,y
+    sta botend
+    ldx colcur-1,y
+    stx cur
+    CODEBANK STRIPS_BANK
+    jsr strip_part
+    CODEBANK DRAW_BANK
+@wall:
+    jsr own_axes
+    lda #STEPS_BANK
+    sta $5114
+    lda #ROW0
+    sta toprow
+    ldx lim
+    cpx #ROWEND
+    bcs @ceiling
+    lda floorlh-1,y
+    sta lh
+    lda floorpal-1,y
+    sta spal
+    lda #ROWEND
+    sta botend
+    lda floorceil-1,y
+    cmp #WET
+    bne :+
+    jsr wet_rows
+    jmp @ceiling
+:   cmp #ALONE
+    bne :+
+    jsr lone_rows
+    jmp @ceiling
+:   pha
+    and #$C0
+    sta cflip
+    txa                         ; the ceiling is done as far as this floor goes,
+    eor #$FF
+    clc
+    adc #ROW0 + ROWEND + 1
+    sta toprow
+    jsr both_rows
+    pla
+    and #LINED
+    beq @ceiling
+    dec toprow                  ; but where that ends there may be a line
+    ldy col
+    lda colceil-1,y
+    bne @ceiling
+    sta jv
+    lda toprow
+    sta jv+1
+    dey
+    lda (jv),y
+    iny
+    sta (jv),y
+    tya
+    clc
+    adc #31
+    tay
+    lda (jv),y
+    iny
+    sta (jv),y
+@ceiling:
+    ldy col
+    lda colceil-1,y
+    beq @done
+    lda rfrom
+    sta rend
+    cmp toprow
+    beq @done
+    bcc @done
+    ldx colcur-1,y
+    lda lc,x
+    sta lh
+    lda cpal,x
+    sta spal
+    jmp ceil_rows
+@done:
+    rts
+
+; Rows ROW0 to lim-1 of the column to the left
+copy_column:
     lda copies_lo-ROW0,x
     sta jv
     lda copies_hi-ROW0,x
     sta jv+1
     ldx col
-    jsr @copy
-    ldx idx
-    lda left
-    cmp rush,x
-    bcs :+
-    jsr halfway_wall
-:   ldx lim
-    cpx #ROWEND
-    bcs @done
+    jmp (jv)
+
+; What floors and ceilings need to know about this column. Leaves it in Y.
+own_axes:
     lda thbank
     sta $5114
     ldy col
@@ -261,62 +452,16 @@ late_column:
     lda (p_oct),y
     cmp octv
     beq :+
-    jsr new_octant
-:   lda #STEPS_BANK
-    sta $5114
-    lda floorlh-1,y
-    sta lh
-    lda floorpal-1,y
-    sta spal
-    lda #ROWEND
-    sta botend
-    ldx lim
-    lda floorceil-1,y
-    cmp #WET
-    bne :+
-    jmp wet_rows
-:   cmp #ALONE
-    beq @alone
-    pha
-    and #$C0
-    sta cflip
-    jsr both_rows
-    pla
-    and #LINED
-    beq @done
-    lda #ROW0 + ROWEND - 1      ; that one is borrowed again
-    sec
-    sbc lim
-    sta jv+1
-    lda #0
-    sta jv
-    ldy col
-    dey
-    lda (jv),y
-    iny
-    sta (jv),y
-    tya
-    clc
-    adc #31
-    tay
-    lda (jv),y
-    iny
-    sta (jv),y
-    rts
-@alone:
-    sta toprow                  ; so it stays alone
-    jmp floor_rows
-@copy:
-    jmp (jv)
-@done:
-    rts
+    jmp new_octant
+:   rts
 
-; Where the columns on both sides show the same wall behind other things, only those things are borrowed:
-; the wall is what lies halfway between them.
-halfway_wall:
+LOOSE = 16                      ; steps in scale that two columns may be apart for one in between
+
+; Do the columns on both sides show the same wall? Then `s` and `uu` lie halfway between theirs. Carry
+; set: no. Leaves the column in Y.
+halfway:
     ldy col
     ldx colnew-1,y
-    beq @no
     txa
     cmp colnew+1,y
     bne @no
@@ -332,8 +477,8 @@ halfway_wall:
     sec
     sbc zbuf+1,y
     clc
-    adc #SMOOTH
-    cmp #2*SMOOTH+1
+    adc #LOOSE
+    cmp #2*LOOSE+1
     bcs @no
     lda zbuf-1,y
     adc zbuf+1,y                ; carry is clear
@@ -350,18 +495,10 @@ halfway_wall:
     stx new
     jsr wall_colors
     ldy col
-    lda colabove-1,y
-    sta wabove
-    lda colbelow-1,y
-    sta wbelow
-    lda colfrom-1,y
-    sta toprow
-    lda colto-1,y
-    sta botend
-    CODEBANK STRIPS_BANK
-    jsr strip_part
-    CODEBANK DRAW_BANK
+    clc
+    rts
 @no:
+    sec
     rts
 
 .segment "STRIPS"               ; there is room
@@ -648,6 +785,7 @@ column:
     sta bopen
     sta topen
     sta colnew,y
+    sta colceil,y
     ldx home
     lda full,x
     eor #FULL
@@ -1016,6 +1154,11 @@ floor_rows:
     ldy cur
     lda rpat,y
     bmi wet_rows
+    lda toprow
+    .byte $2C                   ; skips the next instruction
+lone_rows:                      ; without the ceiling
+    lda #0
+    sta t0
     ldy lh
     lda fplaces,y
     ora col
@@ -1025,7 +1168,7 @@ floor_rows:
     lda botend
     cmp #ROWEND
     bne @early
-    lda toprow
+    lda t0
     cmp #ROW0
     bne @alone
     lda topen
@@ -1677,7 +1820,8 @@ exact_ceil:
     lda toprow
     cmp botend
     bcs :+
-    jmp wall
+    jsr wall
+    jmp remember_part
 :   rts
 
 slanted_wall:
@@ -1769,7 +1913,7 @@ slanted_wall:
     sta wcell
     lda col
     sta wcol
-    jmp to_strip
+    jmp open_strip
 
 beside:
     .byte 1, 1, 1
@@ -1814,7 +1958,7 @@ open_wall:
     sta wcol
     lda wfull
     bpl :+
-    jmp to_strip
+    jmp open_strip
 :   lda edist
     cmp wdist
     bne @measure
@@ -1838,7 +1982,7 @@ open_wall:
     lda full,x
     sta wfull
     bpl @measure
-    jmp to_strip
+    jmp open_strip
 @measure:
     lda edist
     sta wdist
@@ -1878,14 +2022,16 @@ new_strip:
     lda #0
     rol
     eor wmode
-    lsr
-    lda theta
-    bcc :+
-    adc #63
-:   jmp @turned
+    tax
+    lda leanlo,x
+    sta wdp
+    lda leanhi,x
+    sta wdp+1
+    rts
 @slanted:
     lda wturn
-@turned:
+; Leans of walls that the view is turned to by angle A
+lean_page:
     and #127
     lsr
     ror wdp                     ; angle * 32
@@ -1914,6 +2060,11 @@ wall_colors:
 ownpal:
     .byte OWN0, OWN1
 
+open_strip:
+    ldx col
+    REMEMBER
+    lda #0
+    sta colto,x
 to_strip:
     CODEBANK STRIPS_BANK
     jmp strip_wall
@@ -2215,6 +2366,11 @@ roofed_wall:
     cmp rfrom
     bcc :+
     jmp exact_ceil              ; a line is in the way
+:   lda topy
+    bne :+
+    ldx col
+    lda rfrom
+    sta colceil,x
 :   ldx cur
     lda lc,x
     sta lh
@@ -2232,7 +2388,24 @@ roofed_wall:
 :   lda #C_WALL
     ora wpal
     sta exv
-    jmp below_strip
+    jsr below_strip
+
+; For the columns beside this one: rows rfrom to rto-1 show this wall. Leaves carry set.
+remember_part:
+    lda rfrom
+    cmp rto
+    beq :+
+    ldx col
+    sta colfrom,x
+    lda rto
+    sta colto,x
+    lda wabove
+    sta colabove,x
+    lda wbelow
+    sta colbelow,x
+    REMEMBER
+    sec
+:   rts
 
 ; Its plain tile, by haze. Keeps X.
 wall_tile:

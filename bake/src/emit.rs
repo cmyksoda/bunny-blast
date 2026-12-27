@@ -587,7 +587,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("DISTANCES", strips::DISTANCES),
         ("STRIP_TALL", strips::TALL as usize),
         ("STRIP_EYE", strips::EYE as usize),
-        ("FLOAT", FLOAT as usize),
         ("WATERS", WATERS),
         ("OWN0", (decor::own(0) << 6 ^ strips::PALETTE_FLIP) as usize),
         ("OWN1", (decor::own(1) << 6 ^ strips::PALETTE_FLIP) as usize),

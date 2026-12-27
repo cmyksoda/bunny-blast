@@ -198,6 +198,9 @@ drift:    .res 1        ; how far the water has moved, in half units of its patt
 wetu:     .res 1        ; the camera's place in that
 wetv:     .res 2
 wet:      .res 1        ; nonzero: there is some in view
+leanlo:   .res 2        ; `wdp` of walls along the map's axes
+leanhi:   .res 2
+rushed:   .res 1        ; 1: there isn't time for a ray in every odd column
 shift:    .res 1        ; lines the view is scrolled by, 0 to 4
 shown:    .res 1        ; its first line in the tile map
 bobbed:   .res 1        ; the scroll of the next picture
