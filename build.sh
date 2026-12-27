@@ -6,8 +6,9 @@ out=${OUT:-project-data/build}
 level=${LEVEL:-levels/bunny-parlor.txt}
 mkdir -p $out
 cargo build --release --quiet --manifest-path bake/Cargo.toml
-if [ ! -f $out/chr.bin ] || [ project-data/target/release/bake -nt $out/chr.bin ] || [ $level -nt $out/chr.bin ]; then
+if [ ! -f $out/chr.bin ] || [ project-data/target/release/bake -nt $out/chr.bin ] || ! cmp -s $level $out/level.txt; then
     project-data/target/release/bake cart $level $out > $out/bake.log
+    cp $level $out/level.txt
 fi
 ca65 -g $ASFLAGS -I src --bin-include-dir $out -I $out -o $out/longshot.o src/main.s
 ld65 -C src/cart.cfg -Ln $out/longshot.lbl -m $out/longshot.map -o $out/longshot.nes $out/longshot.o

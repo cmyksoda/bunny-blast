@@ -9,8 +9,7 @@ solid C icecream
 open  . 32 128 tiles/strawberry lamps/lavender   butter
 open  , 32 128 tiles/lavender   lamps/strawberry butter
 open  w 32 128 water/mint       lamps/strawberry lavender
-open  t 48 128 tiles/butter     lamps/strawberry icecream
-open  T 64 128 tiles/strawberry lamps/strawberry icecream
+open  T 56 128 tiles/butter     lamps/strawberry icecream
 open  m 32 128 tiles/mint       lamps/butter     lavender
 # A low passage
 open  o 32 112 tiles/mint       lamps/butter     icecream
@@ -60,8 +59,8 @@ CCCCCFCCCCCCCCCCCCCEECCC
 #,,,,,,,,,,,,,wwwwwwwwCC
 ###,,,,,,,,,,,wwwwwwwwCC
 ###,,,,,,#CCCCwwwwwwwwCC
-#TTt,,,,,#CCCCwwwwwwwwCC
-#TTt,,,,,#CCCCwwwwwwwwCC
+#TTT,,,,,#CCCCwwwwwwwwCC
+#TTT,,,,,#CCCCwwwwwwwwCC
 ##########CCCCCCCCCCCCCC
 ##########CCCCCCCCCCCCCC
 ##########CCCCCCCCCCCCCC
