@@ -269,7 +269,7 @@ slant_face:
     bcs :+
     eor #$FF
 :   sta uu
-    lda #0
+    lda #$80
     sta umode
     rts
 

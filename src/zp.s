@@ -47,7 +47,7 @@ kp:       .res 2        ; its rises by screen y / 4
 edist:    .res 1        ; distance class of lines here
 lh:       .res 1        ; log height of the flat being drawn
 uu:       .res 1
-umode:    .res 1        ; nonzero: uu not worked out yet
+umode:    .res 1        ; 1: across the ray's lesser axis, $80: slanted
 wtile:    .res 1
 ; cut cells and their slanted lines
 octv:     .res 1        ; ray octant, bit 7: the floor pattern's v runs backward
@@ -103,13 +103,28 @@ rfrom:    .res 1        ; rows to fill
 rend:     .res 1
 exv:      .res 1
 ; the wall being drawn
-side:     .res 1        ; class of its scale across the screen
 style:    .res 1        ; 0: boards, 1: stripes
 wpal:     .res 1
 wstate:   .res 1        ; what shows in this column
 baseset:  .res 1        ; sets of its lines
 moldset:  .res 1
 railset:  .res 1
+; what columns of the same wall share
+again:    .res 1        ; bit 7 clear: this column shows the wall of the one two back
+wcol:     .res 1        ; last column that did
+wlog:     .res 1        ; log of its distance
+wnew:     .res 1
+wcur:     .res 1
+woct:     .res 1
+wmode:    .res 1
+wdist:    .res 1
+wgrade:   .res 1
+wrise:    .res 3        ; its base, molding, and rail: rise, and what a height needs for rows
+wfirst:   .res 3
+wlast:    .res 3
+fmin:     .res 1        ; how far into its cell the camera is on the ray's lesser axis
+majback:  .res 1
+minback:  .res 1
 tile:     .res 1        ; above the rail and below it
 tilelow:  .res 1
 exup:     .res 1
@@ -177,6 +192,7 @@ floortop: .res 32       ; first row of the nearest floor by column, its log heig
 floorlh:  .res 32
 floorpal: .res 32
 flats:    .res 16
+done:     .res 32       ; nonzero: this odd column is drawn already
 marks:    .res 32       ; nonzero: something in this column's wall that shouldn't be there twice
 nsec:     .res 1
 frames:   .res 2

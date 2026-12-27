@@ -83,7 +83,35 @@ struct Face {
     /// log of the ray's direction across the face
     la: u8,
     u: u8,
+    /// Which wall this is, unless its line is slanted
+    plane: Option<Plane>,
 }
+
+/// Two columns with the same one of these, two apart, have the same wall between them.
+#[derive(Clone, Copy, PartialEq)]
+struct Plane {
+    /// Log of its distance: the scale without the ray's direction
+    log: u8,
+    cur: u8,
+    new: u8,
+    /// Gridline across the ray's lesser axis
+    minor: bool,
+    oct: u8,
+}
+
+/// What neighboring columns of a wall share
+#[derive(Clone, Copy)]
+struct Run {
+    plane: Plane,
+    dist: usize,
+    kappa: usize,
+    grade: u8,
+    /// Rises of its three lines, once one of the columns shows them
+    rise: [Option<u8>; 3],
+}
+const BASE: usize = 0;
+const MOLDING: usize = 1;
+const RAIL_LINE: usize = 2;
 
 struct Column<'a> {
     t: &'a Tables,
@@ -97,6 +125,10 @@ struct Column<'a> {
     top_y: i32,
     top_row: i32,
     top: Option<Edge>,
+    /// The wall two columns ago
+    last: Option<Run>,
+    /// Set while a wall with nothing in front of it is drawn
+    run: Option<Run>,
 }
 
 /// S or another sum that must carry, since the second term is stored negative.
@@ -117,12 +149,20 @@ impl Column<'_> {
         self.t.steps[kappa * STEP_ROWS + (y.clamp(0, 159) >> 2) as usize]
     }
 
-    fn line(&self, combo: usize, y: i32, f: Face, pal: u8) -> Edge {
-        let dist = self.t.edge_dist[f.s as usize] as usize;
+    fn line(&mut self, combo: usize, y: i32, f: Face, pal: u8) -> Edge {
+        let dist = self.run.map_or(self.t.edge_dist[f.s as usize] as usize, |r| r.dist);
         let (up, down) = paint::reach(combo, dist);
-        let mut rise = self.rise(f.kappa, y);
+        let mut rise = self.rise(self.run.map_or(f.kappa, |r| r.kappa), y);
         if dist >= FAR_DIST {
             rise = rise.clamp((LEVEL - GENTLE) as u8, (LEVEL + GENTLE) as u8);
+        }
+        if let Some(run) = &mut self.run {
+            let kind = match combo {
+                RAIL_BOARDS.. => RAIL_LINE,
+                MOLDING_PLAIN.. => MOLDING,
+                _ => BASE,
+            };
+            rise = *run.rise[kind].get_or_insert(rise);
         }
         let row = |v: i32| self.t.row_of[v as usize] as i32;
         Edge {
@@ -227,7 +267,8 @@ impl Column<'_> {
     /// Haze level and grade of a face
     fn haze(&self, f: Face) -> (u8, u8) {
         let lean = self.t.lean[f.kappa];
-        (self.t.level[f.s as usize] << 4, self.t.grade[(lean | f.s >> 4) as usize])
+        let grade = self.t.grade[(lean | f.s >> 4) as usize];
+        (self.t.level[f.s as usize] << 4, self.run.map_or(grade, |r| r.grade))
     }
 
     fn step_look(&self, f: Face) -> Look {
@@ -301,6 +342,13 @@ impl Column<'_> {
         let far = (f.s as usize) < S_FAR;
         let last = b.solid || far;
         let thin = if last { 0 } else { THIN };
+        if let (true, 160, 0, Some(plane)) = (b.solid && !far, self.bot_y, self.top_y, f.plane) {
+            let dist = self.t.edge_dist[f.s as usize] as usize;
+            let same = self.last.filter(|r| r.plane == plane && r.dist == dist);
+            let grade = self.haze(f).1;
+            let fresh = Run { plane, dist, kappa: f.kappa, grade, rise: [None; 3] };
+            self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
+        }
         let pal = |m: Mat| m.pal << 6;
         let riser = if far { 0 } else { pal(b.riser) };
         let boards = b.riser.pat == 0;
@@ -467,128 +515,206 @@ pub fn render(t: &Tables, map: &Map, pose: Pose) -> Frame {
         lh: [0; COLS * ROWS],
         ends: [0; COLS],
     };
-    let th = &t.theta[pose.theta as usize * 256..][..256];
-    let scale = |n: usize, f: usize| if n < GRIDLINES { t.logs[n * 256 + f] } else { 0 };
-    for c in VIEW {
-        let oct = th[T_OCT + c];
-        let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
-        let m = th[T_M + c] as i32;
-        let toward = |p: i32, neg: bool| if neg { 255 - (p & 255) } else { p & 255 };
-        let (fx, fy) = (toward(pose.x, neg_x), toward(pose.y, neg_y));
-        let (fmaj, fmin) = if y_major { (fy, fx) } else { (fx, fy) };
-        let (mut cx, mut cy) = (pose.x >> 8, pose.y >> 8);
-        let cur = map.sector_at(pose.x, pose.y);
-        let mut col = Column {
+    let mut done = [false; COLS];
+    let mut last = None;
+    for c in VIEW.rev().filter(|c| c % 2 == 0) {
+        let seen = cast(t, map, pose, &mut frame, c, last);
+        last = seen.map(|s| s.run);
+        if let Some(seen) = seen.filter(|s| s.again) {
+            between(t, map, pose, &mut frame, c + 1, seen);
+            done[c + 1] = true;
+        }
+    }
+    for c in VIEW.filter(|c| c % 2 == 1 && !done[*c]) {
+        cast(t, map, pose, &mut frame, c, None);
+    }
+    frame
+}
+
+/// What a column that ends in a wall with nothing in front of it leaves for the next ones
+#[derive(Clone, Copy)]
+struct Seen {
+    run: Run,
+    /// The column before last showed the same wall.
+    again: bool,
+    /// Gridlines crossed on the way to it, on its axis
+    lines: usize,
+}
+
+impl<'a> Column<'a> {
+    fn new(t: &'a Tables, pose: Pose, frame: &'a mut Frame, c: usize) -> Column<'a> {
+        let th = &t.theta[pose.theta as usize * 256..][..256];
+        Column {
             t,
             c,
             th,
             pose,
-            frame: &mut frame,
+            frame,
             bot_y: 160,
             bot_row: ROWS as i32 - 1,
             bot: None,
             top_y: 0,
             top_row: 0,
             top: None,
-        };
-        // Screen-right orientation of u on x- and y-faces.
-        let (flip_x, flip_y) = (neg_x, !neg_y);
-        let mut acc = fmin + ((m * (255 - fmaj)) >> 8);
-        let (mut n_maj, mut n_min) = (0usize, 0usize);
-        let (maj_neg, min_neg) = if y_major { (neg_y, neg_x) } else { (neg_x, neg_y) };
-        let mut window = if maj_neg { 23 } else { 0 } + if min_neg { 216 } else { 0 };
-        // One face: x-face when `x_face`, at gridline n, u coordinate along the face.
-        let cur_cell = std::cell::Cell::new(cur);
-        // The slanted line of a cell, once the ray is known to meet it there
-        let slant = |col: &mut Column, cut: &Cut, hit: Hit, n_maj: usize| -> bool {
-            let turned = pose.theta.wrapping_sub(cut.normal) as usize;
-            let th2 = &t.theta[turned * 256..][..256];
-            let back = fmaj - hit.along;
-            let far = scale(n_maj - (back >= 0) as usize, (back & 255) as usize);
-            let s = add_neg(far, th[if y_major { T_LY } else { T_LX } + c]).unwrap_or(0);
-            let u = (hit.along * hit.pace as i32 >> 1) as u8;
-            let flip = (neg_x == neg_y) == y_major;
-            let u = if flip != hit.falling { !u } else { u };
-            let new = hit.into;
-            let face = Face { s, kappa: th2[T_KX + c] as usize, la: th2[T_LX + c], u };
-            let done = col.event(map, cur_cell.get(), new, face);
-            cur_cell.set(new);
-            done
-        };
-        // `near`: where the ray is across at the cell's near edge, inside it or not
-        let cross = |col: &mut Column,
-                     x_face: bool,
-                     n: usize,
-                     f: i32,
-                     coord: i32,
-                     near: i32,
-                     n_maj: usize,
-                     cx: i32,
-                     cy: i32|
-         -> bool {
-            let mut new = map.at(cx, cy);
-            let cur = cur_cell.get();
-            let mut inside = None;
-            if new >= CUT {
-                let cut = &map.cuts[(new - CUT) as usize];
-                let (first, hit) = meet(&cut.lie(oct & 7), near, m, 0);
-                new = first;
-                inside = hit.map(|h| (cut, h));
-            }
-            if new == cur {
-                return inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj));
-            }
-            let (l, k, flip) = if x_face { (T_LX, T_KX, flip_x) } else { (T_LY, T_KY, flip_y) };
-            let s = add_neg(scale(n, f as usize), th[l + c]).unwrap_or(0);
-            let u = if flip { !(coord as u8) } else { coord as u8 };
-            let face = Face { s, kappa: th[k + c] as usize, la: th[l + c], u };
-            let done = col.event(map, cur, new, face);
-            cur_cell.set(new);
-            done || inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj))
-        };
-        let home = map.at(cx, cy);
-        if home >= CUT {
-            let cut = &map.cuts[(home - CUT) as usize];
-            let (_, hit) = meet(&cut.lie(oct & 7), acc - m, m, fmaj + 1);
-            if hit.is_some_and(|hit| slant(&mut col, cut, hit, 0)) {
-                continue;
-            }
-        }
-        loop {
-            if acc >= 256 {
-                acc -= 256;
-                window += if min_neg { -24 } else { 24 };
-                if !(0..256).contains(&window) {
-                    let k = th[if y_major { T_KX } else { T_KY } + c] as usize;
-                    col.event(map, cur_cell.get(), 0, Face { s: 0, kappa: k, la: 0, u: 0 });
-                    break;
-                }
-                let back = acc * (65536 / m.max(1)).min(65535) >> 8;
-                let along = |neg: bool| if neg { back } else { 255 - back };
-                if y_major {
-                    cx += if neg_x { -1 } else { 1 }
-                } else {
-                    cy += if neg_y { -1 } else { 1 }
-                }
-                let coord = along(if y_major { neg_y } else { neg_x });
-                n_min += 1;
-                if cross(&mut col, y_major, n_min - 1, fmin, coord, acc - m, n_maj, cx, cy) {
-                    break;
-                }
-            }
-            if y_major {
-                cy += if neg_y { -1 } else { 1 }
-            } else {
-                cx += if neg_x { -1 } else { 1 }
-            }
-            let coord = if if y_major { neg_x } else { neg_y } { 255 - acc } else { acc };
-            n_maj += 1;
-            window += if maj_neg { -1 } else { 1 };
-            if cross(&mut col, !y_major, n_maj - 1, fmaj, coord, acc, n_maj, cx, cy) {
-                break;
-            }
-            acc += m;
+            last: None,
+            run: None,
         }
     }
-    frame
+}
+
+/// How far the camera is into its cell the way a column's ray goes: on the ray's main axis, then the
+/// other one
+fn inside(pose: Pose, oct: u8) -> (i32, i32) {
+    let toward = |p: i32, neg: bool| if neg { 255 - (p & 255) } else { p & 255 };
+    let (fx, fy) = (toward(pose.x, oct & 1 != 0), toward(pose.y, oct & 2 != 0));
+    if oct & 4 != 0 {
+        (fy, fx)
+    } else {
+        (fx, fy)
+    }
+}
+
+/// A column between two that show the same wall: no ray needed.
+fn between(t: &Tables, map: &Map, pose: Pose, frame: &mut Frame, c: usize, seen: Seen) {
+    let mut col = Column::new(t, pose, frame, c);
+    let Plane { log, cur, new, minor, oct } = seen.run.plane;
+    let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
+    let la = col.th[if y_major == minor { T_LX } else { T_LY } + c];
+    let m = col.th[T_M + c] as i32;
+    let (fmaj, fmin) = inside(pose, oct);
+    let u = if minor {
+        let away = seen.lines as i32 * 256 + 256 - fmin;
+        !(fmaj + (away * (65536 / m.max(1)).min(65535) >> 8)) as u8
+    } else {
+        (fmin + (m * (255 - fmaj) >> 8) + m * seen.lines as i32) as u8
+    };
+    let u = if (neg_x == neg_y) == y_major { !u } else { u };
+    let kappa = seen.run.kappa;
+    col.run = Some(seen.run);
+    col.event(map, cur, new, Face { s: log.wrapping_add(la), kappa, la, u, plane: None });
+}
+
+/// Sends a column's ray out and draws what it meets. `last`: the wall two columns ago
+fn cast(
+    t: &Tables,
+    map: &Map,
+    pose: Pose,
+    frame: &mut Frame,
+    c: usize,
+    last: Option<Run>,
+) -> Option<Seen> {
+    let scale = |n: usize, f: usize| if n < GRIDLINES { t.logs[n * 256 + f] } else { 0 };
+    let th = &t.theta[pose.theta as usize * 256..][..256];
+    let oct = th[T_OCT + c];
+    let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
+    let m = th[T_M + c] as i32;
+    let (fmaj, fmin) = inside(pose, oct);
+    let (mut cx, mut cy) = (pose.x >> 8, pose.y >> 8);
+    let cur = map.sector_at(pose.x, pose.y);
+    let mut col = Column::new(t, pose, frame, c);
+    col.last = last;
+    // Screen-right orientation of u on x- and y-faces.
+    let (flip_x, flip_y) = (neg_x, !neg_y);
+    let mut acc = fmin + ((m * (255 - fmaj)) >> 8);
+    let (mut n_maj, mut n_min) = (0usize, 0usize);
+    let (maj_neg, min_neg) = if y_major { (neg_y, neg_x) } else { (neg_x, neg_y) };
+    let mut window = if maj_neg { 23 } else { 0 } + if min_neg { 216 } else { 0 };
+    // One face: x-face when `x_face`, at gridline n, u coordinate along the face.
+    let cur_cell = std::cell::Cell::new(cur);
+    let lines = std::cell::Cell::new(0);
+    // The slanted line of a cell, once the ray is known to meet it there
+    let slant = |col: &mut Column, cut: &Cut, hit: Hit, n_maj: usize| -> bool {
+        let turned = pose.theta.wrapping_sub(cut.normal) as usize;
+        let th2 = &t.theta[turned * 256..][..256];
+        let back = fmaj - hit.along;
+        let far = scale(n_maj - (back >= 0) as usize, (back & 255) as usize);
+        let s = add_neg(far, th[if y_major { T_LY } else { T_LX } + c]).unwrap_or(0);
+        let u = (hit.along * hit.pace as i32 >> 1) as u8;
+        let flip = (neg_x == neg_y) == y_major;
+        let u = if flip != hit.falling { !u } else { u };
+        let new = hit.into;
+        let face = Face { s, kappa: th2[T_KX + c] as usize, la: th2[T_LX + c], u, plane: None };
+        let done = col.event(map, cur_cell.get(), new, face);
+        cur_cell.set(new);
+        done
+    };
+    // `near`: where the ray is across at the cell's near edge, inside it or not
+    let cross = |col: &mut Column,
+                 x_face: bool,
+                 n: usize,
+                 f: i32,
+                 coord: i32,
+                 near: i32,
+                 n_maj: usize,
+                 cx: i32,
+                 cy: i32|
+     -> bool {
+        let mut new = map.at(cx, cy);
+        let cur = cur_cell.get();
+        let mut inside = None;
+        if new >= CUT {
+            let cut = &map.cuts[(new - CUT) as usize];
+            let (first, hit) = meet(&cut.lie(oct & 7), near, m, 0);
+            new = first;
+            inside = hit.map(|h| (cut, h));
+        }
+        if new == cur {
+            return inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj));
+        }
+        let (l, k, flip) = if x_face { (T_LX, T_KX, flip_x) } else { (T_LY, T_KY, flip_y) };
+        let s = add_neg(scale(n, f as usize), th[l + c]).unwrap_or(0);
+        let u = if flip { !(coord as u8) } else { coord as u8 };
+        let minor = x_face == y_major;
+        let plane = Plane { log: s.wrapping_sub(th[l + c]), cur, new, minor, oct };
+        let face = Face { s, kappa: th[k + c] as usize, la: th[l + c], u, plane: Some(plane) };
+        lines.set(n);
+        let done = col.event(map, cur, new, face);
+        cur_cell.set(new);
+        done || inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj))
+    };
+    let home = map.at(cx, cy);
+    if home >= CUT {
+        let cut = &map.cuts[(home - CUT) as usize];
+        let (_, hit) = meet(&cut.lie(oct & 7), acc - m, m, fmaj + 1);
+        if hit.is_some_and(|hit| slant(&mut col, cut, hit, 0)) {
+            return None;
+        }
+    }
+    loop {
+        if acc >= 256 {
+            acc -= 256;
+            window += if min_neg { -24 } else { 24 };
+            if !(0..256).contains(&window) {
+                let k = th[if y_major { T_KX } else { T_KY } + c] as usize;
+                col.event(map, cur_cell.get(), 0, Face { s: 0, kappa: k, la: 0, u: 0, plane: None });
+                break;
+            }
+            let back = acc * (65536 / m.max(1)).min(65535) >> 8;
+            let along = |neg: bool| if neg { back } else { 255 - back };
+            if y_major {
+                cx += if neg_x { -1 } else { 1 }
+            } else {
+                cy += if neg_y { -1 } else { 1 }
+            }
+            let coord = along(if y_major { neg_y } else { neg_x });
+            n_min += 1;
+            if cross(&mut col, y_major, n_min - 1, fmin, coord, acc - m, n_maj, cx, cy) {
+                break;
+            }
+        }
+        if y_major {
+            cy += if neg_y { -1 } else { 1 }
+        } else {
+            cx += if neg_x { -1 } else { 1 }
+        }
+        let coord = if if y_major { neg_x } else { neg_y } { 255 - acc } else { acc };
+        n_maj += 1;
+        window += if maj_neg { -1 } else { 1 };
+        if cross(&mut col, !y_major, n_maj - 1, fmaj, coord, acc, n_maj, cx, cy) {
+            break;
+        }
+        acc += m;
+    }
+    let run = col.run?;
+    Some(Seen { run, again: last.is_some_and(|l| l.plane == run.plane), lines: lines.get() })
 }

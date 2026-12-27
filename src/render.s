@@ -62,28 +62,36 @@ render_frame:
     ora #$80 | B_THETA
     sta thbank
     CODEBANK DRAW_BANK
-    lda #$FF                    ; no ray direction yet
+    lda #$FF                    ; no ray direction yet, and no wall
     sta octv
-    ; Every other column first
+    sta wcol
+    ; Every other column first, and those between two that show the same wall
+    lda #COLUMNS_ODD
+    sta left
     lda #COL_LAST-1
     sta col
 @even:
+    lda #$80
+    sta again
     jsr column
-    dec col
+    bit again
+    bmi :+
+    jsr between
+:   dec col
     dec col
     lda col
     cmp #COL_FIRST
     bcs @even
     ; Then the ones where a borrowed wall would show: next to a seam, a stripe's edge or a heart, or
     ; between walls that aren't equally far away.
-    lda #COLUMNS_ODD
-    sta left
     lda #0
     sta nflat
     ldx #COLUMNS_ODD-1
 @odd:
     stx odd
     ldy odds,x
+    lda done,y
+    bne @drawn
     lda marks-1,y
     ora marks+1,y
     bne @steep
@@ -100,6 +108,10 @@ render_frame:
     sta flats,x
     inc nflat
     bne @next
+@drawn:
+    lda #0
+    sta done,y
+    beq @next
 @steep:
     sty col
     jsr odd_column
@@ -151,6 +163,8 @@ odd_column:
     cmp hurry,x
     bcs late_column
 @full:
+    lda #0
+    sta wcol
     jmp column
 
 late_column:
@@ -460,7 +474,20 @@ new_octant:
     sta raycode
     lda octants+1,x
     sta raycode+1
+    lda majbacks,x
+    sta majback
+    lda majbacks+1,x
+    sta minback
+    lda fmins,x
+    tax
+    lda 0,x
+    sta fmin
     rts
+
+majbacks:                       ; does the ray go backward on its main axis, and on the other one
+    .byte 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1
+fmins:
+    .byte fyp, 0, fyp, 0, fym, 0, fym, 0, fxp, 0, fxm, 0, fxp, 0, fxm, 0
 
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
@@ -1116,7 +1143,7 @@ last_haze:
     lda rowof,y
 .endmacro
 
-; jv = this face's part of the wall tables, by its scale across the screen. Y = `side`.
+; jv = this face's part of the wall tables. Y = its class, which stays.
 .macro WALL_TABLES
     lda sidepage,y
     sta jv+1
@@ -1142,11 +1169,11 @@ last_haze:
 :
 .endmacro
 
-; Everything about where on the face this column is: `uu` along it, and `side`, the class of its scale
-; across the screen
-.macro FIND_SIDE
+; `uu` = where along the face this column is
+.macro FIND_U
     lda umode
-    beq :+                      ; else acc / m, for the faces across the ray's lesser axis
+    lsr
+    bcc :+                      ; else acc / m, for the faces across the ray's lesser axis
     ldy m
     lda acc
     sta $5205
@@ -1161,16 +1188,19 @@ last_haze:
     adc t0
     eor uflip
     sta uu
-    lda #0
-    sta umode
-:   lda s
+:
+.endmacro
+
+; Y = class of the face's scale across the screen
+.macro FIND_SIDE
+    lda s
     clc
     adc la
     bcs :+
     lda #0
 :   lsr
     lsr
-    sta side
+    tay
 .endmacro
 
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
@@ -1179,11 +1209,20 @@ last_wall:
     ldy col
     lda s
     sta zbuf,y
-    FIND_SIDE
+    FIND_U
+    lda umode
+    bmi @partly                 ; slanted ones are on their own
+    lda topy
+    bne @partly
+    lda boty
+    cmp #160
+    bne @partly
+    jmp open_wall
+@partly:
     ldx new
     lda rpal,x
     sta wpal
-    ldy side
+    FIND_SIDE
     WALL_TABLES
     lda rpat,x
     sta style
@@ -1366,7 +1405,446 @@ last_wall:
 @wall:
     lda toprow
     cmp botend
-    bcc wall
+    bcs :+
+    jmp wall
+:   rts
+
+; A wall with nothing in front of it. When the column two back shows the same one, much of what was
+; worked out there still holds, and the column between them needs no ray.
+open_wall:
+    lda s
+    sec
+    sbc la
+    tax                         ; log of the wall's distance
+    lda col
+    clc
+    adc #2
+    cmp wcol
+    bne @other
+    cpx wlog
+    bne @other
+    lda new
+    cmp wnew
+    bne @other
+    lda cur
+    cmp wcur
+    bne @other
+    lda octv
+    cmp woct
+    bne @other
+    lda umode
+    cmp wmode
+    bne @other
+    sta again                   ; anything but the $80 that was in there
+    lda col
+    sta wcol
+    lda edist
+    cmp wdist
+    beq shared_wall
+    bne @measure
+@other:
+    stx wlog
+    lda new
+    sta wnew
+    lda cur
+    sta wcur
+    lda octv
+    sta woct
+    lda umode
+    sta wmode
+    lda col
+    sta wcol
+@measure:
+    lda edist
+    sta wdist
+    ldx new
+    lda rpal,x
+    sta wpal
+    lda rpat,x
+    sta style
+    lda s
+    lsr
+    lsr
+    lsr
+    lsr
+    ldy kface
+    ora leanof,y
+    tay
+    lda gradeof,y
+    ora wpal
+    sta wgrade
+    lda #$FF                    ; no line of it seen yet
+    sta wrise
+    sta wrise+1
+    sta wrise+2
+; The same, with all that known already
+shared_wall:
+    FIND_SIDE
+    WALL_TABLES
+    ldx s
+    lda levelof,x
+    sta tile
+    lda wgrade
+    sta exup
+    sta exlow
+    lda style
+    beq @boards
+    lda stripesbank,y
+    sta $5114
+    lda uu
+    and #127
+    tay
+    lda (jv),y
+    sta wstate
+    ldx tile
+    stx tilelow
+    and #15
+    eor tile
+    sta tile
+    lda wstate
+    and #7
+    ldx col
+    sta marks,x
+    lda wstate
+    cmp #16
+    bcc :+
+    lda exup
+    adc #W_NARROW - W_STRIPES - 1
+    sta exup
+:   lda jv+1
+    ora #$10
+    sta jv+1
+    lda (jv),y
+    clc
+    adc wdist
+    adc #MOLDING_STRIPES*DISTS
+    sta moldset
+    adc #(RAIL_STRIPES-MOLDING_STRIPES)*DISTS
+    sta railset
+    lda #BASE_PLAIN*DISTS
+    adc wdist
+    sta baseset
+    jmp @lines
+@boards:
+    lda exup
+    sec
+    sbc #W_STRIPES - W_BOARDS
+    sta exlow
+    adc #W_SEAMS - W_BOARDS - 1
+    sta exup
+    lda boardsbank,y
+    sta $5114
+    lda uu
+    and #63
+    tay
+    lda (jv),y
+    eor tile
+    sta tile
+    sta tilelow
+    tya
+    ora #64
+    tay
+    lda (jv),y
+    ldx col
+    sta marks,x
+    clc
+    adc wdist
+    adc #BASE_BOARDS*DISTS
+    sta baseset
+    adc #(RAIL_BOARDS-BASE_BOARDS)*DISTS
+    sta railset
+    lda #MOLDING_PLAIN*DISTS
+    adc wdist
+    sta moldset
+    FIND_HEART
+@lines:
+    lda #STEPS_BANK
+    sta $5114
+
+    ldx cur
+    lda lf,x
+    beq @nofloor
+    sta lh
+    clc
+    adc s
+    LOOKUP expf
+    cmp #160
+    bcs @nofloor
+    sta ey
+    lda fpal,x
+    sta spal
+    ldx #0
+    lda wrise
+    bpl :+
+    jsr new_line
+:   lda ey
+    clc
+    adc wlast
+    tay
+    ldx rowof,y
+    inx
+    stx lim
+    cpx #ROWEND
+    bcs :+
+    jsr floor_rows
+:   lda ey
+    clc
+    adc wfirst
+    tay
+    ldx rowof,y
+    stx botend
+    lda wrise
+    sta erise
+    lda baseset
+    sta eset
+    lda wpal
+    sta epa
+    lda spal
+    sta epb
+    jsr edge_rows
+@nofloor:
+
+    ldx cur
+    lda lc,x
+    beq @noceil
+    sta lh
+    clc
+    adc s
+    LOOKUP expc
+    beq @noceil
+    sta ey
+    lda cpal,x
+    sta spal
+    ldx #1
+    lda wrise+1
+    bpl :+
+    jsr new_line
+:   lda ey
+    clc
+    adc wfirst+1
+    tay
+    lda rowof,y
+    cmp botend
+    bcc :+
+    lda botend
+:   sta rend
+    cmp #ROW0
+    beq :+
+    jsr ceil_rows
+:   lda ey
+    clc
+    adc wlast+1
+    tay
+    ldx rowof,y
+    inx
+    cpx botend
+    bcc :+
+    ldx botend
+:   stx lim
+    stx toprow
+    ldx rend
+    cpx lim
+    bcs @noceil
+    lda wrise+1
+    sta erise
+    lda moldset
+    sta eset
+    lda spal
+    sta epa
+    lda wpal
+    sta epb
+    jsr edge_rows
+@noceil:
+    lda toprow
+    cmp botend
+    bcc :+
+    rts
+
+:   ldx cur
+    lda eye
+    clc
+    sbc fh,x
+    bcc @above
+    sbc #RAIL - 1
+    beq @above
+    bcc @above
+    tay
+    lda logt,y
+    clc
+    adc s
+    LOOKUP expf
+    jmp @found
+@above:
+    lda fh,x
+    clc
+    adc #RAIL
+    jsr project
+@found:
+    cmp #160
+    bcc :+
+    jmp wall_top                ; below the screen
+:   sta ey
+    ldx #2
+    lda wrise+2
+    bpl :+
+    jsr new_line
+:   lda wrise+2
+    sta erise
+    lda railset
+    sta eset
+    lda ey
+    clc
+    adc wfirst+2
+    tay
+    lda rowof,y
+    sta elo
+    lda ey
+    clc
+    adc wlast+2
+    tay
+    ldx rowof,y
+    inx
+    jmp wall_bands
+
+; Line X of this wall is on the screen for the first time, at `ey`: its rise, and what to add to a
+; height for its first and last row
+new_line:
+    lda ey
+    lsr
+    lsr
+    tay
+    lda (kp),y
+    tay
+    lda wdist
+    cmp #FAR_DIST
+    bcc :+
+    lda gentle,y
+    tay
+:   sty wrise,x
+    lda linesets,x
+    clc
+    adc wdist
+    stx t1
+    tax
+    lda lastadd,y
+    adc reachdown,x             ; carry is clear
+    sta t0
+    lda firstadd,y
+    sbc reachup,x               ; the table has one more, for this carry
+    ldx t1
+    sta wfirst,x
+    lda t0
+    sta wlast,x
+    rts
+; All sets of one of those reach equally far.
+linesets:
+    .byte BASE_PLAIN*DISTS, MOLDING_PLAIN*DISTS, RAIL_BOARDS*DISTS
+
+; The column to the right of `col`, between two that show the same wall
+between:
+    inc col
+    lda thbank
+    sta $5114
+    ldy col
+    tya
+    ora #32
+    sta colx
+    lda (p_lu),y
+    sta lu
+    lda (p_lv),y
+    sta lv
+    lda (p_m),y
+    sta m
+    sta $5205
+    lda octn
+    cmp #8
+    lda #0
+    rol
+    eor wmode                   ; which of its axes the wall is across
+    bne @y
+    lda (p_lx),y
+    bcc @set                    ; always: nothing carried
+@y:
+    lda (p_ly),y
+@set:
+    sta la
+    clc
+    adc wlog
+    sta s
+    lda #STEPS_BANK
+    sta $5114
+    lda #ROWEND
+    sta botend
+    lda #ROW0
+    sta toprow
+    ldy my
+    lda wmode
+    bne @minor
+    ; on the main axis: fraction + m * (distance to the first gridline + lines beyond it)
+    lda mod24,y
+    ldx majback
+    beq :+
+    eor #$FF
+    clc
+    adc #24                     ; the window starts at column 23 then
+:   tax
+    dex
+    lda fmaj
+    eor #$FF
+    sta $5206
+    lda $5206
+    clc
+    adc fmin
+    stx $5206
+    clc
+    adc $5205
+    jmp @flip
+@minor:
+    ; the other one: distance / m
+    lda div24,y
+    ldx minback
+    beq :+
+    eor #$FF
+    clc
+    adc #10                     ; it starts at row 9
+:   tax
+    dex
+    lda #0
+    sec
+    sbc fmin
+    bcc :+
+    inx
+:   sta $5205
+    ldy m
+    lda invl,y
+    sta $5206
+    lda $5206
+    sta t0
+    lda invh,y
+    sta $5206
+    lda $5205
+    clc
+    adc t0
+    sta t0
+    stx $5205
+    lda invl,y
+    sta $5206
+    lda $5205
+    clc
+    adc t0
+    clc
+    adc fmaj
+    eor #$FF
+@flip:
+    eor uflip
+    sta uu
+    ldy col
+    lda s
+    sta zbuf,y
+    sta done,y
+    jsr shared_wall
+    dec left
+    dec col
     rts
 
 ; The open rows show the wall: two bands with a rail between them, maybe hearts at the top. Leaves
@@ -1434,7 +1912,7 @@ wall:
 @found:
     cmp #160
     bcc :+
-    jmp @upper                  ; below the screen
+    jmp wall_top                ; below the screen
 :   sta ny
     sta ey
     RISE_AT
@@ -1447,7 +1925,8 @@ wall:
     LAST_ROW
     tax
     inx
-    ; the band below
+; Its bands and rail. X = the row after the rail, elo = its first one.
+wall_bands:
     cpx toprow
     bcs :+
     ldx toprow
@@ -1477,7 +1956,7 @@ wall:
 :   lda elo
     cmp botend
     bcc :+
-@upper:
+wall_top:
     lda botend
 :   sta rend
     lda exup
@@ -1772,8 +2251,8 @@ edge_rows:
 
 ; State and hearts of a door
 find_heart:
+    FIND_U
     FIND_SIDE
-    ldy side
     WALL_TABLES
     lda boardsbank,y
     sta $5114

@@ -265,8 +265,8 @@ split_end:
 ; By ticks: with fewer columns than this left there is time for a whole one. The picture goes up at
 ; the end of the third video frame, 8,400 cycles after tick 13.
 hurry:
-    .res 10, 255
-    .byte 10, 5, 0, 0, 255
+    .res 9, 255
+    .byte 12, 6, 0, 0, 0, 255
 
 zone_lines:
     .byte ZONE_LINE + 40, ZONE_LINE + 80, VIEW_END
