@@ -99,8 +99,7 @@ lim:      .res 1
 rfrom:    .res 1        ; rows to fill
 rend:     .res 1
 rto:      .res 1
-ti:       .res 1        ; places of a row's tile and of its palette and bank
-li:       .res 1
+tlow:     .res 2        ; tp for rows below the horizon
 exv:      .res 1
 ; the wall being drawn
 wpal:     .res 1

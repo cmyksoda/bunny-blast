@@ -89,16 +89,6 @@ copybank:                       ; the code that copies them, for each design
 ; another height, a wall just stands deeper or higher in them. rfrom and rto = its rows.
 strip_part:
     FIND_STRIP
-    ldy strip_first,x
-    lda (tp),y
-    iny
-    sty ti
-    clc
-    adc shape
-    sta ap
-    lda shape+1
-    adc #0
-    sta ap+1
     lda strip_end,x
     cmp botend
     bcc :+
@@ -110,74 +100,95 @@ strip_part:
     lda toprow
 :   sta rfrom
     cmp rto
-    bcs @none
-    sec                         ; rows skipped at the top
-    sbc strip_top,x
-    pha
-    clc
-    adc ti
-    sta ti
-    pla
-    clc
-    adc strip_look,x
-    sta li
-    lda rto
-    sta lim
-    ldy rfrom
-    cpy #ROWMID
-    bcs @low
-    cmp #ROWMID + 1
     bcc :+
-    lda #ROWMID
-    sta lim
-:   lda ti
+    lda toprow                  ; none
+    sta rfrom
+    sta rto
+    rts
+:   ldy strip_first,x           ; palettes and banks of this part of the cell
+    lda (tp),y
+    clc
+    adc shape
+    sta ap
+    lda shape+1
+    adc #0
+    sta ap+1
+    ; from here on, a row of the screen is a place in both
+    lda ap
+    adc strip_look,x            ; carry is clear
+    bcc :+
+    inc ap+1
+:   sec
+    sbc strip_top,x
+    sta ap
+    bcs :+
+    dec ap+1
+:   lda strip_first,x           ; one less: its first byte isn't a tile
+    sec
+    adc tp
+    bcc :+
+    inc tp+1
+:   sec
+    sbc strip_top,x
+    sta tp
+    bcs :+
+    dec tp+1
+:   sta tlow                    ; below the horizon
+    lda tp+1
+    sta tlow+1
+    lda tp
     clc
     adc strip_upper,x
-    sta ti
-    stx t0
-    tya
-    tax
-    jsr @rows
-    cpx rto
-    bcs @done
-    ldy t0
-    lda ti
-    sec
-    sbc strip_upper,y
-    sta ti
-    lda rto
-    sta lim
-    jmp @rows
-@low:
-    tya
-    tax
-@rows:
-    stx rp+1
-    ldy ti
+    sta tp
+    bcc :+
+    inc tp+1
+:   ldy rfrom
+    lda part_lo-ROW0,y
+    sta jv
+    lda part_hi-ROW0,y
+    sta jv+1
+    ldx col
+    jmp (jv)
+
+; One row after the other, until rto. All of a tile is wall here, also of those that show more of a ceiling
+; or floor.
+    .repeat ROWEND - ROW0, r
+.ident(.sprintf("part%d", r)):
+    .if ROW0 + r = ROWMID
+    lda tlow
+    sta tp
+    lda tlow+1
+    sta tp+1
+    .endif
+    ldy #ROW0 + r
+    cpy rto
+    bcs .ident(.sprintf("out%d", r / 4))
     lda (tp),y
-    ldy col
-    sta (rp),y
-    ldy li
+    sta 256*(ROW0 + r),x
     lda (ap),y
-    cmp #$C0                    ; more of a ceiling or floor than of the wall, but here it is all wall
+    cmp #$C0
     bcc :+
     and #$3F
     ora wown
 :   eor flip
-    ldy colx
-    sta (rp),y
-    inc ti
-    inc li
-    inx
-    cpx lim
-    bcc @rows
-@done:
+    sta 256*(ROW0 + r) + 32,x
+    .if r .mod 4 = 3
+    .if r < 19
+    jmp :+
+    .endif
+.ident(.sprintf("out%d", r / 4)):
     rts
-@none:
-    lda toprow
-    sta rfrom
-    sta rto
-    rts
+:
+    .endif
+    .endrepeat
+part_lo:
+    .repeat ROWEND - ROW0, r
+    .byte <.ident(.sprintf("part%d", r))
+    .endrepeat
+part_hi:
+    .repeat ROWEND - ROW0, r
+    .byte >.ident(.sprintf("part%d", r))
+    .endrepeat
 
 .segment "CODE"
 copy_strip:
