@@ -114,6 +114,8 @@ struct Column<'a> {
     strips: Option<&'a Strips>,
     /// A floor or ceiling of another height was in the way.
     mixed: bool,
+    /// The floor being drawn is water.
+    wet: bool,
 }
 
 /// S or another sum that must carry, since the second term is stored negative.
@@ -191,7 +193,8 @@ impl Column<'_> {
             return self.put(row, Look::Plain { ceil, row: r as u8, lh }, pal);
         }
         let angle = ((self.pose.theta as usize + 32) & 63) * ANGLES / 64;
-        let place = self.t.height_class[lh as usize] as usize + self.c;
+        let class = if self.wet && !ceil { WATERS * 32 } else { self.t.height_class[lh as usize] as usize };
+        let place = class + self.c;
         let spreads = self.t.spreads(angle, r, place);
         let (px, py) = (self.pose.x as u8, self.pose.y as u8);
         let (cu, cv) = match self.quarter() {
@@ -277,25 +280,27 @@ impl Column<'_> {
     /// Crossing from sector `cur` into `new`. Returns true when the column is finished.
     fn event(&mut self, map: &Map, cur: u8, new: u8, f: Face) -> bool {
         let (a, b) = (*map.sector(cur), *map.sector(new));
+        self.wet = a.floor_mat.pat == WATER;
         let far = (f.s as usize) < S_FAR;
-        let last = b.solid || far;
+        let shut = b.shut() && !far;
+        let last = shut || far;
         let thin = if last { 0 } else { THIN };
         let open = self.bot_y == 160 && self.top_y == 0 && (self.full(&a) || !self.roofed(&a));
-        if let (true, true, Some(plane)) = (b.solid && !far, open, f.plane) {
+        if let (true, true, Some(plane)) = (shut, open, f.plane) {
             let dist = self.t.edge_dist[f.s as usize] as usize;
             let same = self.last.filter(|r| r.plane == plane && r.dist == dist);
             let grade = self.grade(f);
             let fresh = Run { plane, dist, kappa: f.kappa, grade, rise: [None; 3] };
             self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
         }
-        if let (true, Some(turn), Some(strips)) = (b.solid && !far && self.full(&a), f.turn, self.strips) {
+        if let (true, Some(turn), Some(strips)) = (shut && self.full(&a), f.turn, self.strips) {
             let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             // Behind a pool or over a step, all of it may still be in view.
             let top = self.top.map_or(self.top_row, |e| e.hi + 1);
             let end = self.bot.map_or(self.bot_row + 1, |e| e.lo);
             if !self.mixed || found.span.0 as i32 >= top && found.span.1 as i32 <= end {
                 self.frame.strip[self.c] = Some((f.s, turn));
-                self.strip(strips, &a, f, found);
+                self.strip(strips, &a, &b, f, found);
                 return true;
             }
         }
@@ -306,7 +311,7 @@ impl Column<'_> {
             let lh = self.lh(self.pose.eye - a.floor);
             let y = self.t.exp_floor[f.s as usize + lh as usize] as i32;
             if lh != 0 && y < self.bot_y - thin {
-                let kind = if b.solid && !far { BASE } else { 0 };
+                let kind = if shut { BASE } else { 0 };
                 self.fill_floor(lh, y, pal(a.floor_mat), kind, f);
             }
             if last {
@@ -317,21 +322,21 @@ impl Column<'_> {
                     self.resolve_bot(riser);
                     let e = self.line(NOSING, y.min(159), f, riser);
                     let from = (e.hi + 1).max(self.top_row);
-                    self.rows(self.step_look(f), from, self.bot_row, riser);
+                    self.side(f, &b, from, self.bot_row);
                     self.bot_row = self.bot_row.min(from - 1);
                     self.bot_y = y;
                     self.bot = Some(e);
                 }
             }
         }
-        if b.solid && !far && self.roofed(&a) && self.roofed_wall(&a, f, b.riser.pat as usize, riser) {
+        if shut && self.roofed(&a) && self.roofed_wall(&a, &b, f) {
             return true;
         }
         if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
             let lh = self.lh(a.ceil - self.pose.eye);
             let y = self.t.exp_ceil[f.s as usize + lh as usize] as i32;
             if lh != 0 && y > self.top_y + thin {
-                let kind = if b.solid && !far { MOLDING } else { CEILING };
+                let kind = if shut { MOLDING } else { CEILING };
                 self.fill_ceil(lh, y, pal(a.ceil_mat), kind, f);
             }
             if last {
@@ -342,7 +347,7 @@ impl Column<'_> {
                     self.resolve_top(riser);
                     let e = self.line(LINTEL, y, f, riser);
                     let to = (e.lo - 1).min(self.bot_row);
-                    self.rows(self.step_look(f), self.top_row, to, riser);
+                    self.side(f, &b, self.top_row, to);
                     self.top_row = self.top_row.max(to + 1);
                     self.top_y = y;
                     self.top = Some(e);
@@ -350,14 +355,14 @@ impl Column<'_> {
             }
         }
         if last {
-            if b.solid && !far {
+            if shut {
                 self.frame.strip[self.c] = f.turn.map(|t| (f.s, t));
             }
             self.frame.ends[self.c] = if far { 0 } else { f.s };
             if far {
                 self.rows(Look::Haze, self.top_row, self.bot_row, 0);
             } else if self.top_row <= self.bot_row {
-                self.wall(f, b.riser.pat as usize, riser);
+                self.wall(f, &b);
             }
             return true;
         }
@@ -378,11 +383,12 @@ impl Column<'_> {
 
     /// The open rows show such a wall and the ceiling over it. False: a line that waits is in the way, or
     /// nothing is open.
-    fn roofed_wall(&mut self, a: &Sector, f: Face, design: usize, pal: u8) -> bool {
+    fn roofed_wall(&mut self, a: &Sector, b: &Sector, f: Face) -> bool {
         let (Some(turn), Some(strips), true) = (f.turn, self.strips, self.top_row <= self.bot_row) else {
             return false;
         };
-        let found = strips.find(f.s, turn, self.c, f.u, design);
+        let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
+        let pal = b.riser.pal << 6;
         let (top, end) = (found.span.0 as i32, found.span.1 as i32);
         let (mut from, mut to) = (top.max(self.top_row), end.min(self.bot_row + 1));
         if from >= to {
@@ -398,7 +404,7 @@ impl Column<'_> {
             self.flat(true, self.lh(a.ceil - self.pose.eye), row, beside);
         }
         for row in from..to {
-            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { beside } else { pal });
+            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { beside } else { pal }, b.tint());
         }
         self.rows(self.step_look(f), to, self.bot_row, pal);
         self.frame.strip[self.c] = Some((f.s, turn));
@@ -413,12 +419,12 @@ impl Column<'_> {
     }
 
     /// A wall from the tables, then the floor before it and the ceiling, with lines that still wait there
-    fn strip(&mut self, strips: &Strips, a: &Sector, f: Face, found: strips::Found) {
+    fn strip(&mut self, strips: &Strips, a: &Sector, b: &Sector, f: Face, found: strips::Found) {
         self.frame.ends[self.c] = f.s;
         let (floor, ceil) = (a.floor_mat.pal << 6, a.ceil_mat.pal << 6);
         let (from, to) = (found.span.0 as i32, found.span.1 as i32);
         for row in from..to {
-            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { ceil } else { floor });
+            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { ceil } else { floor }, b.tint());
         }
         let first = std::mem::replace(&mut self.top_row, to);
         self.resolve_bot(floor);
@@ -434,25 +440,39 @@ impl Column<'_> {
     }
 
     /// `beside`: palette of what shows more than the wall in some of its tiles
-    fn strip_row(&mut self, strips: &Strips, found: &strips::Found, row: i32, beside: u8) {
+    fn strip_row(&mut self, strips: &Strips, found: &strips::Found, row: i32, beside: u8, tint: u8) {
         let (tile, bank) = found.row(row as usize);
         let pal = match (strips.data[bank] ^ strips::PALETTE_FLIP) >> 6 {
             strips::BESIDE => beside,
-            own => own << 6,
+            own => (own ^ tint) << 6,
         };
         self.put(row, Look::Strip { tile: tile as u32, bank: bank as u32, flip: found.flip }, pal);
+    }
+
+    /// Rows of a step's side or a lintel's: a piece of the wall it is styled as, or one color
+    fn side(&mut self, f: Face, b: &Sector, from: i32, to: i32) {
+        if !b.styled {
+            return self.rows(self.step_look(f), from, to, b.riser.pal << 6);
+        }
+        let open = (self.top_row, self.bot_row);
+        (self.top_row, self.bot_row) = (from, to);
+        if from <= to {
+            self.wall(f, b);
+        }
+        (self.top_row, self.bot_row) = open;
     }
 
     /// The open rows between floor and ceiling show a wall. The tables hang from the eye, not from the
     /// floor: seen from another height, a wall just stands deeper or higher in them. Where they end, it is
     /// plain.
-    fn wall(&mut self, f: Face, design: usize, pal: u8) {
+    fn wall(&mut self, f: Face, b: &Sector) {
+        let pal = b.riser.pal << 6;
         self.rows(self.step_look(f), self.top_row, self.bot_row, pal);
         if let (Some(turn), Some(strips)) = (f.turn, self.strips) {
-            let found = strips.find(f.s, turn, self.c, f.u, design);
+            let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             let (from, to) = (found.span.0 as i32, found.span.1 as i32 - 1);
             for row in from.max(self.top_row)..=to.min(self.bot_row) {
-                self.strip_row(strips, &found, row, pal);
+                self.strip_row(strips, &found, row, pal, b.tint());
             }
         }
         self.top_row = self.bot_row + 1;
@@ -600,6 +620,7 @@ impl<'a> Column<'a> {
             run: None,
             strips,
             mixed: false,
+            wet: false,
         };
         new.mixed = !new.full(home);
         new
@@ -699,7 +720,7 @@ fn cast(
         let u = if flip != hit.falling { !u } else { u };
         let (cur, new) = (cur_cell.get(), hit.into);
         let open = col.bot_y == 160 && col.top_y == 0 && strips.is_some();
-        if open && col.full(map.sector(cur)) && map.sector(new).solid && s as usize >= S_FAR {
+        if open && col.full(map.sector(cur)) && map.sector(new).shut() && s as usize >= S_FAR {
             slope.set(Some(Slope { turn: turned as u8 & 127, cur, new, oct, cell, s, u }));
         }
         let face = Face { s, kappa: th2[T_KX + c] as usize, u, plane: None, turn: Some(turned as u8 & 127) };

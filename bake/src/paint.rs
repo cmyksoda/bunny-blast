@@ -209,6 +209,7 @@ const PERIOD: f64 = 64.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
     pub ceil: bool,
+    pub water: bool,
     /// Tiles from the horizon
     pub row: usize,
     pub height: f64,
@@ -233,6 +234,22 @@ fn floor_at(u: f64, v: f64) -> Mix {
         blend(2, 1, 0.5)
     } else {
         solid(2)
+    }
+}
+
+/// A net of light on the water, round where it meets the same lines
+fn water_at(u: f64, v: f64) -> Mix {
+    let cell = |p: f64| ((p + 16.0) / 32.0).floor() as i32 & 1;
+    let (du, dv) = (centered(u, 32.0).abs() / 16.0, centered(v, 32.0).abs() / 16.0);
+    let (size, round) = match (cell(u), cell(v)) {
+        (0, 0) => (0.95, 2.4),
+        (1, 1) => (0.72, 2.4),
+        _ => (0.84, 2.4),
+    };
+    match (du.powf(round) + dv.powf(round)).powf(1.0 / round) / size {
+        out if out > 1.28 => solid(1),
+        out if out > 1.0 => solid(2),
+        _ => blend(2, 3, 0.42),
     }
 }
 
@@ -311,6 +328,8 @@ impl Spot {
                 let v = v0 + lay.n[1].0 * x + lay.n[1].1 * y;
                 if self.ceil {
                     ceiling_at(u, v)
+                } else if self.water {
+                    water_at(u, v)
                 } else {
                     floor_at(u, v)
                 }

@@ -1,6 +1,6 @@
 //! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds them.
 
-use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
+use crate::{geom::*, map::Map, map::FLOAT, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
@@ -35,13 +35,17 @@ const EDGE_BANKS: [usize; 2] = [5, 6];
 /// The same ones for a floor and the ceiling over it
 const FLAT_BANKS: usize = 20;
 const C_FLAT: usize = 8;
+/// Below the horizon, where the walls begin later
+const C_WATER: usize = C_FLAT + FLAT_BANKS;
+const WATER_BANKS: usize = 4;
 const _: () = assert!(strips::LEANS <= (B_FLAT - B_SHAPES) * 16);
 /// Even, for the mirrored banks
 const C_STRIPS: [usize; 2] = [28, 32];
 const _: () = assert!(
     C_EDGE + EDGE_BANKS[0] <= C_FLAT
         && C_EDGE + EDGE_BANKS[1] <= C_FLAT
-        && C_FLAT + FLAT_BANKS <= C_STRIPS[0]
+        && C_WATER <= C_STRIPS[0]
+        && C_WATER + WATER_BANKS <= C_STRIPS[1]
         && C_STRIPS[0] + strips::TILE_BANKS <= C_SPRITES
         && C_STRIPS[1] + strips::TILE_BANKS <= 64
 );
@@ -189,12 +193,13 @@ fn height_classes(map: &Map) -> [f64; 8] {
     });
     let (list, weight): (Vec<u32>, Vec<f32>) = seen.into_iter().map(|(lh, n)| (lh, n.sqrt())).unzip();
     let items: Vec<Vec<f32>> = list.iter().map(|lh| vec![*lh as f32]).collect();
-    let (_, chosen, _) = vq::group(&items, &weight, 8);
+    let (_, chosen, _) = vq::group(&items, &weight, WATERS);
     let mut out = [1000.0; 8];
     for (o, i) in out.iter_mut().zip(chosen) {
         *o = 2f64.powf((list[i] as f64 + LH_BIAS) / S_OCT);
     }
-    out.sort_by(f64::total_cmp);
+    out[..WATERS].sort_by(f64::total_cmp);
+    out[WATERS] = (strips::EYE + FLOAT) as f64;
     out
 }
 
@@ -337,11 +342,17 @@ impl Build {
             }
         }
         // A floor's rows and the ceiling's that mirror them share their banks' numbers.
-        for (rows, floor, ceiling) in [(5..10, 3, 0), (PLAIN_ROWS..5, 2, 1)] {
+        let near = (5..10, 3, 0);
+        let far = (PLAIN_ROWS..5, 2, 1);
+        for ((rows, floor, ceiling), water) in [(&near, false), (&far, false), (&near, true), (&far, true)] {
+            let (first, banks) = if water { (C_WATER, WATER_BANKS) } else { (C_FLAT, FLAT_BANKS) };
+            let zones = [(false, *floor), (true, *ceiling)];
+            let zones = &zones[..if water { 1 } else { 2 }];
             let mut keys = Vec::new();
-            for row in rows {
+            for row in rows.clone() {
                 for angle in 0..ANGLES {
-                    for place in (0..256).filter(|p| VIEW.contains(&(p % 32))) {
+                    let classes = if water { WATERS * 32..256 } else { 0..WATERS * 32 };
+                    for place in classes.filter(|p| VIEW.contains(&(p % 32))) {
                         keys.push((angle, row, place));
                     }
                 }
@@ -355,7 +366,7 @@ impl Build {
                 .par_iter()
                 .map(|&(a, r, p)| {
                     let mut f = Vec::new();
-                    for ceil in [false, true] {
+                    for (ceil, _) in zones.iter().copied() {
                         let spot = self.rom.t.spot(ceil, a, r, p);
                         let lay = spot.lay();
                         // Along each axis alone, and corners
@@ -370,26 +381,27 @@ impl Build {
                     f
                 })
                 .collect();
-            let (group, chosen, error) = vq::group_cached(&items, &weight, FLAT_BANKS);
+            let (group, chosen, error) = vq::group_cached(&items, &weight, banks);
             let tiles = items[0].len() as f32 / 128.0;
             let _ = writeln!(
                 self.rom.report,
-                "flats {floor}, {ceiling}: {} groups, error {:.3}",
+                "{} {floor}, {ceiling}: {} groups, error {:.3}",
+                if water { "water" } else { "flats" },
                 chosen.len(),
                 error / tiles
             );
             for (n, &i) in chosen.iter().enumerate() {
                 let (a, r, p) = keys[i];
-                for (ceil, zone) in [(false, floor), (true, ceiling)] {
+                for (ceil, zone) in zones.iter().copied() {
                     let spot = self.rom.t.spot(ceil, a, r, p);
                     let lay = spot.lay();
                     let set: Vec<Tile> =
                         (0..256).into_par_iter().map(|ab| spot.tile(&lay, ab >> 4, ab & 15)).collect();
-                    self.put_tiles(zone..zone + 1, C_FLAT + n, &set);
+                    self.put_tiles(zone..zone + 1, first + n, &set);
                 }
             }
             for (&(a, r, p), g) in keys.iter().zip(group) {
-                self.rom.flat_bank[flat_index(a, r, p)] = (C_FLAT + g) as u8;
+                self.rom.flat_bank[flat_index(a, r, p)] = (first + g) as u8;
             }
         }
     }

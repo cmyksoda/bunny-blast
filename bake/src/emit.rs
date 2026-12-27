@@ -1,6 +1,6 @@
 //! Writes the cartridge data and the unrolled drawing code for the assembler.
 
-use crate::{art, geom::*, map::*, music, nes, paint::*, rom::*, sim, strips, tables::*};
+use crate::{art, decor, geom::*, map::*, music, nes, paint::*, rom::*, sim, strips, tables::*};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -588,6 +588,9 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("STRIP_TALL", strips::TALL as usize),
         ("STRIP_EYE", strips::EYE as usize),
         ("FLOAT", FLOAT as usize),
+        ("WATERS", WATERS),
+        ("OWN0", (decor::own(0) << 6 ^ strips::PALETTE_FLIP) as usize),
+        ("OWN1", (decor::own(1) << 6 ^ strips::PALETTE_FLIP) as usize),
         ("PALETTE_FLIP", strips::PALETTE_FLIP as usize),
         ("THIN", sim::THIN as usize),
         ("FAR_DIST", sim::FAR_DIST),
@@ -639,7 +642,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
                 s.ceil as u8,
                 s.floor_mat.pal << 6,
                 s.ceil_mat.pal << 6,
-                if s.solid { s.riser.pat } else { (s.floor_mat.pat == WATER) as u8 * 128 },
+                s.riser.pat | s.styled as u8 * 64 | (s.floor_mat.pat == WATER) as u8 * 128,
                 s.riser.pal << 6,
                 same(&|s| (s.floor, s.floor_mat), c),
                 same(&|s| (s.ceil, s.ceil_mat), c),

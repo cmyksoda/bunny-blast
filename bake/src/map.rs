@@ -15,8 +15,10 @@ pub struct Sector {
     pub ceil: i32,
     pub floor_mat: Mat,
     pub ceil_mat: Mat,
-    /// Shown on steps up into this sector and drops down from its ceiling.
+    /// Shown on walls, steps up into this sector, and drops down from its ceiling
     pub riser: Mat,
+    /// Whether that is a piece of a wall, and not just a color
+    pub styled: bool,
     pub solid: bool,
     /// Doors: the ceiling's height once open. 0 for everything else.
     pub lift: i32,
@@ -27,6 +29,14 @@ pub const FLOAT: i32 = 20;
 pub const WATER: u8 = 1;
 
 impl Sector {
+    /// Nothing to see in here, but its side: a wall or a shut door
+    pub fn shut(&self) -> bool {
+        self.solid || self.lift > 0 && self.ceil == self.floor
+    }
+    /// What the colors its design was made in have to be turned by
+    pub fn tint(&self) -> u8 {
+        self.riser.pal ^ decor::own(self.riser.pat as usize)
+    }
     /// Height of the eyes of somebody in here
     pub fn eye(&self) -> i32 {
         self.floor + strips::EYE + if self.floor_mat.pat == WATER { FLOAT } else { 0 }
@@ -151,7 +161,14 @@ pub struct Map {
     pub things: Vec<(u8, i32, i32)>,
 }
 
-const WALLS: [&str; decor::DESIGNS] = ["bunny", "icecream"];
+/// Walls and doors: a design, and the color of its paper. In another color than its own, the picture trades
+/// colors as well.
+const WALLS: [(&str, usize, &str); 4] = [
+    ("bunny", decor::BUNNY, "mint"),
+    ("icecream", 1 - decor::BUNNY, "strawberry"),
+    ("honeybunny", decor::BUNNY, "butter"),
+    ("sherbet", 1 - decor::BUNNY, "lavender"),
+];
 const FLOORS: [&str; 2] = ["tiles", "water"];
 const CEILINGS: [&str; 1] = ["lamps"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
@@ -159,6 +176,11 @@ const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 fn index(list: &[&str], name: &str) -> u8 {
     list.iter().position(|n| *n == name).unwrap_or_else(|| panic!("unknown name in level: {name}"))
         as u8
+}
+
+fn style(name: &str) -> Option<Mat> {
+    let (_, design, color) = WALLS.iter().find(|w| w.0 == name)?;
+    Some(Mat { pat: *design as u8, pal: index(&COLORS, color) })
 }
 
 fn mat(patterns: &[&str], text: &str) -> Mat {
@@ -202,6 +224,7 @@ impl Map {
             floor_mat: none,
             ceil_mat: none,
             riser: none,
+            styled: false,
             solid: true,
             lift: 0,
         };
@@ -221,17 +244,18 @@ impl Map {
             let num = |i: usize| f[i].parse::<f64>().expect("number");
             match f.first() {
                 Some(&"solid") => {
-                    let pat = index(&WALLS, f[2]);
-                    let m = Mat { pat, pal: decor::own(pat as usize) };
+                    let m = style(f[2]).expect("a wall style");
                     map.sectors[f[1].as_bytes()[0] as usize] = Sector { riser: m, ..blank };
                 }
                 Some(&"open") => {
+                    let side = style(f[6]);
                     map.sectors[f[1].as_bytes()[0] as usize] = Sector {
                         floor: num(2) as i32,
                         ceil: num(3) as i32,
                         floor_mat: mat(&FLOORS, f[4]),
                         ceil_mat: mat(&CEILINGS, f[5]),
-                        riser: Mat { pat: 0, pal: index(&COLORS, f[6]) },
+                        riser: side.unwrap_or_else(|| Mat { pat: 0, pal: index(&COLORS, f[6]) }),
+                        styled: side.is_some(),
                         solid: false,
                         lift: f.get(7).map_or(0, |v| v.parse().expect("number")),
                     }

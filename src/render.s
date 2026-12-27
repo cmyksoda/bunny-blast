@@ -95,6 +95,7 @@ render_frame:
     stx posed
     inx
     stx colnew+COL_LAST+1       ; nothing to borrow there
+    stx wet
     ; Every other column first, and those between two that show the same wall
     lda #COLUMNS_ODD
     sta left
@@ -268,7 +269,10 @@ late_column:
     sta botend
     ldx lim
     lda floorceil-1,y
-    cmp #ALONE
+    cmp #WET
+    bne :+
+    jmp wet_rows
+:   cmp #ALONE
     beq @alone
     pha
     and #$C0
@@ -340,9 +344,9 @@ halfway_wall:
     clc
     adc colplace-1,y
     sta uu
-    lda rpat,x
-    sta wstyle
     stx new
+    jsr wall_colors
+    ldy col
     lda colabove-1,y
     sta wabove
     lda colbelow-1,y
@@ -564,6 +568,36 @@ floor_axes:
     sta camq
     eor #127
     sta camq+1
+    ; The same in the water, whose pattern drifts along x and y
+    lda theta
+    clc
+    adc #32
+    sta t0
+    bmi :+                      ; u = -x or -y
+    lda drift
+    clc
+    bcc :++
+:   lda drift
+    eor #127
+    sec
+:   adc pu
+    and #127
+    sta wetu
+    lda t0
+    asl
+    eor t0
+    bmi :+                      ; v = -x or -y
+    lda drift
+    clc
+    bcc :++
+:   lda drift
+    eor #127
+    sec
+:   adc camq
+    and #127
+    sta wetv
+    eor #127
+    sta wetv+1
     rts
 
 .segment "CODE"
@@ -924,6 +958,50 @@ home_ray:
 ; In `floorceil`, whose palette takes up bits 6 and 7
 ALONE = 1                       ; the ceiling doesn't mirror the floor
 LINED = 2                       ; its last mirrored row may show a line
+WET   = 4                       ; water, and alone
+
+; `floor_rows` for water
+wet_rows:
+    lda pu
+    pha
+    lda pw
+    pha
+    lda wetu
+    sta pu
+    ldy #0
+    bit octv
+    bpl :+
+    iny
+:   lda wetv,y
+    sta pw
+    lda #WATERS*32
+    ora col
+    sta fplace
+    sta wet
+    lda vbank
+    sta $5115
+    lda botend
+    cmp #ROWEND
+    bne @early
+    jsr keep_floor
+    lda #WET
+    sta floorceil,y
+    ldy lh
+    lda fbank
+    jsr full_flat
+    jmp @dry
+@early:
+    sbc #ROWMID                 ; carry is clear
+    sta flast
+    ldy lh
+    lda fbank
+    jsr early_flat
+@dry:
+    pla
+    sta pw
+    pla
+    sta pu
+    rts
 
 ; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
 ; can't live in the drawing bank.
@@ -932,6 +1010,9 @@ LINED = 2                       ; its last mirrored row may show a line
 ; one is in view up to where this floor ends, so both are drawn at once. All but one row of it, since
 ; its line may round to another row than this floor's.
 floor_rows:
+    ldy cur
+    lda rpat,y
+    bmi wet_rows
     ldy lh
     lda fplaces,y
     ora col
@@ -1102,7 +1183,11 @@ event:
 @near:
     ldy new
     cpy #SOLID
-    bcc @open
+    bcs @wall
+    lda ch,y
+    cmp fh,y
+    bne @open
+@wall:                          ; or a shut door
     jmp last_wall
 @open:
     lda fid,x
@@ -1134,9 +1219,8 @@ event:
     jsr line
     jsr rows_below
     bcs :+
-    jsr step_tile
     ldx botend
-    jsr const_rows
+    jsr side_rows
 :   jsr leave_bot
 @floor_done:
 
@@ -1228,6 +1312,28 @@ lintel_bottom:
 @out:
     rts
 
+; `uu` = where along the face this column is
+.macro FIND_U
+    lda umode
+    lsr
+    bcc :+                      ; else acc / m, for the faces across the ray's lesser axis
+    ldy m
+    lda acc
+    sta $5205
+    lda invh,y
+    sta $5206
+    lda $5205
+    sta t0
+    lda invl,y
+    sta $5206
+    lda $5206
+    clc
+    adc t0
+    eor uflip
+    sta uu
+:
+.endmacro
+
 ; What hangs down from the ceiling into `new`, to `stepy`: a lintel or a door
 lintel:
     ldx new
@@ -1240,10 +1346,43 @@ lintel:
     jsr line
     jsr rows_above
     bcs :+
-    jsr step_tile
     ldx rfrom
-    jsr const_rows
+    jsr side_rows
 :   jmp leave_top
+
+; Rows X to rend-1 of a step's side, a lintel's, or a door's on its way up: a piece of the wall it is
+; styled as, or one color.
+side_rows:
+    ldy new
+    lda rpat,y
+    and #STYLED
+    bne :+
+    lda #C_WALL
+    ora spal
+    sta exv
+    jsr wall_tile
+    jmp const_rows
+:   lda toprow
+    pha
+    lda botend
+    pha
+    stx toprow
+    lda rend
+    sta botend
+    lda spal
+    sta wpal
+    FIND_U
+    lda umode
+    sta wmode
+    lda #$FF
+    sta wcol
+    jsr new_strip
+    jsr wall
+    pla
+    sta botend
+    pla
+    sta toprow
+    rts
 
 last_haze:
     ldy col
@@ -1325,28 +1464,7 @@ last_haze:
     lda rowof,y
 .endmacro
 
-; `uu` = where along the face this column is
-.macro FIND_U
-    lda umode
-    lsr
-    bcc :+                      ; else acc / m, for the faces across the ray's lesser axis
-    ldy m
-    lda acc
-    sta $5205
-    lda invh,y
-    sta $5206
-    lda $5205
-    sta t0
-    lda invl,y
-    sta $5206
-    lda $5206
-    clc
-    adc t0
-    eor uflip
-    sta uu
-:
-.endmacro
-
+STYLED = $40                    ; in an open sector's `rpat`
 SMOOTH = 8                      ; steps in scale that two columns of a slant may be apart, 12%
 
 ; Z set and A = 0: this wall was hit in the cell the last one was hit in, or next to it.
@@ -1742,19 +1860,14 @@ open_wall:
 
 ; What the tables need to know about a wall: `wdp`, `wstyle`, `wfloor`, `wceil`, and `wown`
 new_strip:
+    ldx new
+    jsr wall_colors
     ldx cur
-    lda fpal,x
-    eor #PALETTE_FLIP
+    eor fpal,x
     sta wfloor
     lda cpal,x
-    eor #PALETTE_FLIP
+    eor wtint
     sta wceil
-    ldx new
-    lda rpat,x
-    sta wstyle
-    lda rpal,x
-    eor #PALETTE_FLIP
-    sta wown
     lda wmode
     bmi @slanted
     lda octn                    ; which way the wall runs
@@ -1783,6 +1896,20 @@ new_strip:
     and #$E0
     sta wdp
     rts
+
+; Design and colors of wall X. Leaves `wtint` in A.
+wall_colors:
+    lda rpat,x
+    and #1
+    sta wstyle
+    tay
+    lda ownpal,y
+    sta wown
+    eor rpal,x                  ; other colors than its own? Then everything it has is turned
+    sta wtint
+    rts
+ownpal:
+    .byte OWN0, OWN1
 
 to_strip:
     CODEBANK STRIPS_BANK
@@ -2104,6 +2231,7 @@ roofed_wall:
     sta exv
     jmp below_strip
 
+; Its plain tile, by haze. Keeps X.
 wall_tile:
     lda s
     lsr
@@ -2120,17 +2248,7 @@ wall_tile:
 
 ; The open rows show the wall. Leaves carry set.
 wall:
-    lda s
-    lsr
-    lsr
-    lsr
-    lsr
-    ldy kface
-    ora leanof,y
-    tay
-    lda gradeof,y
-    ldy s
-    ora levelof,y
+    jsr wall_tile
 ; The same with its plain tile in A. That one shows where the tables end: higher up than they know, or
 ; lower.
 wall_parts:
@@ -2431,26 +2549,6 @@ edge_rows:
     rts
 
 ; ---------------------------------------------------------------- walls
-
-; The plain face of a step or lintel: A = tile, exv = its bank and palette
-step_tile:
-    lda s
-    lsr
-    lsr
-    lsr
-    lsr
-    ldy kface
-    ora leanof,y
-    tay
-    lda gradeof,y
-    ldy s
-    ora levelof,y
-    pha
-    lda #C_WALL
-    ora spal
-    sta exv
-    pla
-    rts
 
 .segment "DRAW"
 

@@ -20,14 +20,16 @@
     tay                         ; seen straight on, its right half is
     bmi other
 same:
-    ldy #PALETTE_FLIP
-    bne both
+    ldy #0
+    beq both
 other:
     eor #$FF
-    ldy #PALETTE_FLIP | 1
+    ldy #1
 both:
-    sty flip
     sta place
+    tya
+    eor wtint
+    sta flip
     lda leanbank,x
     sta $5114
     lda leanpage,x

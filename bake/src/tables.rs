@@ -28,6 +28,8 @@ pub const STEP_ROWS: usize = 40;
 
 /// Added to the log direction along the floor's axes to keep it positive
 const LU_BIAS: f64 = 236.0;
+/// Height class of water
+pub const WATERS: usize = 7;
 pub struct Tables {
     /// 256 pages of 256
     pub theta: Vec<u8>,
@@ -53,7 +55,8 @@ pub struct Tables {
     pub far: Vec<u8>,
     /// What each row adds to that log
     pub row_log: Vec<usize>,
-    /// Height classes: heights over or under the eye, and class * 32 by log height
+    /// Height classes: heights over or under the eye, and class * 32 by log height. The last one is only
+    /// for water.
     pub heights: [f64; 8],
     pub height_class: Vec<u8>,
     /// Pattern state by [spread][mirrored][position]
@@ -132,7 +135,7 @@ impl Tables {
         let half = |rise: usize| (RISES[rise.abs_diff(LEVEL)] / 2.0).ceil() as i32;
         let height = |lh: usize| 2f64.powf((lh as f64 + LH_BIAS) / S_OCT);
         let height_class =
-            (0..256).map(|lh| argmin(8, |k| (heights[k] / height(lh)).ln().abs()) as u8 * 32).collect();
+            (0..256).map(|lh| argmin(WATERS, |k| (heights[k] / height(lh)).ln().abs()) as u8 * 32).collect();
         let mut states = Vec::new();
         for class in 0..SPREADS {
             for mirrored in [false, true] {
@@ -197,6 +200,7 @@ impl Tables {
 
     /// `place`: height class * 32 + column
     pub fn spot(&self, ceil: bool, angle: usize, row: usize, place: usize) -> Spot {
-        Spot { ceil, row, height: self.heights[place / 32], angle, col: place % 32 }
+        let class = place / 32;
+        Spot { ceil, water: class == WATERS, row, height: self.heights[class], angle, col: place % 32 }
     }
 }

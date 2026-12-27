@@ -125,7 +125,8 @@ wceil:    .res 1
 wown:     .res 1        ; and its own
 wabove:   .res 1        ; what its upper half has beside it, and its lower one
 wbelow:   .res 1
-flip:     .res 1        ; turns those back, and picks the mirrored tiles
+wtint:    .res 1        ; turns palettes back, and into others for walls in other colors than their design's
+flip:     .res 1        ; the same, and picks the mirrored tiles
 place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
 wgrade:   .res 1
@@ -193,6 +194,10 @@ cid:      .res 64
 lf:       .res 48       ; log height of the eye above each floor, 0 = not below the eye
 lc:       .res 48
 lines:    .res 4        ; where they are
+drift:    .res 1        ; how far the water has moved, in half units of its pattern's 128
+wetu:     .res 1        ; the camera's place in that
+wetv:     .res 2
+wet:      .res 1        ; nonzero: there is some in view
 shift:    .res 1        ; lines the view is scrolled by, 0 to 4
 shown:    .res 1        ; its first line in the tile map
 bobbed:   .res 1        ; the scroll of the next picture
