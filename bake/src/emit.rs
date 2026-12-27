@@ -87,7 +87,7 @@ fn fills() -> String {
             let _ = writeln!(o, "\tsta ${:04X},x", nt(r));
         });
     }
-    out + ".segment \"CODE\"\n" + &copy()
+    out + ".segment \"CODE\"\n"
 }
 
 /// Floors and ceilings, drawn from the horizon outward. The code is the same in every view angle's
@@ -312,17 +312,6 @@ fn upload() -> String {
     }
     let _ = writeln!(out, "\trts");
     out
-}
-
-/// Copies a finished column onto its right-hand neighbor, for views too busy to draw in full.
-fn copy() -> String {
-    let mut out = String::from("copy_column:\n");
-    for r in 0..ROWS {
-        for at in [nt(r), ex(r)] {
-            let _ = writeln!(out, "\tlda ${:04X},x\n\tsta ${:04X},x", at - 1, at);
-        }
-    }
-    out + "\trts\n"
 }
 
 /// Tables for the game half: directions, distances and the bob.

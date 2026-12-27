@@ -62,63 +62,17 @@ render_frame:
     ora #$80 | B_THETA
     sta thbank
     CODEBANK DRAW_BANK
-    ; Even columns first. If a busy view runs late, the odd ones copy them instead.
-    lda #COL_LAST-1
+    lda #$FF                    ; no ray direction yet
+    sta octv
+    lda #COL_LAST
     sta col
-@even:
+@next:
     jsr column
-    dec col
     dec col
     lda col
     cmp #COL_FIRST
-    bcs @even
-    ldx #0
-    lda #$FF
-    sta quota
-odd_column:
-    stx odd
-    lda odds,x
-    sta col
-    ; Time left? The last picture still waiting its turn means plenty.
-    lda ready
-    ora frozen
-    bne @full
-    lda ticks
-    cmp #TICK_LAST
-    bcs late_column
-    cmp #TICK_LAST-1
-    bne @full
-    lda quota                   ; about two thirds of a video frame to go
-    bpl :+
-    lda #CROWD-1                ; sprites come last, and a crowd of them needs the time more
-    cmp nfound
-    lda #ODD_QUOTA
-    sbc #0
-    cpx #SLOW                   ; few odd columns by now: this view's columns take long
-    sbc #0
-    sta quota
-:   beq late_column
-    dec quota
-@full:
-    jsr column
-next_odd:
-    ldx odd
-    inx
-    cpx #COLUMNS_ODD
-    bne odd_column
+    bcs @next
     rts
-late_column:
-    ldx col
-    lda zbuf-1,x
-    sta zbuf,x
-    jsr copy_column
-    jmp next_odd
-
-; From the middle outward, so copies land at the edges of the view.
-odds:
-    .byte 15, 17, 13, 19, 11, 21, 9, 23, 7, 25, 5, 27, 3, 29
-COLUMNS_ODD = * - odds
-.assert COLUMNS_ODD * 2 = COL_LAST - COL_FIRST + 1, error
 
 ; Scale at the first 13 gridlines in each direction.
 gridlines:
@@ -342,8 +296,12 @@ column:
     lda (p_lv),y
     sta lv
     lda (p_oct),y
+    cmp octv
+    beq @same                   ; most columns look the same way as the one before
+    sta octv
     asl
     sta octn
+    tay
     ldx #0
     bcc :+
     inx                         ; v runs backward: count it the other way
@@ -354,13 +312,13 @@ column:
     txa
     ora #$80 | B_STATES
     sta vbank
+    lda octants,y
+    sta raycode
+    lda octants+1,y
+    sta raycode+1
+@same:
     lda #STEPS_BANK
     sta $5114
-    ldx octn
-    lda octants,x
-    sta jv
-    lda octants+1,x
-    sta jv+1
     lda home
     sta cur
     lda #160
@@ -373,7 +331,7 @@ column:
     sta topy
     sta bopen
     sta topen
-    jmp (jv)
+    jmp (raycode)
 
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
@@ -1047,13 +1005,44 @@ last_haze:
 :
 .endmacro
 
+; Everything about where on the face this column is: `uu` along it, and `side`, the class of its scale
+; across the screen
+.macro FIND_SIDE
+    lda umode
+    beq :+                      ; else acc / m, for the faces across the ray's lesser axis
+    ldy m
+    lda acc
+    sta $5205
+    lda invh,y
+    sta $5206
+    lda $5205
+    sta t0
+    lda invl,y
+    sta $5206
+    lda $5206
+    clc
+    adc t0
+    eor uflip
+    sta uu
+    lda #0
+    sta umode
+:   lda s
+    clc
+    adc la
+    bcs :+
+    lda #0
+:   lsr
+    lsr
+    sta side
+.endmacro
+
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
 ; its lines are drawn at once, since both sides are known.
 last_wall:
     ldy col
     lda s
     sta zbuf,y
-    jsr find_side
+    FIND_SIDE
     ldx new
     lda rpal,x
     sta wpal
@@ -1639,40 +1628,9 @@ edge_rows:
 
 ; ---------------------------------------------------------------- walls
 
-; Everything about where on the face this column is: `uu` along it, and `side`, the class of its scale
-; across the screen
-find_side:
-    lda umode
-    beq :+                      ; else acc / m, for the faces across the ray's lesser axis
-    ldy m
-    lda acc
-    sta $5205
-    lda invh,y
-    sta $5206
-    lda $5205
-    sta t0
-    lda invl,y
-    sta $5206
-    lda $5206
-    clc
-    adc t0
-    eor uflip
-    sta uu
-    lda #0
-    sta umode
-:   lda s
-    clc
-    adc la
-    bcs :+
-    lda #0
-:   lsr
-    lsr
-    sta side
-    rts
-
 ; State and hearts of a door
 find_heart:
-    jsr find_side
+    FIND_SIDE
     ldy side
     WALL_TABLES
     lda boardsbank,y
@@ -1728,7 +1686,7 @@ border:
     sty $5114
     cmp #8
     bcc :+
-    cmp #151
+    cmp #77                     ; lower ones would be cut in half
     bcc :++
 :   rts
 :   sta hy
@@ -1760,6 +1718,9 @@ border:
     cmp rend
     bcc :+
     lda rend
+:   cmp #ROWMID                 ; only the tiles above the horizon include hearts
+    bcc :+
+    lda #ROWMID
 :   sta lim
     lda hy
     clc

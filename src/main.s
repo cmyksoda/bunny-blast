@@ -40,10 +40,6 @@ SOUND_BANK   = $80 | 90
 ZONE_LINE    = 54               ; tile sets change on the next line, and again every 40 lines
 ZONES        = 4
 VIEW_END     = 208              ; first blank line under the status bar
-TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
-ODD_QUOTA    = 2                ; odd columns there is time for from the tick before that
-CROWD        = 3                ; things in view that cost one of those columns
-SLOW         = 4                ; fewer odd columns than this drawn by then cost another one
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUCTRL_OFF  = %00100000        ; with 8x8 ones the MMC5 forgets which tile banks came last
 PPUMASK_ON   = %00011110
@@ -195,7 +191,6 @@ nmi:
     lda #ZONE_LINE
     sta $5203
     inc vcount
-    inc ticks
     lda $2002
     and #$20
     beq @calm
@@ -251,10 +246,7 @@ irq:
     stx irqstep
     lda zone_lines-1,x
     sta $5203
-    cpx #ZONES/2                ; one tick at the horizon
-    bne :+
-    inc ticks
-:   txa
+    txa
     ldx #8                      ; reach the end of the scanline
 @delay:
     dex
@@ -270,7 +262,6 @@ zone_lines:
     .byte ZONE_LINE + 40, ZONE_LINE + 80, VIEW_END
 
 irq_wait:
-    inc ticks
     pla
 wait_end:
     rti
@@ -321,7 +312,6 @@ irq_upload:
     sta lastup
     lda #0
     sta irqstep
-    sta ticks
     sta $5130
     sta $2005
     sta $2005

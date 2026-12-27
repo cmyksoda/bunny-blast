@@ -30,7 +30,7 @@ pub const STEP_ROWS: usize = 40;
 const LU_BIAS: f64 = 236.0;
 /// Height of a wall's rail over its floor, and of the hearts' middle under its ceiling
 pub const RAIL: i32 = 30;
-pub const BORDER: i32 = 17;
+pub const BORDER: i32 = 14;
 /// Heart positions in a tile start this far left of it.
 pub const HEART_LEFT: i32 = 14;
 /// Hearts further apart than this aren't in the tile; the code for "none".

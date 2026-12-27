@@ -285,9 +285,11 @@ impl Column<'_> {
         // Squeezed hearts for walls seen at a flat angle
         let set = size * 2 + (f.la < SQUEEZED) as u8;
         let r = HEART_ROWS[size as usize];
-        if !(8..=150).contains(&y) {
+        if !(8..77).contains(&y) {
             return;
         }
+        // Only the tiles above the horizon include hearts.
+        let to = to.min(ROWS as i32 / 2 - 1);
         for row in ((y - r).max(0) >> 3).max(from)..=((y + r) >> 3).min(to) {
             self.put(row, Look::Heart { set, dx, y: (y - row * 8) as i8, bank, tile }, pal);
         }

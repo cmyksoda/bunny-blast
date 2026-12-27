@@ -50,7 +50,9 @@ uu:       .res 1
 umode:    .res 1        ; nonzero: uu not worked out yet
 wtile:    .res 1
 ; cut cells and their slanted lines
-octn:     .res 1        ; ray octant * 2
+octv:     .res 1        ; ray octant, bit 7: the floor pattern's v runs backward
+octn:     .res 1        ; the octant * 2
+raycode:  .res 2        ; its code
 homec:    .res 1        ; the camera's cell, bit 7 set, if it is cut
 cut:      .res 1
 into:     .res 1        ; sector past the line, negative when the ray misses it
@@ -144,9 +146,6 @@ ready:    .res 1
 cbank:    .res 1        ; what $C000 shows, for the interrupt to restore
 irqstep:  .res 1        ; tile zones passed on this video frame
 vcount:   .res 1
-ticks:    .res 1        ; since the last picture went up: 3 a video frame, at 95, 208 and 241
-odd:      .res 1
-quota:    .res 1
 lastup:   .res 1
 pad:      .res 1
 padold:   .res 1
