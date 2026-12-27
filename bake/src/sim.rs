@@ -280,7 +280,8 @@ impl Column<'_> {
         let far = (f.s as usize) < S_FAR;
         let last = b.solid || far;
         let thin = if last { 0 } else { THIN };
-        if let (true, 160, 0, Some(plane)) = (b.solid && !far, self.bot_y, self.top_y, f.plane) {
+        let open = self.bot_y == 160 && self.top_y == 0 && (self.full(&a) || !self.roofed(&a));
+        if let (true, true, Some(plane)) = (b.solid && !far, open, f.plane) {
             let dist = self.t.edge_dist[f.s as usize] as usize;
             let same = self.last.filter(|r| r.plane == plane && r.dist == dist);
             let grade = self.grade(f);
@@ -322,6 +323,9 @@ impl Column<'_> {
                     self.bot = Some(e);
                 }
             }
+        }
+        if b.solid && !far && self.roofed(&a) && self.roofed_wall(&a, f, b.riser.pat as usize, riser) {
+            return true;
         }
         if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
             let lh = self.lh(a.ceil - self.pose.eye);
@@ -365,6 +369,42 @@ impl Column<'_> {
             }
         }
         self.top_row > self.bot_row || self.top_y >= self.bot_y
+    }
+
+    /// Do the walls around this sector have their upper ends where the tables have them?
+    fn roofed(&self, a: &Sector) -> bool {
+        a.ceil - self.pose.eye == strips::TALL - strips::EYE
+    }
+
+    /// The open rows show such a wall and the ceiling over it. False: a line that waits is in the way, or
+    /// nothing is open.
+    fn roofed_wall(&mut self, a: &Sector, f: Face, design: usize, pal: u8) -> bool {
+        let (Some(turn), Some(strips), true) = (f.turn, self.strips, self.top_row <= self.bot_row) else {
+            return false;
+        };
+        let found = strips.find(f.s, turn, self.c, f.u, design);
+        let (top, end) = (found.span.0 as i32, found.span.1 as i32);
+        let (mut from, mut to) = (top.max(self.top_row), end.min(self.bot_row + 1));
+        if from >= to {
+            from = if top > self.bot_row { self.bot_row + 1 } else { self.top_row };
+            to = from;
+        }
+        if self.top.is_some_and(|e| e.hi >= from) {
+            return false;
+        }
+        let beside = a.ceil_mat.pal << 6;
+        self.resolve_top(beside);
+        for row in self.top_row..from {
+            self.flat(true, self.lh(a.ceil - self.pose.eye), row, beside);
+        }
+        for row in from..to {
+            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { beside } else { pal });
+        }
+        self.rows(self.step_look(f), to, self.bot_row, pal);
+        self.frame.strip[self.c] = Some((f.s, turn));
+        self.frame.ends[self.c] = f.s;
+        self.top_row = self.bot_row + 1;
+        true
     }
 
     /// Do walls around this sector come from the tables?

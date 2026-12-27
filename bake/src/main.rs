@@ -158,7 +158,7 @@ fn main() {
             x: map.start.0,
             y: map.start.1,
             theta: map.start.2,
-            eye: map.sector(map.sector_at(map.start.0, map.start.1)).floor + strips::EYE,
+            eye: map.sector(map.sector_at(map.start.0, map.start.1)).eye(),
         }];
         while poses.len() < n {
             let (x, y) = (rnd(24 * 256) as i32, rnd(24 * 256) as i32);
@@ -166,7 +166,7 @@ fn main() {
             if !s.solid && s.lift == 0 {
                 // On steps the eye is on its way to the usual height.
                 let off = if rnd(4) == 0 { rnd(16) as i32 - 8 } else { 0 };
-                poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + strips::EYE + off });
+                poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.eye() + off });
             }
         }
         poses
@@ -179,7 +179,7 @@ fn main() {
                 .chunks_exact(3)
                 .map(|at| {
                     let (x, y) = ((num(&at[0]) * 256.0) as i32, (num(&at[1]) * 256.0) as i32);
-                    let eye = map.sector(map.sector_at(x, y)).floor + strips::EYE;
+                    let eye = map.sector(map.sector_at(x, y)).eye();
                     Pose { x, y, theta: num(&at[2]) as u8, eye }
                 })
                 .collect();
@@ -204,7 +204,7 @@ fn main() {
                             x: x * 256 + fx,
                             y: y * 256 + fy,
                             theta: (t * 8 + fx % 8) as u8,
-                            eye: s.floor + strips::EYE - if t % 4 == 0 { t / 4 } else { 0 },
+                            eye: s.eye() - if t % 4 == 0 { t / 4 } else { 0 },
                         };
                         let f = sim::render(&rom.t, &map, pose, Some(&rom.strips));
                         let n = (0..COLS * ROWS)

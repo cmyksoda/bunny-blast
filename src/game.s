@@ -1031,7 +1031,11 @@ stand:
     jsr floor_here
     lda fh,y
     sta pfloor
+    ldx rpat,y
+    bpl :+
     clc
+    adc #FLOAT                  ; in the water
+:   clc
     adc #EYE_HEIGHT
     sec
     sbc eyebase

@@ -1,7 +1,7 @@
 //! Level data: sectors, the cell grid, and the slanted lines that cut cells in two, read from a
 //! text file.
 
-use crate::decor;
+use crate::{decor, strips};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat {
@@ -20,6 +20,17 @@ pub struct Sector {
     pub solid: bool,
     /// Doors: the ceiling's height once open. 0 for everything else.
     pub lift: i32,
+}
+
+/// Whoever is in the water floats: their eyes stay this much higher over its surface than over a floor.
+pub const FLOAT: i32 = 20;
+pub const WATER: u8 = 1;
+
+impl Sector {
+    /// Height of the eyes of somebody in here
+    pub fn eye(&self) -> i32 {
+        self.floor + strips::EYE + if self.floor_mat.pat == WATER { FLOAT } else { 0 }
+    }
 }
 
 /// A cell with a slanted line through it. The line may leave the cell before it gets across, so
@@ -141,7 +152,7 @@ pub struct Map {
 }
 
 const WALLS: [&str; decor::DESIGNS] = ["bunny", "icecream"];
-const FLOORS: [&str; 1] = ["tiles"];
+const FLOORS: [&str; 2] = ["tiles", "water"];
 const CEILINGS: [&str; 1] = ["lamps"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 
@@ -297,6 +308,14 @@ impl Map {
                 .map(|(a, b)| self.sector_at(x * 32 + a * RADIUS, y * 32 + b * RADIUS))
         };
         let fits = |at| corners(at).iter().all(|c| !self.sector(*c).solid);
+        // Only what is ahead can be in the way. Behind, there may still be the edge one came down from.
+        let ahead = |from: (i32, i32), to: (i32, i32)| {
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            [-1, 1].map(|side| {
+                let (a, b) = if dx != 0 { (dx, side) } else { (side, dy) };
+                self.sector_at(to.0 * 32 + a * RADIUS, to.1 * 32 + b * RADIUS)
+            })
+        };
         let walkable = |back: bool| {
             let mut seen = vec![false; (side * side) as usize];
             let mut todo = vec![(self.start.0 >> 5, self.start.1 >> 5)];
@@ -306,7 +325,7 @@ impl Map {
                 }
                 for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
                     let (from, to) = if back { (next, (x, y)) } else { ((x, y), next) };
-                    if fits(next) && corners(to).iter().all(|c| self.can_step(floor(from), *c)) {
+                    if fits(next) && ahead(from, to).iter().all(|c| self.can_step(floor(from), *c)) {
                         todo.push(next);
                     }
                 }

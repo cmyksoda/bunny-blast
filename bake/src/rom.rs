@@ -138,7 +138,7 @@ fn spots(map: &Map) -> Vec<Pose> {
             let s = *map.sector(map.sector_at(x, y));
             (0..32).filter(move |_| !s.solid && s.lift == 0).map(move |a| {
                 let theta = (a * 8 + (i * 5 + k) % 8) as u8;
-                Pose { x, y, theta, eye: s.floor + strips::EYE }
+                Pose { x, y, theta, eye: s.eye() }
             })
         })
         .collect()

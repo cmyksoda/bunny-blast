@@ -315,7 +315,10 @@ gridlines:
     GRID fym, lym, 1
     rts
 
-; Log height of the eye above every floor and below every ceiling.
+; Log height of the eye above every floor and below every ceiling, and what the tables know about the walls
+; around it: all of them, or just their upper ends.
+FULL   = $80
+ROOFED = $40
 heights:
     lda #STEPS_BANK
     sta $5114
@@ -343,14 +346,15 @@ heights:
     ldx #0
     lda ch,y
     sec
-    sbc fh,y
-    cmp #STRIP_TALL
+    sbc eye
+    cmp #STRIP_TALL - STRIP_EYE
     bne :+
+    ldx #ROOFED
     lda eye
     sbc fh,y
     cmp #STRIP_EYE
     bne :+
-    inx
+    ldx #FULL | ROOFED
 :   txa
     sta full,y
     dey
@@ -545,7 +549,8 @@ column:
     sta marks,y
     ldx home
     lda full,x
-    eor #1
+    eor #FULL
+    and #FULL
     sta mixed
     jmp (raycode)
 
@@ -1099,9 +1104,9 @@ event:
     ldx new
     stx cur
     lda full,x
-    bne :+
-    sta mixed                   ; see the `inc`
-    inc mixed
+    bmi :+
+    lda #1
+    sta mixed
 :
     lda toprow
     cmp botend
@@ -1313,11 +1318,15 @@ last_wall:
     lda boty
     cmp #160
     bne @behind
+    ldx cur
+    lda full,x
+    cmp #ROOFED
+    beq partly_wall
     jmp open_wall
 @behind:
     ldx cur                     ; only where floors change color: still a wall like any other
     lda full,x
-    beq partly_wall
+    bpl partly_wall
     lda umode
     sta wmode
     lda mixed
@@ -1410,6 +1419,15 @@ partly_known:
 
 @ceil:
     ldx cur
+    lda full,x
+    cmp #ROOFED
+    bcc exact_ceil
+    lda toprow
+    cmp botend
+    bcs exact_ceil
+    jmp roofed_wall
+exact_ceil:
+    ldx cur
     lda lc,x
     beq @noceil
     sta lh
@@ -1483,7 +1501,7 @@ partly_known:
 slanted_wall:
     ldx cur
     lda full,x
-    bne :++
+    bmi :++
     jmp partly_wall
 @behind:
     lda mixed
@@ -1613,7 +1631,7 @@ open_wall:
     lda col
     sta wcol
     lda wfull
-    beq :+
+    bpl :+
     jmp to_strip
 :   lda edist
     cmp wdist
@@ -1637,7 +1655,7 @@ open_wall:
     ldx cur
     lda full,x
     sta wfull
-    beq @measure
+    bpl @measure
     jmp to_strip
 @measure:
     lda edist
@@ -1985,9 +2003,60 @@ between:
     jmp @drawn
 @draw:
     lda wfull
-    beq :+
+    bpl :+
     jmp to_strip
 :   jmp exact_wall
+
+; The open rows show the wall and the ceiling over it, as the tables have them. Only the wall's foot is at
+; another height.
+roofed_wall:
+    jsr wall_tile
+    sta tile
+    lda wceil
+    sta wabove
+    CODEBANK STRIPS_BANK
+    jsr strip_part
+    CODEBANK DRAW_BANK
+    lda #STEPS_BANK
+    sta $5114
+    lda topen
+    beq :+
+    lda thi
+    cmp rfrom
+    bcc :+
+    jmp exact_ceil              ; a line is in the way
+:   ldx cur
+    lda lc,x
+    sta lh
+    lda cpal,x
+    sta spal
+    jsr resolve_top
+    lda rfrom
+    sta rend
+    cmp toprow
+    beq :+
+    bcc :+
+    jsr ceil_rows
+    lda rfrom
+    sta toprow
+:   lda #C_WALL
+    ora wpal
+    sta exv
+    jmp below_strip
+
+wall_tile:
+    lda s
+    lsr
+    lsr
+    lsr
+    lsr
+    ldy kface
+    ora leanof,y
+    tay
+    lda gradeof,y
+    ldy s
+    ora levelof,y
+    rts
 
 ; The open rows show the wall. Leaves carry set.
 wall:
@@ -2006,6 +2075,8 @@ wall:
 ; lower.
 wall_parts:
     sta tile
+    lda wown
+    sta wabove
     CODEBANK STRIPS_BANK
     jsr strip_part
     CODEBANK DRAW_BANK
@@ -2021,7 +2092,9 @@ wall_parts:
     ldx toprow
     lda tile
     jsr const_rows
-:   ldx rto
+:
+below_strip:
+    ldx rto
     cpx botend
     bcs @done
     lda botend

@@ -9,6 +9,7 @@ solid = set(re.findall(r"^solid (\S)", head, re.M))
 heights = {
     m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^open\s+(\S) +(\d+) +(\d+)", head, re.M)
 }
+water = set(re.findall(r"^open\s+(\S) +\d+ +\d+ +water/", head, re.M))
 doors = {c for c, (floor, ceiling) in heights.items() if floor == ceiling}
 
 cuts = {}
@@ -39,6 +40,11 @@ def floor(x, y):
     return heights[sector(x, y)][0]
 
 
+def eye(x, y):
+    """Eye height of somebody there, who floats in water"""
+    return floor(x, y) + (68 if sector(x, y) in water else 48)
+
+
 def tour():
     """A walk from the start to every thing in the level and back, as points an eighth of a cell apart."""
     lifts = {
@@ -53,11 +59,13 @@ def tour():
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             x, y = (at[0] + dx) / 8, (at[1] + dy) / 8
             under = {sector(x + a, y + b) for a in (-reach, reach) for b in (-reach, reach)}
-            if all(
-                c not in solid
-                and heights[c][0] - floor_here <= 24
+            ahead = {
+                sector(x + (dx or side) * reach, y + (dy or side) * reach) for side in (-1, 1)
+            }
+            if not under & solid and all(
+                heights[c][0] - floor_here <= 24
                 and max(heights[c][1], lifts.get(c, 0)) - max(heights[c][0], floor_here) >= 50
-                for c in under
+                for c in ahead
             ):
                 yield at[0] + dx, at[1] + dy
 

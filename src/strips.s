@@ -125,9 +125,13 @@ strip_part:
     lda toprow
 :   sta rfrom
     cmp rto
-    bcc :+
-    lda toprow                  ; none
-    sta rfrom
+    bcc :++
+    lda strip_top,x             ; none: all of it is ceiling, or all is lower than the tables know
+    cmp botend
+    lda botend
+    bcs :+
+    lda toprow
+:   sta rfrom
     sta rto
     rts
 :   ldy strip_first,x           ; palettes and banks of this part of the cell
@@ -196,7 +200,11 @@ strip_part:
     cmp #$C0
     bcc :+
     and #$3F
+    .if ROW0 + r < ROWMID
+    ora wabove
+    .else
     ora wown
+    .endif
 :   eor flip
     sta 256*(ROW0 + r) + 32,x
     .if r .mod 4 = 3

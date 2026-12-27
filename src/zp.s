@@ -111,7 +111,7 @@ wnew:     .res 1
 wcur:     .res 1
 woct:     .res 1
 wmode:    .res 1
-wfull:    .res 1        ; nonzero: walls around here come from the tables, these ones
+wfull:    .res 1        ; FULL: walls around here come from the tables, these ones
 wdp:      .res 2
 wturn:    .res 1        ; for a slanted one, how the view is turned to it
 wslant:   .res 1        ; the last one's
@@ -123,6 +123,7 @@ wstyle:   .res 1
 wfloor:   .res 1        ; palettes beside it, the way the tables keep them
 wceil:    .res 1
 wown:     .res 1        ; and its own
+wabove:   .res 1        ; what its upper half has beside it
 flip:     .res 1        ; turns those back, and picks the mirrored tiles
 place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
@@ -184,7 +185,7 @@ fh:       .res 64
 ch:       .res 64
 fpal:     .res 64
 cpal:     .res 64
-rpat:     .res 64      ; wall style
+rpat:     .res 64       ; style of a wall, or for an open sector, bit 7: water
 rpal:     .res 64
 fid:      .res 64       ; same number: same floor, no boundary between them
 cid:      .res 64
@@ -195,7 +196,7 @@ shift:    .res 1        ; lines the view is scrolled by, 0 to 4
 shown:    .res 1        ; its first line in the tile map
 bobbed:   .res 1        ; the scroll of the next picture
 mixed:    .res 1        ; nonzero: a floor or ceiling of another height was in the way
-full:     .res 48       ; nonzero: its walls come from the tables
+full:     .res 48       ; FULL or ROOFED
 lxp:      .res 24       ; scale at each gridline, by direction
 lxm:      .res 24
 lyp:      .res 24
