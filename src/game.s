@@ -374,7 +374,7 @@ new_game:
     sta sspd
     sta turnv
     sta bobt
-    sta moving
+    sta posed
     sta firet
     sta ouch
     sta yay
@@ -510,10 +510,6 @@ game_tick:
     sta pad
 @playing:
     jsr steer
-    lda fspd
-    ora sspd
-    ora turnv
-    sta moving
     jsr walk
     jsr stand
     jsr doors
@@ -1079,6 +1075,8 @@ doors:
     lda dtop,x
 @set:
     sta ch,x
+    lda #0
+    sta posed                   ; the view changes
     jmp @skip
 @open:
     dec dtimer,x
@@ -1112,6 +1110,29 @@ doors:
 @skip:
     dex
     bpl @next
+    rts
+
+; ---------------------------------------------------------------- standing still
+
+; The picture before, all of it, into the one being drawn
+copy_view:
+    lda wb
+    eor #1
+    sta $5114                   ; without bit 7, that is RAM
+    ldx #COL_LAST
+@next:
+    .repeat ROWEND - ROW0, r
+    lda $8000 + r*256,x
+    sta $6000 + r*256,x
+    lda $8020 + r*256,x
+    sta $6020 + r*256,x
+    .endrepeat
+    dex
+    cpx #COL_FIRST
+    bcc :+
+    jmp @next
+:   lda #STEPS_BANK
+    sta $5114
     rts
 
 ; ---------------------------------------------------------------- imps and pickups

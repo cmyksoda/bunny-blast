@@ -65,6 +65,23 @@ render_frame:
     lda #$FF                    ; no ray direction yet, and no wall
     sta octv
     sta wcol
+    ldx #5
+    lda posed
+    beq @moved
+@same:
+    lda px,x
+    cmp pose,x
+    bne @moved
+    dex
+    bpl @same
+    jmp still_view
+@moved:
+    ldx #5
+:   lda px,x
+    sta pose,x
+    dex
+    bpl :-
+    stx posed
     ; Every other column first, and those between two that show the same wall
     lda #COLUMNS_ODD
     sta left
@@ -133,6 +150,33 @@ render_frame:
 @done:
     rts
 
+; The same view again: its borrowed columns get walls of their own now, as far as there is time.
+still_view:
+    CODEBANK GAME_BANK
+    jsr copy_view
+    CODEBANK DRAW_BANK
+    lda #COL_LAST
+    sta col
+@next:
+    ldy col
+    lda exact,y
+    bne @skip
+    lda ready                   ; the last picture still waits its turn: plenty of time
+    bne :+
+    lda ticks
+    cmp #LAST_TICK
+    bcs @out
+:   lda #0
+    sta wcol
+    jsr column
+@skip:
+    dec col
+    lda col
+    cmp #COL_FIRST
+    bcs @next
+@out:
+    rts
+
 STEEP = 4                       ; difference in scale, about 6% of the distance
 ; From the left and right edges inward. The last one is drawn first.
 odds:
@@ -147,8 +191,6 @@ odd_column:
     lda ready                   ; the last picture still waits its turn: plenty of time
     ora frozen
     bne @full
-    lda moving                  ; nothing moves: no hurry
-    beq @full
     lda nfound                  ; sprites come last, and a crowd of them needs a while
     cmp #CROWD
     lda ticks
@@ -169,6 +211,8 @@ odd_column:
 
 late_column:
     ldy col
+    lda #0
+    sta exact,y
     lda zbuf-1,y
     sta zbuf,y
     cpx #LAST_TICK              ; about to miss the video frame: borrow the floor as well
@@ -448,6 +492,7 @@ column:
     lda #ROWEND
     sta botend
     sta floortop,y
+    sta exact,y
     lda #ROW0
     sta toprow
     lda #0
@@ -1865,6 +1910,7 @@ between:
     lda s
     sta zbuf,y
     sta done,y
+    sta exact,y
     jsr shared_wall
     dec left
     dec col

@@ -166,7 +166,6 @@ ticks:    .res 1        ; since the last picture went up: 5 a video frame
 left:     .res 1        ; columns still to draw
 nflat:    .res 1        ; how many of those can wait
 odd:      .res 1
-moving:   .res 1        ; nonzero while the player walks or turns
 lastup:   .res 1
 pad:      .res 1
 padold:   .res 1
@@ -194,6 +193,9 @@ floorlh:  .res 32
 floorpal: .res 32
 flats:    .res 16
 done:     .res 32       ; nonzero: this odd column is drawn already
+exact:    .res 32       ; nonzero: nothing borrowed in this column
+pose:     .res 6        ; camera of the last picture: px to eye
+posed:    .res 1        ; nonzero while nothing else in view has moved since
 marks:    .res 32       ; nonzero: something in this column's wall that shouldn't be there twice
 nsec:     .res 1
 frames:   .res 2

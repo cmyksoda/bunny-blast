@@ -26,7 +26,7 @@ sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
-names = "px py theta hearts over frame_begin late_column irq_upload vcount kind xlo xhi ylo yhi state".split()
+names = "px py theta hearts over frame_begin late_column irq_upload vcount posed kind xlo xhi ylo yhi state".split()
 lua = (
     "SYM={"
     + ",".join(f"{n}={sym[n]}" for n in names)
@@ -61,6 +61,7 @@ on("frame_begin", function()
   emu.write(SYM.px, p[1] & 255, mem) emu.write(SYM.px + 1, p[1] >> 8, mem)
   emu.write(SYM.py, p[2] & 255, mem) emu.write(SYM.py + 1, p[2] >> 8, mem)
   emu.write(SYM.theta, p[3], mem)
+  emu.write(SYM.posed, 0, mem)       -- drawn anew, as if the player were moving
   for k, at in ipairs(CROWD[i] or {}) do
     emu.write(SYM.kind + k, 1, mem) emu.write(SYM.state + k, 1, mem)
     emu.write(SYM.xlo + k, at[1] & 255, mem) emu.write(SYM.xhi + k, at[1] >> 8, mem)
