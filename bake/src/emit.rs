@@ -611,6 +611,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("W_BOARDS", sim::W_BOARDS as usize),
         ("W_STRIPES", sim::W_STRIPES as usize),
         ("W_NARROW", sim::W_NARROW as usize),
+        ("W_SEAMS", sim::W_SEAMS as usize),
         ("C_MISC", C_MISC),
         ("C_WALL", C_WALL),
         ("C_SPRITES", C_SPRITES),

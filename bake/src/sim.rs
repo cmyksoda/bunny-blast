@@ -35,7 +35,8 @@ pub enum Look {
 pub const W_BOARDS: u8 = 0;
 pub const W_STRIPES: u8 = 5;
 pub const W_NARROW: u8 = 10;
-pub const WALL_BANKS: usize = 15;
+pub const W_SEAMS: u8 = 15;
+pub const WALL_BANKS: usize = 20;
 /// The state of a stripes tile that is all one color
 pub const ALL_MID: u8 = 8;
 
@@ -258,9 +259,17 @@ impl Column<'_> {
         }
     }
 
+    /// The wall over its rail, or a door
+    fn seams_look(&self, f: Face) -> Look {
+        let (level, grade) = self.haze(f);
+        let side = add_neg(f.s, f.la).unwrap_or(0) as usize >> 2;
+        let state = self.t.boards[side * 64 + (f.u & 63) as usize] & 15;
+        Look::Wall { bank: W_SEAMS + grade, tile: level | state }
+    }
+
     /// A row of hearts whose middles are `height` high, over rows `from` to `to`
     fn border(&mut self, height: i32, f: Face, from: i32, to: i32, pal: u8) {
-        let Look::Wall { bank, tile } = self.step_look(f) else { return };
+        let Look::Wall { bank, tile } = self.seams_look(f) else { return };
         let size = self.t.heart_size[f.s as usize];
         if size == NO_BORDER {
             return;
@@ -344,8 +353,10 @@ impl Column<'_> {
                     self.resolve_top(riser);
                     let e = self.line(LINTEL, y, f, riser);
                     let to = (e.lo - 1).min(self.bot_row);
-                    self.rows(self.step_look(f), self.top_row, to, riser);
-                    if boards && a.ceil - b.ceil >= TALL {
+                    let door = boards && a.ceil - b.ceil >= TALL;
+                    let look = if door { self.seams_look(f) } else { self.step_look(f) };
+                    self.rows(look, self.top_row, to, riser);
+                    if door {
                         self.border(a.ceil - BORDER, f, self.top_row, to, riser);
                     }
                     self.top_row = self.top_row.max(to + 1);
@@ -380,7 +391,7 @@ impl Column<'_> {
         let (upper, lower, combo) = if boards {
             let b = self.t.boards[side * 64 + (f.u & 63) as usize];
             let low = Look::Wall { bank: W_BOARDS + grade, tile: level | b & 15 };
-            (mid, low, RAIL_BOARDS + (b >> 4) as usize)
+            (self.seams_look(f), low, RAIL_BOARDS + (b >> 4) as usize)
         } else {
             let at = side * 128 + (f.u & 127) as usize;
             let n = self.t.stripes[at];

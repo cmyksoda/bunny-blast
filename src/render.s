@@ -903,17 +903,32 @@ lintel:
     bcs @leave
     jsr step_tile
     ldx rfrom
-    jsr const_rows
     ldy new
+    pha
     lda rpat,y
-    bne @leave
-    ldx cur
-    lda ch,x
+    bne @step
+    ldy cur
+    lda ch,y
+    ldy new
     sec
     sbc ch,y
     cmp #TALL
-    bcc @leave
+    bcs @door
+@step:
+    pla
+    jsr const_rows
+@leave:
+    jmp leave_top
+@door:
     jsr find_heart
+    lda exv
+    clc
+    adc #W_SEAMS - W_STRIPES
+    sta exv
+    pla
+    eor wstate
+    ldx rfrom
+    jsr const_rows
     lda hsize
     bmi @leave
     ldy hdx
@@ -924,7 +939,6 @@ lintel:
     sec
     sbc #BORDER
     jsr border
-@leave:
     jmp leave_top
 
 last_haze:
@@ -1246,11 +1260,14 @@ wall:
     ldx style
     bne @stripes
     eor wstate                  ; both have the plain tile's bit
+    sta tile
     sta tilelow
     lda exup
     sec
     sbc #W_STRIPES - W_BOARDS
     sta exlow
+    adc #W_SEAMS - W_BOARDS - 1
+    sta exup
     jmp @rail
 @stripes:
     lda wstate
@@ -1653,13 +1670,18 @@ find_side:
     sta side
     rts
 
-; Hearts on a face that isn't a wall's
+; State and hearts of a door
 find_heart:
     jsr find_side
     ldy side
     WALL_TABLES
     lda boardsbank,y
     sta $5114
+    lda uu
+    and #63
+    tay
+    lda (jv),y
+    sta wstate
     FIND_HEART
     lda #STEPS_BANK
     sta $5114

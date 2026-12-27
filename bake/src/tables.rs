@@ -171,14 +171,14 @@ fn stripes_state(px: f64, u: usize) -> (u8, u8) {
     (state as u8, edge as u8)
 }
 
-/// Where the nearest heart's middle is, counted from HEART_LEFT pixels left of the tile
+/// Where the nearest heart's seam is, counted from HEART_LEFT pixels left of the tile
 fn heart_place(px: f64, u: usize) -> u8 {
     let every = 32.0 * px;
     if every < 9.0 {
         return NO_HEART;
     }
     let x = 4.0 + (16.0 - (u as f64 + 0.5) / 4.0) * px;
-    let code = x.round() as i32 + HEART_LEFT;
+    let code = (x - 0.5).round() as i32 + HEART_LEFT;
     if (0..=2 * HEART_LEFT + 8).contains(&code) {
         code as u8
     } else {

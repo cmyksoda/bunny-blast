@@ -28,7 +28,7 @@ pub const C_EDGE: usize = C_WALL + WALL_BANKS;
 const EDGE_BANKS: [usize; 2] = [14, 20];
 pub const C_HEART: usize = C_EDGE + EDGE_BANKS[0];
 const HEART_BANKS: usize = 4;
-const FLATS: [(usize, usize); 2] = [(C_HEART + HEART_BANKS, 26), (C_EDGE + EDGE_BANKS[1], 28)];
+const FLATS: [(usize, usize); 2] = [(C_HEART + HEART_BANKS, 21), (C_EDGE + EDGE_BANKS[1], 23)];
 
 /// Banks nothing in the view uses, at the end of the first two windows
 pub const C_SPRITES: usize = 60;
@@ -293,9 +293,11 @@ impl Build {
                 (0..256).map(|n| paint::wall(f(n % 16, n < 16), n / 16, grade)).collect()
             };
             let boards = bank(&|s, near| paint::boards(s, near));
+            let seams = bank(&|s, near| paint::seams(s, near));
             let wide = bank(&|s, _| paint::stripes(s));
             let narrow = bank(&|s, _| paint::stripes(s + 16));
-            for (kind, tiles) in [(W_BOARDS, boards), (W_STRIPES, wide), (W_NARROW, narrow)] {
+            let kinds = [(W_BOARDS, boards), (W_STRIPES, wide), (W_NARROW, narrow), (W_SEAMS, seams)];
+            for (kind, tiles) in kinds {
                 self.put_tiles(0..ZONES, C_WALL + kind as usize + grade, &tiles);
             }
         }
@@ -510,9 +512,8 @@ impl Build {
                 }
             }
             // Tiles without a trace of the heart become number 0: the wall stays as it is.
-            let bare: Vec<bool> = items.iter().map(|t| !t.contains(&1)).collect();
-            let marked: Vec<usize> = (0..items.len()).filter(|&i| !bare[i]).collect();
-            let some: Vec<Tile> = marked.iter().map(|&i| items[i]).collect();
+            let marked: Vec<usize> = (0..items.len()).filter(|&i| items[i].is_some()).collect();
+            let some: Vec<Tile> = items.iter().flatten().copied().collect();
             let w: Vec<f32> = marked.iter().map(|&i| weight[i]).collect();
             let (tiles, index, error) = vq::codebook(&some, &w, 255);
             let _ = writeln!(self.rom.report, "hearts {bank}: {} tiles, error {error:.3}", tiles.len());

@@ -101,11 +101,18 @@ pub enum Band {
     Boards { at: f64, every: f64, gap: f64 },
     /// A white stripe begins at `at`; it and the gap after it are `wide`
     Stripes { at: f64, wide: f64 },
+    /// Mid, with a stitched white seam this wide
+    Seam { at: f64, wide: f64 },
     Halftone,
 }
 
+/// Stitches along a seam, the same in every tile so that they go on down the wall
+fn stitch(y: f64) -> bool {
+    (1.0..6.0).contains(&y)
+}
+
 impl Band {
-    fn at(self, x: f64) -> Mix {
+    fn at(self, x: f64, y: f64) -> Mix {
         match self {
             Band::Mid => solid(2),
             Band::White => solid(1),
@@ -123,12 +130,19 @@ impl Band {
                     solid(2)
                 }
             }
+            Band::Seam { at, wide } => {
+                if (at..at + wide).contains(&x) && stitch(y) {
+                    solid(1)
+                } else {
+                    solid(2)
+                }
+            }
             Band::Halftone => half(1, 2),
         }
     }
 
     pub fn is_white(self, x: f64) -> bool {
-        self.at(x)[1] == 1.0
+        self.at(x, 0.0)[1] == 1.0
     }
 }
 
@@ -143,6 +157,14 @@ pub fn boards(state: usize, near: bool) -> Band {
         13 | 14 => Band::Boards { at: (state - 13) as f64 * 2.0, every: 4.0, gap: 1.0 },
         15 => Band::Boards { at: 0.0, every: 3.0, gap: 0.6 },
         _ => Band::White,
+    }
+}
+
+/// The same wall over its rail: seams go up from the boards' gaps, until those are too narrow.
+pub fn seams(state: usize, near: bool) -> Band {
+    match boards(state, near) {
+        Band::Boards { at, every: FAR, gap } => Band::Seam { at, wide: gap },
+        _ => Band::Mid,
     }
 }
 
@@ -174,7 +196,7 @@ pub fn wall(band: Band, level: usize, grade: usize) -> Tile {
     let fog = level_fog(level);
     // Clear walls stay clear: no specks where the haze only just begins.
     let grade = if level < 2 { 0.0 } else { GRADES[grade] };
-    paint(|x, _| (fog + grade * x / 8.0).min(1.0), |x, _| band.at(x + 4.0))
+    paint(|x, _| (fog + grade * x / 8.0).min(1.0), |x, y| band.at(x + 4.0, y + 4.0))
 }
 
 // ---------------------------------------------------------------- edges
@@ -215,7 +237,11 @@ pub fn combo(n: usize) -> (Trim, Band, Band) {
         5..=9 => (Trim::Base, gap(n - 5), Band::Mid),
         10 => (Trim::Molding, Band::Mid, Band::Mid),
         11..=20 => (Trim::Molding, Band::Mid, stripe(n - 11)),
-        21..=25 => (Trim::Rail, Band::Mid, gap(n - 21)),
+        21 => (Trim::Rail, Band::Mid, Band::White),
+        22..=25 => {
+            let at = (n - 22) as f64 * 2.0;
+            (Trim::Rail, Band::Seam { at, wide: 1.0 }, gap(n - 21))
+        }
         _ => (Trim::Rail, stripe(n - 26), Band::Mid),
     }
 }
@@ -261,8 +287,9 @@ pub fn edge(kind: usize, dist: usize, rise: usize, y: i32) -> Tile {
         |_, _| fog,
         |x, sy| {
             let d = (sy - (y as f64 - 4.0) - lean * x) / run;
-            let a = if own_above || shared { above.at(x + 4.0) } else { foreign(above.at(x + 4.0)) };
-            let b = if !own_above || shared { below.at(x + 4.0) } else { foreign(below.at(x + 4.0)) };
+            let (a, b) = (above.at(x + 4.0, sy + 4.0), below.at(x + 4.0, sy + 4.0));
+            let a = if own_above || shared { a } else { foreign(a) };
+            let b = if !own_above || shared { b } else { foreign(b) };
             let (dark_at, white_at) = match trim {
                 Trim::Floor => (-dark..0.0, 0.0..0.0),
                 Trim::Ceiling => (0.0..dark, 0.0..0.0),
@@ -300,22 +327,20 @@ fn heart(x: f64, y: f64) -> bool {
     lobe || body && y > -0.45
 }
 
-/// The part of a white heart that shows in a tile, `dx` and `dy` from the tile's corner to its middle.
-/// All mid: nothing of it does.
-pub fn heart_tile(size: usize, squeeze: usize, dx: i32, dy: i32) -> Tile {
+/// The part of a white heart on a seam that shows in a tile, if any of the heart does. `dx` and `dy`:
+/// from the tile's corner to the seam's left edge and the heart's middle
+pub fn heart_tile(size: usize, squeeze: usize, dx: i32, dy: i32) -> Option<Tile> {
     let r = HEARTS[size] / 2.0;
-    let fog = fog_at(z_of_s(S_OCT * (HEARTS[size] / HEART_WIDE).log2() + S_BIAS));
-    paint(
-        |_, _| fog,
-        |x, y| {
-            let (x, y) = ((x + 4.0 - dx as f64) / r / SQUEEZE[squeeze], (y + 4.0 - dy as f64) / r);
-            if heart(x, y) {
-                solid(1)
-            } else {
-                solid(2)
-            }
-        },
-    )
+    let z = z_of_s(S_OCT * (HEARTS[size] / HEART_WIDE).log2() + S_BIAS);
+    let wide = if z < 1.0 { 2.0 } else { 1.0 };
+    let seam = Band::Seam { at: dx as f64, wide };
+    let shows = |x: f64, y: f64| {
+        let x = x + 4.0 - dx as f64 - wide / 2.0;
+        heart(x / r / SQUEEZE[squeeze], (y + 4.0 - dy as f64) / r)
+    };
+    let alone = paint(|_, _| 0.0, |x, y| solid(if shows(x, y) { 1 } else { 2 }));
+    let hung = |x: f64, y: f64| if shows(x, y) { solid(1) } else { seam.at(x + 4.0, y + 4.0) };
+    alone.contains(&1).then(|| paint(|_, _| fog_at(z), hung))
 }
 
 // ---------------------------------------------------------------- floors and ceilings
