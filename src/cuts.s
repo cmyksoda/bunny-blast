@@ -13,6 +13,12 @@ FALLING    = $A300              ; tables of the second diagonal; the first one's
 ; it enters, and `into`, the one past the line, negative if they don't meet in this cell.
 meet:
     sty cut
+    ldx octn
+    lda lies,x
+    sta lie+1
+    clc
+    adc #8
+    sta sides+1
     lda #MEETS_BANK
     sta $5115
     lda #$FF
@@ -335,5 +341,9 @@ point_side:
     rts
 
 ; By octant * 2
+lies:
+    .repeat 8, i
+    .byte >cut_at + i, 0
+    .endrepeat
 backward:
     .byte 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0

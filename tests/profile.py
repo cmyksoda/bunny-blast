@@ -79,7 +79,7 @@ import bisect
 addrs = [a for a, _ in code]
 cuts = [(sym[n], n) for n in ("meet", "meet_home", "enter_cut", "slant_face", "point_side")]
 cut_addrs = [a for a, _ in cuts]
-DRAW = "line rows_below rows_above fill_floor leave_bot fill_ceil leave_top resolve_bot resolve_top edge_rows border const_rows go constt_0_0".split()
+DRAW = "const_rows constt_0_0 constb_0_0".split()
 draw = [(0xC000, "?")] + sorted((sym[n], n) for n in DRAW)
 draw_addrs = [a for a, _ in draw]
 total, calls, by = 0, {}, {}

@@ -357,11 +357,6 @@ column:
     lda #STEPS_BANK
     sta $5114
     ldx octn
-    lda lies,x
-    sta lie+1
-    clc
-    adc #8
-    sta sides+1
     lda octants,x
     sta jv
     lda octants+1,x
@@ -380,10 +375,6 @@ column:
     sta topen
     jmp (jv)
 
-lies:                           ; the slanted lines' tables, by octant * 2
-    .repeat 8, i
-    .byte >cut_at + i, 0
-    .endrepeat
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
 
