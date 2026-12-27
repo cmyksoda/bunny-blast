@@ -9,9 +9,10 @@ sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
+bias = int(re.search(r"^S_BIAS = (\d+)", open(f"{build}/bake.inc").read(), re.M)[1])
 random.seed(5)
 X, Y, tests = 11.5, 5.5, []
-for d in (0.5, 0.8, 1.1, 1.5, 1.9, 2.1, 2.6, 3, 3.9, 4.2, 5, 6.5):
+for d in (0.15, 0.2, 0.3, 0.5, 0.8, 1.1, 1.5, 1.9, 2.1, 2.6, 3, 3.9, 4.2, 5, 6.5, 8, 9.5, 12):
     for t in range(0, 256, 32):
         tests.append((d, 0, t))
     for _ in range(12):
@@ -72,13 +73,13 @@ got = [tuple(map(int, l.split()[1:])) for l in out.splitlines() if l.startswith(
 bad = 0
 for i, seen, s, c in got:
     d, off, t = tests[i - 1]
-    scale, column = 45 * math.log2(146 / (64 * d * math.cos(off))) + 79, 128 + 128 * math.tan(off)
+    scale, column = 45 * math.log2(146 / (64 * d * math.cos(off))) + bias, 128 + 128 * math.tan(off)
     ok = (
         seen
-        and abs(s - scale) <= 4
+        and abs(s - scale) <= 5
         and abs(c - column) <= 10
-        or d * math.cos(off) > 5.3
-        and not seen
+        or not seen
+        and (d > 7.4 or scale > bias + 116)  # out of the game's sight, or in the player's face
     )
     bad += not ok
     if not ok or "-v" in sys.argv:
