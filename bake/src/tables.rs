@@ -10,7 +10,7 @@ pub const S_FAR: usize = 5;
 pub const GRIDLINES: usize = 13;
 
 // Offsets in a view angle's page, by column
-pub const T_OCT: usize = 0; // ray octant, bit 3 and 4: ninth bits of T_LU and T_LV, bit 7: v runs backward
+pub const T_OCT: usize = 0; // ray octant, bit 7: the floor pattern's v runs backward
 pub const T_M: usize = 32;
 pub const T_LX: usize = 64;
 pub const T_LY: usize = 96;
@@ -25,7 +25,7 @@ const KAPPAS: usize = 64;
 pub const STEP_ROWS: usize = 40;
 
 /// Added to the log direction along the floor's axes to keep it positive
-const LU_BIAS: f64 = 238.0;
+const LU_BIAS: f64 = 236.0;
 /// Height of a wall's rail over its floor, and of the hearts' middle under its ceiling
 pub const RAIL: i32 = 30;
 pub const BORDER: i32 = 17;
@@ -201,10 +201,7 @@ impl Tables {
                     _ => (-d.dy, d.dx),
                 };
                 let lw = |v: f64| (S_OCT * v.abs().max(1e-6).log2() + LU_BIAS).round().max(0.0) as usize;
-                page[T_OCT + c] = oct
-                    | (lw(du) >> 8 << 3) as u8
-                    | (lw(dv) >> 8 << 4) as u8
-                    | ((dv < 0.0) as u8) << 7;
+                page[T_OCT + c] = oct | ((dv < 0.0) as u8) << 7;
                 page[T_M + c] = d.m as u8;
                 page[T_LX + c] = ld(d.ldx);
                 page[T_LY + c] = ld(d.ldy);

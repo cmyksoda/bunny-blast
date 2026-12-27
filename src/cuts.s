@@ -242,10 +242,8 @@ slant_face:
     sta la
     ldy #T_KX
     lda (sp_),y
-    sta kp0+1
-    sta kp1+1
-    sta kp2+1
-    lda #KAPPA_BANK
+    sta kface
+    lda #STEPS_BANK
     sta $5114
     ; place in the pattern, counted toward the right of the screen
     lda cut

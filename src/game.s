@@ -207,7 +207,7 @@ title_loop:
     ldx #>titlepal
     jsr palettes
     jsr hide_sprites
-    lda #3                      ; the title has a tile window to itself
+    lda #C_TITLE / 64
     sta $5130
     sta topwin
     lda #SONG_TITLE
@@ -1648,7 +1648,7 @@ find_things:
     adc zstep-1,x
     cmp #S_FAR
     bcc @unseen
-    cmp #165
+    cmp #199
     bcs @unseen
     sta sprscale
     jmp @sideways
@@ -1711,7 +1711,7 @@ find_things:
 @full:
     rts
 
-zstep: .byte 64, 32, 0
+zstep: .byte 90, 45, 0
 
 ; Picks a size for thing X, stands it on its floor and draws it. Keeps X.
 draw_thing:
@@ -1756,10 +1756,10 @@ draw_thing:
 :   sta sprattr
     ldy #0
     lda sprs
-    cmp #84
+    cmp #85
     bcs :+
     iny
-    cmp #58
+    cmp #48
     bcs :+
     iny
 :   lda heart_pat,y
@@ -1854,7 +1854,7 @@ draw_thing:
     ldx savend
     rts
 
-imp_scale:  .byte 89, 73, 57, 32
+imp_scale:  .byte 92, 69, 47, 12
 imp_half:   .byte 24, 17, 13, 9, 6
 imp_a:      .byte SPR_IMP48A, SPR_IMP32A, SPR_IMP24A, SPR_IMP16A, SPR_IMP8A
 imp_b:      .byte SPR_IMP48B, SPR_IMP32B, SPR_IMP24B, SPR_IMP16B, SPR_IMP8B

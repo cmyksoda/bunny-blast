@@ -14,8 +14,6 @@
 
 .segment "DATA"
     .incbin "data.bin"
-.segment "DATA2"
-    .incbin "data2.bin"
 .segment "CHR"
     .incbin "chr.bin"
 .segment "LEVEL"
@@ -28,10 +26,10 @@
 .segment "TABLES"
     .include "tables.s"
 
-    .include "fills.s"
+    .include "flats.s"
     .include "upload.s"
     .include "render.s"
-
+    .include "fills.s"
     .include "cuts.s"
 
 UPLOAD_BANK  = $80 | 86
@@ -39,7 +37,8 @@ GAME_BANK    = $80 | 87
 LEVEL_BANK   = $80 | 88
 SCREENS_BANK = $80 | 89
 SOUND_BANK   = $80 | 90
-SPLIT_LINE   = 94               ; horizon: tile sets change on the next line
+ZONE_LINE    = 54               ; tile sets change on the next line, and again every 40 lines
+ZONES        = 4
 VIEW_END     = 208              ; first blank line under the status bar
 TICK_LAST    = 7                ; ticks: the horizon of the third video frame, 12,700 cycles to go
 ODD_QUOTA    = 2                ; odd columns there is time for from the tick before that
@@ -91,11 +90,12 @@ reset:
     lda #PPUCTRL_OFF
     sta $2000
 
-    ; sprites live in the third CHR window; the register keeps those bits
+    ; the registers keep the window that was chosen when they were written
     lda #C_SPRITES / 64
     sta $5130
 @spr:
     txa
+    ora #(C_SPRITES .mod 64) * 4
     sta $5120,x
     inx
     cpx #8
@@ -111,20 +111,6 @@ reset:
     bne @bg
 
     ; pointers with fixed low bytes
-    lda #80
-    sta kp1
-    lda #160
-    sta kp2
-    ldx #PATTERN_ROWS-1
-    ldy #PATTERN_ROWS*2-2
-@rows:
-    lda rowlog,x
-    sta ur,y
-    sta vr,y
-    dey
-    dey
-    dex
-    bpl @rows
     ldx #0
     txa
 @thp:
@@ -148,7 +134,7 @@ start_over:
     jsr title_loop
 :   jsr screen_off
     jsr new_game
-    lda #SPLIT_LINE
+    lda #ZONE_LINE
     sta $5203
     lda #0
     sta irqstep
@@ -206,7 +192,7 @@ nmi:
     sta $5130
     lda #0
     sta irqstep
-    lda #SPLIT_LINE
+    lda #ZONE_LINE
     sta $5203
     inc vcount
     inc ticks
@@ -256,24 +242,32 @@ irq:
     pha
     lda $5204
     lda irqstep
-    bne irq_view_end
+    cmp #ZONES-1
+    bcs irq_view_end
     txa
     pha
-    ldx #13                     ; reach the end of the scanline
+    ldx irqstep
+    inx
+    stx irqstep
+    lda zone_lines-1,x
+    sta $5203
+    cpx #ZONES/2                ; one tick at the horizon
+    bne :+
+    inc ticks
+:   txa
+    ldx #8                      ; reach the end of the scanline
 @delay:
     dex
     bne @delay
-    lda #1
     sta $5130
-    inc ticks
-    lda #VIEW_END
-    sta $5203
-    inc irqstep
     pla
     tax
     pla
 split_end:
     rti
+
+zone_lines:
+    .byte ZONE_LINE + 40, ZONE_LINE + 80, VIEW_END
 
 irq_wait:
     inc ticks
@@ -331,7 +325,7 @@ irq_upload:
     sta $5130
     sta $2005
     sta $2005
-    lda #SPLIT_LINE
+    lda #ZONE_LINE
     sta $5203
     lda #PPUMASK_ON
 picture_on:

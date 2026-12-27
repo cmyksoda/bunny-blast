@@ -9,30 +9,28 @@ px:       .res 2        ; 8.8 cells
 py:       .res 2
 theta:    .res 1
 eye:      .res 1
-eyev:     .res 1        ; eye << 3, for wall texture rows
 fxp:      .res 1        ; fraction toward +x, and toward -x
 fxm:      .res 1
 fyp:      .res 1
 fym:      .res 1
 home:     .res 1        ; sector under the camera
-combo0:   .res 1        ; floor tile set for this view angle, before the column's side
+camu:     .res 1        ; the camera's place in the floor pattern, along its axes
+camq:     .res 1
+fbank:    .res 1        ; code and tables of this view angle's floors, and ceilings
+tbank:    .res 1
 ; column
 col:      .res 1
 colx:     .res 1        ; col + 32, for attributes
 thbank:   .res 1
-sidec:    .res 1        ; side class the banks below are set for
 m:        .res 2        ; what the ray gains across for a cell along; also points into tables by it
 lx:       .res 1
 ly:       .res 1
 lu:       .res 1        ; log direction along the floor pattern's axes
 lv:       .res 1
-kx:       .res 1
+kx:       .res 1        ; slope classes of both kinds of faces
 ky:       .res 1
-chrc:     .res 1
-fmat:     .res 1        ; the flat being drawn: palette in bits 7-6, pattern in bit 4
-fbank:    .res 1
-tbank:    .res 1
-uvbank:   .res 1
+camv:     .res 1        ; camq, or its complement when the ray goes backward along v
+mirror:   .res 1        ; $10 then: the v states' mirrored pages
 uflip:    .res 1
 cur:      .res 1
 new:      .res 1
@@ -41,6 +39,9 @@ acc:      .res 1
 ; face being crossed
 s:        .res 1
 la:       .res 1        ; lx or ly, whichever the face uses
+kface:    .res 1        ; kx or ky, the same way
+kp:       .res 2        ; its rises by screen y / 4
+edist:    .res 1        ; distance class of lines here
 lh:       .res 1        ; log height of the flat being drawn
 uu:       .res 1
 umode:    .res 1        ; nonzero: uu not worked out yet
@@ -67,46 +68,64 @@ boty:     .res 1
 topy:     .res 1
 botend:   .res 1
 toprow:   .res 1
-; edges waiting for their far side. pf: set number, negative when there is none
-bpf:      .res 1
+; lines waiting for their far side: whether there is one, its set, rise, palette, and last or first row
+bopen:    .res 1
+bset:     .res 1
+brise:    .res 1
 bpal:     .res 1
 blo:      .res 1
-bstep:    .res 1
-tpf:      .res 1
+topen:    .res 1
+tset:     .res 1
+trise:    .res 1
 tpal:     .res 1
 thi:      .res 1
-tstep:    .res 1
-; the surface being filled
+; the surface or line being drawn
 spal:     .res 1
 ny:       .res 1
-stepy:    .res 1        ; far edge of a riser or lintel
-; edge drawing
+stepy:    .res 1        ; far edge of a step or lintel
+eset:     .res 1
+erise:    .res 1
+elo:      .res 1        ; its first and last row
+ehi:      .res 1
+ey:       .res 1
+epa:      .res 1        ; palettes above and below
+epb:      .res 1
 echr:     .res 1
-estep:    .res 1
-fpalc:    .res 1
+split:    .res 1        ; first row that uses the lower one
 idx:      .res 1
 lim:      .res 1
-savend:   .res 1
-ra:       .res 1
-; fills
+rfrom:    .res 1        ; rows to fill
+rend:     .res 1
 exv:      .res 1
-veye:     .res 1
-ku:       .res 1
+; the wall being drawn
+across:   .res 1        ; its scale across the screen
+style:    .res 1        ; 0: boards, 1: stripes
+wpal:     .res 1
+wstate:   .res 1        ; what shows in this column
+base:     .res 1        ; kinds of its lines
+molding:  .res 1
+rail:     .res 1
+level:    .res 1
+grade:    .res 1
+tile:     .res 1
+tilelow:  .res 1
+exlow:    .res 1
+hsize:    .res 1        ; hearts: size, place, and height of the middle on screen
+hdx:      .res 1
+hy:       .res 1
+; floors and ceilings
+ku:       .res 1        ; log distance along both axes, before the row's share
 kv:       .res 1
-fbase:    .res 1        ; height class the pointers below are set for
-cbase:    .res 1
-kp0:      .res 2
-kp1:      .res 2
-kp2:      .res 2
+fvar:     .res 1        ; which halves of the distance table that takes
+fplace:   .res 1        ; height class and column
+ffirst:   .res 1        ; rows from the horizon
+flast:    .res 1
+pu:       .res 2
+pv:       .res 2
 ep:       .res 2
 rp:       .res 2
 sp_:      .res 2
-tp:       .res 2
 jv:       .res 2
-fpf:      .res PATTERN_ROWS*2
-fpc:      .res PATTERN_ROWS*2
-ur:       .res PATTERN_ROWS*2
-vr:       .res PATTERN_ROWS*2
 p_oct:    .res 2
 p_m:      .res 2
 p_lx:     .res 2
@@ -121,7 +140,7 @@ upbank:   .res 1
 upshown:  .res 1        ; WRAM bank of the picture on screen
 ready:    .res 1
 cbank:    .res 1        ; what $C000 shows, for the interrupt to restore
-irqstep:  .res 1
+irqstep:  .res 1        ; tile zones passed on this video frame
 vcount:   .res 1
 ticks:    .res 1        ; since the last picture went up: 3 a video frame, at 95, 208 and 241
 odd:      .res 1
@@ -129,6 +148,7 @@ quota:    .res 1
 lastup:   .res 1
 pad:      .res 1
 padold:   .res 1
+savend:   .res 1        ; a thing's number while it is drawn
 frozen:   .res 1        ; set by the test scripts: no title, nothing moves
 topwin:   .res 1        ; CHR window at the top of the screen
 
@@ -137,7 +157,7 @@ fh:       .res 64
 ch:       .res 64
 fpal:     .res 64
 cpal:     .res 64
-rpat:     .res 64
+rpat:     .res 64      ; wall style
 rpal:     .res 64
 fid:      .res 64       ; same number: same floor, no boundary between them
 cid:      .res 64

@@ -1,4 +1,5 @@
 mod art;
+mod emit;
 mod geom;
 mod map;
 mod music;
@@ -277,7 +278,35 @@ fn main() {
             }
             std::fs::write(out, text).unwrap();
         }
-        "cart" => {}
+        // What drawing each view takes, in tiles and lines
+        "work" => {
+            let text = std::fs::read_to_string(out).unwrap();
+            for line in text.lines() {
+                let n: Vec<i32> = line.split(' ').take(4).map(|v| v.parse().unwrap()).collect();
+                let f = sim::render(&rom.t, &map, Pose { x: n[0], y: n[1], theta: n[2] as u8, eye: n[3] });
+                let mut c = [0; 6];
+                for col in geom::VIEW {
+                    let mut last = 255;
+                    for row in 0..ROWS {
+                        let mut set = 255;
+                        match f.look[row * COLS + col] {
+                            sim::Look::Flat { .. } => c[0] += 1,
+                            sim::Look::Plain { .. } => c[1] += 1,
+                            sim::Look::Wall { .. } | sim::Look::Haze => c[2] += 1,
+                            sim::Look::Heart { .. } => c[5] += 1,
+                            sim::Look::Edge { set: s, .. } => {
+                                c[3] += 1;
+                                set = s;
+                                c[4] += (s != last) as i32;
+                            }
+                        }
+                        last = set;
+                    }
+                }
+                println!("work {} {} {} {} {} {}", c[0], c[1], c[2], c[3], c[4], c[5]);
+            }
+        }
+        "cart" => emit::write_all(&rom, &map, std::path::Path::new(out)),
         other => eprintln!("unknown command {other}"),
     }
 }

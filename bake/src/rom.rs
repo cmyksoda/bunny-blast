@@ -11,7 +11,7 @@ pub const BANK: usize = 8192;
 pub const B_THETA: usize = 0; // 8 banks, one page per view angle
 pub const B_STEPS: usize = 8;
 pub const B_LOGS: usize = 9;
-pub const B_BOARDS: usize = 10; // 2 banks by sideways scale: boards, then hearts at 2 KB
+pub const B_BOARDS: usize = 10; // 2 banks by sideways scale: boards, then hearts at 4 KB
 pub const B_STRIPES: usize = 12; // the same: stripes, then their edges at 4 KB
 pub const B_STATES: usize = 14; // u states of floors and ceilings, then v states of each
 pub const B_HEARTS: usize = 17; // 5 banks
@@ -90,7 +90,7 @@ pub fn heart_place(dx: u8, y: i32) -> (usize, usize) {
 }
 pub const HEART_PAGES: usize = 10;
 
-fn flat_index(ceil: bool, angle: usize, row: usize, place: usize) -> usize {
+pub fn flat_index(ceil: bool, angle: usize, row: usize, place: usize) -> usize {
     ((ceil as usize * ANGLES + angle) * 10 + row) * 256 + place
 }
 
@@ -251,7 +251,7 @@ impl Build {
         for half in 0..2 {
             let part = |v: &[u8], places: usize| v[half * 32 * places..][..32 * places].to_vec();
             self.put_prg(B_BOARDS + half, 0, &part(&t.boards, 64));
-            self.put_prg(B_BOARDS + half, 0x800, &part(&t.hearts, 128));
+            self.put_prg(B_BOARDS + half, 0x1000, &part(&t.hearts, 128));
             self.put_prg(B_STRIPES + half, 0, &part(&t.stripes, 128));
             self.put_prg(B_STRIPES + half, 0x1000, &part(&t.stripe_edges, 128));
         }

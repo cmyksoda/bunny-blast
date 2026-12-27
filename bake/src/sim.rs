@@ -181,13 +181,13 @@ impl Column<'_> {
         };
         let oct = self.th[T_OCT + self.c];
         let back = oct & 128 != 0;
-        let far = |axis: usize, ninth: u8| {
-            let log = lh as usize + self.th[axis + self.c] as usize + ((oct & ninth) as usize).min(1) * 256;
+        let far = |axis: usize| {
+            let log = lh as usize + self.th[axis + self.c] as usize;
             self.t.far[log + self.t.row_log[r]] as usize
         };
         // The console never clears its carry here: it is set for every row, then left over.
-        let u = cu as usize + far(T_LU, 8) + 1;
-        let v = if back { !cv } else { cv } as usize + far(T_LV, 16) + (u >> 8);
+        let u = cu as usize + far(T_LU) + 1;
+        let v = if back { !cv } else { cv } as usize + far(T_LV) + (u >> 8);
         let state = |spread: usize, mirrored: bool, at: usize| {
             self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + (at & 255)]
         };
