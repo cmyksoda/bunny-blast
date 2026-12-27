@@ -12,7 +12,7 @@ pub const FX: f64 = 128.0;
 /// Taller than FX because NES pixels are 8:7.
 pub const FY: f64 = 146.0;
 pub const S_OCT: f64 = 45.0;
-pub const S_BIAS: f64 = 79.0;
+pub const S_BIAS: f64 = 103.0;
 /// Log heights start here, so they fit a byte: the smallest height told apart is 2.6 units.
 pub const LH_BIAS: f64 = 62.0;
 

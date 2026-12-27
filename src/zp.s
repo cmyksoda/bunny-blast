@@ -118,6 +118,9 @@ wnew:     .res 1
 wcur:     .res 1
 woct:     .res 1
 wmode:    .res 1
+wfull:    .res 1        ; nonzero: it comes from the tables, these ones
+wdp:      .res 2
+wstyle:   .res 1
 wdist:    .res 1
 wgrade:   .res 1
 wrise:    .res 3        ; its base, molding, and rail: rise, and what a height needs for rows
@@ -146,6 +149,11 @@ ep:       .res 2
 rp:       .res 2
 sp_:      .res 2
 jv:       .res 2
+slo:      .res 2        ; where a shape's data is, by distance; fixed low bytes
+shi:      .res 2
+sbank:    .res 2
+tp       = rp           ; its tiles, and their palettes and banks
+ap       = sp_
 p_oct:    .res 2
 p_m:      .res 2
 p_lx:     .res 2
@@ -160,7 +168,7 @@ upbank:   .res 1
 upshown:  .res 1        ; WRAM bank of the picture on screen
 ready:    .res 1
 cbank:    .res 1        ; what $C000 shows, for the interrupt to restore
-irqstep:  .res 1        ; tile zones passed on this video frame
+irqstep:  .res 1        ; splits passed on this video frame
 vcount:   .res 1
 ticks:    .res 1        ; since the last picture went up: 5 a video frame
 left:     .res 1        ; columns still to draw
@@ -184,6 +192,12 @@ fid:      .res 64       ; same number: same floor, no boundary between them
 cid:      .res 64
 lf:       .res 48       ; log height of the eye above each floor, 0 = not below the eye
 lc:       .res 48
+lines:    .res 4        ; where they are
+shift:    .res 1        ; lines the view is scrolled by, 0 to 4
+shown:    .res 1        ; its first line in the tile map
+bobbed:   .res 1        ; the scroll of the next picture
+mixed:    .res 1        ; nonzero: a floor or ceiling of another height was in the way
+full:     .res 48       ; nonzero: its walls come from the tables
 lxp:      .res 24       ; scale at each gridline, by direction
 lxm:      .res 24
 lyp:      .res 24

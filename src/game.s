@@ -1011,6 +1011,8 @@ floor_here:
     ldy py+1
     jmp sector_in
 
+bobs:
+    .byte 2, 3, 4, 3, 2, 1, 0, 1
 ; Floor under the player, a smooth eye on steps, and the bob.
 stand:
     jsr floor_here
@@ -1047,11 +1049,17 @@ stand:
     lda #0
     sta bobt
 @bob:
-    ldy bobt
-    lda bob,y
-    clc
-    adc eyebase
+    lda eyebase
     sta eye
+    lda bobt
+    lsr
+    lsr
+    lsr
+    lsr
+    lsr
+    tay
+    lda bobs,y
+    sta bobbed
     rts
 
 doors:
@@ -1771,7 +1779,9 @@ draw_thing:
     adc sprs
     LOOKUP expf
     clc
-    adc #16
+    adc #TOP_ROW * 8
+    sec
+    sbc bobbed
     sta sprbot
     ldx savend
     ldy kind,x
@@ -1938,7 +1948,7 @@ put_sprite:
     cpy #252
     bcs @full
     lda t0
-    cmp #176                    ; keep out of the status bar
+    cmp #TOP_ROW * 8 + VIEW_LINES ; keep out of the status bar
     bcs @below
     sbc #0                      ; sprites show one line late (carry is clear)
     sta OAM,y

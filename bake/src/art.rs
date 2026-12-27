@@ -423,7 +423,7 @@ fn trim_px(x: usize, y: usize) -> Role {
 
 /// One row of cloth tiles: the tile and the palette that has its colors.
 fn cloth(ty: usize) -> (Tile, u8) {
-    let color = |y: usize| nes::CLOTH.iter().rev().find(|s| y >= s.0).map_or(nes::HAZE, |s| s.1);
+    let color = |y: usize| nes::CLOTH.iter().rev().find(|s| y >= s.0 + nes::HIDDEN).map_or(nes::HAZE, |s| s.1);
     let colors: Vec<u8> = (0..8).map(|i| color(ty * 8 + i)).collect();
     let pal = nes::BG.iter().position(|p| colors.iter().all(|c| p.contains(c)));
     let pal = pal.expect("a row of cloth needs its colors in one palette");
@@ -439,6 +439,8 @@ pub struct Misc {
     pub tiles: Vec<Tile>,
     /// Tile and palette for the 32x30 cells around and below the view.
     pub screen: Vec<(u8, u8)>,
+    /// The rest of the cloth, for the row after the tile map's last
+    pub hem: u8,
     pub digits: u8,
     pub faces: u8,
     pub letters: Vec<(char, u8)>,
@@ -454,6 +456,9 @@ pub fn misc(first: &[Tile]) -> Misc {
         (tiles.len() - 1) as u8
     };
     let blank = add([0; 64], &mut tiles);
+    let (tile, pal) = cloth(30);
+    assert_eq!(pal, 0, "that row has the lace's palette");
+    let hem = add(tile, &mut tiles);
     let mut screen = vec![(blank, 0); 32 * 30];
     for ty in 0..30 {
         for tx in 0..32 {
@@ -517,7 +522,7 @@ pub fn misc(first: &[Tile]) -> Misc {
     }
     place(14, 22, &face(0), 0, &mut tiles);
     assert!(tiles.len() <= 256, "misc bank holds 256 tiles, not {}", tiles.len());
-    Misc { tiles, screen, digits, faces, letters }
+    Misc { tiles, screen, hem, digits, faces, letters }
 }
 
 /// A sprite picture: columns x rows of 8x16 sprites, patterns stored column by column.

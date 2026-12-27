@@ -22,6 +22,12 @@
     .incbin "screens.bin"
 .segment "MEETS"
     .incbin "meets.bin"
+.segment "LEANS"
+    .incbin "leans.bin"
+.segment "SHAPES"
+    .incbin "shapes.bin"
+.segment "STRIPDATA"
+    .incbin "strips.bin"
 
 .segment "TABLES"
     .include "tables.s"
@@ -29,6 +35,7 @@
     .include "flats.s"
     .include "upload.s"
     .include "render.s"
+    .include "strips.s"
     .include "fills.s"
     .include "cuts.s"
 
@@ -37,9 +44,11 @@ GAME_BANK    = $80 | 87
 LEVEL_BANK   = $80 | 88
 SCREENS_BANK = $80 | 89
 SOUND_BANK   = $80 | 90
-ZONE_LINE    = 54               ; tile sets change on the next line, and again every 40 lines
+ZONE_LINE    = TOP_ROW * 8 + 39 ; tile sets change after this line, and again every 40 lines
+VIEW_TOP     = TOP_ROW * 8 - 1  ; the scrolled part begins after this one
+VIEW_LINES   = 160 - HIDDEN
 ZONES        = 4
-VIEW_END     = 208              ; first blank line under the status bar
+VIEW_END     = 208 - HIDDEN             ; first blank line under the status bar
 TICKS        = 5                ; a video frame: the four interrupts of its zones and the blank
 LAST_TICK    = 12               ; the horizon of the third video frame, 12,900 cycles to go
 CROWD        = 3                ; things in view that need a tick's time more
@@ -69,7 +78,8 @@ reset:
     sta $5104
     lda #1
     sta $5103
-    stx $5105                   ; one screen
+    lda #$50                    ; one screen, then another one below it
+    sta $5105
     stx $5113
     bit $2002
 @v1:
@@ -120,6 +130,12 @@ reset:
     inx
     cpx #16
     bne @thp
+    lda #0
+    sta slo
+    lda #85
+    sta shi
+    asl
+    sta sbank
 
 start_over:
     sei
@@ -133,7 +149,19 @@ start_over:
     jsr title_loop
 :   jsr screen_off
     jsr new_game
-    lda #ZONE_LINE
+    lda #$28                    ; the hem of the cloth, past the last row
+    sta $2006
+    lda #0
+    sta $2006
+    lda #HEM
+    ldx #32
+:   sta $2007
+    dex
+    bne :-
+    ldx #2
+    stx shift
+    jsr set_lines
+    lda #VIEW_TOP
     sta $5203
     lda #0
     sta irqstep
@@ -181,6 +209,12 @@ wait_turn:                      ; until then, this bank's sprites are still on s
 
 ; ---------------------------------------------------------------- interrupts
 
+.macro PAUSE turns              ; 5 cycles each, and one more
+    ldx #turns
+:   dex
+    bne :-
+.endmacro
+
 nmi:
     pha
     txa
@@ -189,9 +223,12 @@ nmi:
     pha
     lda topwin
     sta $5130
-    lda #0
+    bit $2002
+    lda #0                      ; back to the top of the lace
+    sta $2005
+    sta $2005
     sta irqstep
-    lda #ZONE_LINE
+    lda #VIEW_TOP
     sta $5203
     inc vcount
     inc ticks
@@ -237,19 +274,20 @@ play_sound:
     sta $5116
     rts
 
+; Two splits scroll the view alone: the head bob. Between them its zones change tile sets.
 irq:
     pha
     lda $5204
     lda irqstep
-    cmp #ZONES-1
-    bcs irq_view_end
+    beq irq_top
+    cmp #ZONES
+    bcs irq_below
     txa
     pha
     ldx irqstep
-    inx
-    stx irqstep
+    inc irqstep
     inc ticks
-    lda zone_lines-1,x
+    lda lines,x
     sta $5203
     txa
     ldx #8                      ; reach the end of the scanline
@@ -263,14 +301,73 @@ irq:
 split_end:
     rti
 
+.macro SCROLL_TO line, wait
+    lda #0
+    sta $2006
+    lda line
+    sta $2005
+    lda #0
+    sta $2005
+    ldx #wait
+:   dex
+    bne :-
+.endmacro
+
+irq_top:
+    txa
+    pha
+    SCROLL_TO shown, 8
+    lda #<((TOP_ROW * 32))
+    sta $2006
+    inc irqstep
+    lda lines
+    sta $5203
+    pla
+    tax
+    pla
+top_end:
+    rti
+
+irq_below:
+    bne irq_view_end
+    txa
+    pha
+    SCROLL_TO #(TOP_ROW + 20) * 8, 7
+    lda #<((TOP_ROW + 20) * 32)
+    sta $2006
+    inc irqstep
+    lda #VIEW_END
+    sta $5203
+    pla
+    tax
+    pla
+below_end:
+    rti
+
+; Lines of the interrupts for this much of a scroll
+set_lines:
+    lda #TOP_ROW * 8
+    clc
+    adc shift
+    sta shown
+    ldx #2
+:   lda zone_lines,x
+    sec
+    sbc shift
+    sta lines,x
+    dex
+    bpl :-
+    lda #VIEW_TOP + VIEW_LINES
+    sta lines+3
+    rts
+zone_lines:
+    .byte ZONE_LINE, ZONE_LINE + 40, ZONE_LINE + 80
+
 ; By ticks: with fewer columns than this left there is time for a whole one. The picture goes up at
 ; the end of the third video frame, 8,400 cycles after tick 13.
 hurry:
     .res 9, 255
     .byte 12, 6, 0, 0, 0, 255
-
-zone_lines:
-    .byte ZONE_LINE + 40, ZONE_LINE + 80, VIEW_END
 
 irq_wait:
     inc ticks
@@ -315,7 +412,13 @@ irq_upload:
     lda hudgo
     beq :+
     jsr upload_hud
-:   lda #0
+    jmp @up
+:   PAUSE 45                    ; as long as that takes: the split below counts on it
+@up:
+    lda bobbed
+    sta shift
+    jsr set_lines
+    lda #0
     sta $2003
     lda #>OAM
     sta $4014
@@ -323,12 +426,13 @@ irq_upload:
     lda vcount
     sta lastup
     lda #0
-    sta irqstep
     sta ticks
     sta $5130
     sta $2005
     sta $2005
-    lda #ZONE_LINE
+    lda #1                      ; `upload_ex` makes the first split itself
+    sta irqstep
+    lda lines
     sta $5203
     lda #PPUMASK_ON
 picture_on:
@@ -363,11 +467,6 @@ upload_end:
     .endrepeat
 .endmacro
 
-.macro PAUSE turns              ; 5 cycles each, and one more
-    ldx #turns
-:   dex
-    bne :-
-.endmacro
 
 ; There is time for one part a picture: the hearts, then the stars, then the face. Each takes two
 ; whole lines with its pause, so what comes after still happens between lines.

@@ -13,7 +13,7 @@ pub const RISES: [f64; 18] = [
 pub const LEVEL: usize = 17;
 
 /// Cells away where the haze begins, and where nothing else is left
-pub const HAZE: (f64, f64) = (1.9, 5.5);
+pub const HAZE: (f64, f64) = (2.6, 11.0);
 
 /// Distance classes of edges, by their middle and by where the next one begins, in cells: they set the
 /// haze and how thick lines are.

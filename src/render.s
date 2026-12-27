@@ -5,6 +5,7 @@
 
 STEPS_BANK = $80 | B_STEPS      ; what $8000 shows unless something else is being looked up
 LOGS_BANK  = $80 | B_LOGS
+STRIPS_BANK = 84
 DRAW_BANK  = 83                 ; the same for $C000
 SOLID      = 48                 ; first solid sector id
 CUT        = 64                 ; first number of a cell with a slanted line through it
@@ -48,6 +49,7 @@ render_frame:
     dex
     bpl @thp
 
+    CODEBANK STRIPS_BANK
     jsr gridlines
     jsr heights
     jsr aim_windows
@@ -203,7 +205,9 @@ odd_column:
 :   tax
     lda left
     cmp hurry,x
+    .ifndef PATIENT             ; to measure what whole pictures take
     bcs late_column
+    .endif
 @full:
     lda #0
     sta wcol
@@ -258,6 +262,7 @@ late_column:
 @done:
     rts
 
+.segment "STRIPS"               ; there is room
 ; Scale at the first 13 gridlines in each direction.
 gridlines:
     lda #LOGS_BANK
@@ -304,6 +309,19 @@ heights:
     tax
     lda logt,x
     sta lc,y
+    ldx #0
+    lda ch,y
+    sec
+    sbc fh,y
+    cmp #96
+    bne :+
+    lda eye
+    sbc fh,y
+    cmp #41
+    bne :+
+    inx
+:   txa
+    sta full,y
     dey
     bpl @next
     rts
@@ -384,6 +402,7 @@ aim_windows:
     sty home
     rts
 
+.segment "CODE"
 ; Y = cut cell -> Y = the sector at atx, aty in it. Keeps X.
 resolve:
     stx t0
@@ -397,6 +416,7 @@ resolve:
     ldx t0
     rts
 
+.segment "STRIPS"
 ; The floor pattern looks the same after a quarter turn, so angles fold into one quarter.
 floor_axes:
     lda theta
@@ -456,6 +476,7 @@ floor_axes:
     sta camz+1
     rts
 
+.segment "CODE"
 ; ---------------------------------------------------------------- one column
 
 column:
@@ -500,6 +521,10 @@ column:
     sta bopen
     sta topen
     sta marks,y
+    ldx home
+    lda full,x
+    eor #1
+    sta mixed
     jmp (raycode)
 
 ; A = the ray's octant and which way it goes along the floor's v. Keeps Y.
@@ -1001,8 +1026,13 @@ event:
     bcs @ceil_done
     jsr lintel
 @ceil_done:
-    lda new
-    sta cur
+    ldx new
+    stx cur
+    lda full,x
+    bne :+
+    sta mixed                   ; see the `inc`
+    inc mixed
+:
     lda toprow
     cmp botend
     bcs @out
@@ -1261,11 +1291,23 @@ last_wall:
     lda umode
     bmi @partly                 ; slanted ones are on their own
     lda topy
-    bne @partly
+    bne @behind
     lda boty
     cmp #160
-    bne @partly
+    bne @behind
     jmp open_wall
+@behind:
+    ldx cur                     ; only where floors change color: still a wall like any other
+    lda full,x
+    beq @partly
+    lda mixed
+    bne @partly
+    lda umode
+    sta wmode
+    lda #$FF
+    sta wcol
+    sta wfull
+    jmp new_strip
 @partly:
     ldx new
     lda rpal,x
@@ -1504,10 +1546,13 @@ open_wall:
 @apart:
     lda col
     sta wcol
-    lda edist
+    lda wfull
+    beq :+
+    jmp to_strip
+:   lda edist
     cmp wdist
-    beq shared_wall
     bne @measure
+    jmp shared_wall
 @other:
     stx wlog
     lda new
@@ -1522,6 +1567,11 @@ open_wall:
     sta wcell
     lda col
     sta wcol
+    ldx cur
+    lda full,x
+    sta wfull
+    beq @measure
+    jmp new_strip
 @measure:
     lda edist
     sta wdist
@@ -1545,8 +1595,39 @@ open_wall:
     sta wrise
     sta wrise+1
     sta wrise+2
+    jmp shared_wall
+new_strip:
+    ldx new
+    lda rpat,x
+    sta wstyle
+    lda octn                    ; which way the wall runs
+    cmp #8
+    lda #0
+    rol
+    eor wmode
+    lsr
+    lda theta
+    bcc :+
+    adc #63
+:   and #127
+    lsr
+    ror wdp                     ; angle * 32
+    lsr
+    ror wdp
+    lsr
+    ror wdp
+    ora #$80
+    sta wdp+1
+    lda wdp
+    and #$E0
+    sta wdp
+to_strip:
+    CODEBANK STRIPS_BANK
+    jmp strip_wall
 ; The same, with all that known already
 shared_wall:
+    lda wfull
+    bne to_strip
     FIND_SIDE
     WALL_TABLES
     ldx s

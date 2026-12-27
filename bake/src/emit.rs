@@ -1,6 +1,6 @@
 //! Writes the cartridge data and the unrolled drawing code for the assembler.
 
-use crate::{art, geom::*, map::*, music, nes, paint::*, rom::*, sim, tables::*};
+use crate::{art, geom::*, map::*, music, nes, paint::*, rom::*, sim, strips, tables::*};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -256,7 +256,10 @@ fn flat_code(rom: &Rom, ceil: bool) -> String {
 const LINE: usize = 341;
 const LINE_END: usize = 260;
 /// Where the beam is when `upload_nt` starts, at the earliest (measured; up to 16 dots later).
-const UPLOAD_AT: usize = 208 * LINE + 315;
+const UPLOAD_AT: usize = 204 * LINE + 340;
+
+/// Row and column whose attributes come right after the view's first split (measured)
+const SPLIT_AT: (usize, usize) = (10, 11);
 
 /// Copies the picture's tile numbers to the screen, recoloring the background for the cloth's
 /// stripes on the way. Every color lands between two lines, whatever tile that is at.
@@ -314,10 +317,13 @@ fn upload() -> String {
     let _ = writeln!(out, "\trts\nupload_ex:");
     for r in 0..ROWS {
         for c in VIEW {
-            // Rendering has begun by now, and attribute mode only accepts writes while it runs.
-            // This moment falls between two lines of the lace, so no tile is caught halfway.
-            if (r, c) == (8, VIEW.start + 5) {
-                let _ = writeln!(out, "\tlda #1\n\tsta $5104");
+            // Rendering has begun by now, and attribute mode only accepts writes while it runs. At the end
+            // of the last line of the lace, no tile is caught halfway, and the view's scroll begins too.
+            if (r, c) == (SPLIT_AT.0, SPLIT_AT.1 - 2) {
+                let _ = writeln!(out, "\tlda #0\n\tsta $2006\n\tlda shown\n\tsta $2005\n\tlda #0\n\tsta $2005");
+            }
+            if (r, c) == SPLIT_AT {
+                let _ = writeln!(out, "split_here:\n\tlda #1\n\tsta $5104\n\tlda #{}\nsplit_now:\n\tsta $2006", TOP * 32);
             }
             let _ = writeln!(
                 out,
@@ -442,6 +448,23 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     beside(B_STEPS, LOGT_PAGE + 7, &rom.t.height_class[0]);
     beside(B_STEPS, LOGT_PAGE + 8, &rom.t.height_class[1]);
     put("data.bin", &prg);
+    let mut leans = rom.strips.leans.clone();
+    leans.resize(BANK, 0);
+    put("leans.bin", &leans);
+    let mut shapes = rom.strips.map.clone();
+    assert!(shapes.len() <= (B_STRIPS - B_SHAPES) * BANK, "{} leans are too many", shapes.len() / 256);
+    shapes.resize((B_STRIPS - B_SHAPES) * BANK, 0);
+    put("shapes.bin", &shapes);
+    put("strips.bin", &rom.strips.data);
+    let mut code = strips::code(&rom.strips);
+    bytes(&mut code, "nearof", &rom.strips.near);
+    let list = 0..shapes.len() / 256;
+    bytes(&mut code, "shapebank", &list.clone().map(|l| (0x80 + B_SHAPES + l / 32) as u8).collect::<Vec<_>>());
+    bytes(&mut code, "shapepage", &list.map(|l| (0x80 + l % 32) as u8).collect::<Vec<_>>());
+    // Beside a cell's middle half, in it, or at its very middle
+    let part = |u: usize| [0, 1, 1, 2, 2, 1, 1, 0][u / 32] + 3;
+    bytes(&mut code, "partof", &(0..256).map(part).collect::<Vec<_>>());
+    put("strips.inc", code.as_bytes());
     put("fills.s", fills().as_bytes());
     put("flats.s", flats(rom).as_bytes());
     put("upload.s", upload().as_bytes());
@@ -547,7 +570,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     screen.extend(cells.iter().map(|c| (C_TITLE % 64) as u8 + (c.0 >> 8) as u8 | c.1 << 6));
     screen.resize(4096, 0);
     put("screens.bin", &screen);
-    let _ = writeln!(inc, "THINGS = {THINGS}\nDIGITS = {}\nFACES = {}", misc.digits, misc.faces);
+    let _ = writeln!(inc, "THINGS = {THINGS}\nHEM = {}\nHIDDEN = {}\nDIGITS = {}\nFACES = {}", misc.hem, nes::HIDDEN, misc.digits, misc.faces);
     for s in &sprites {
         // Sprite tile numbers: pattern table in bit 0
         let n = s.name.to_uppercase();
@@ -581,6 +604,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("B_STATES", B_STATES),
         ("B_HEARTS", B_HEARTS),
         ("B_FLAT", B_FLAT),
+        ("B_LEANS", B_LEANS),
         ("ANGLES", ANGLES),
         ("FAR_LOGS", FAR_LOGS),
         ("SHIFT_PAGE", SHIFT_PAGE),
@@ -592,6 +616,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("fplaces", 0x8700 + LOGT_PAGE * 256),
         ("cplaces", 0x8800 + LOGT_PAGE * 256),
         ("UPLOAD_FIRST", 0x2000 + TOP * 32 + VIEW.start),
+        ("TOP_ROW", TOP),
         ("P_LX", 0),
         ("T_LX", T_LX),
         ("T_KX", T_KX),

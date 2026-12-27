@@ -1,6 +1,6 @@
 //! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds them.
 
-use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, tables::*, vq};
+use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -17,6 +17,10 @@ pub const B_STATES: usize = 14; // floors, floors with v mirrored, then both for
 pub const B_HEARTS: usize = 18; // 6 banks
 pub const B_EDGE: usize = 24;
 pub const B_CODE: usize = 82;
+pub const B_LEANS: usize = 82;
+pub const B_SHAPES: usize = 112; // 6 banks: which shape a lean and a distance get
+pub const B_STRIPS: usize = 118;
+pub const B_STRIPS_END: usize = 126;
 pub const B_FLAT: usize = 96; // 16 banks: floors, then ceilings, by view angle
 
 // CHR banks (4 KB) inside each zone's 256 KB window; a zone is five rows of the view
@@ -62,6 +66,7 @@ pub struct Rom {
     pub plain: Vec<u8>,
     /// First tiles of the misc bank; the art comes after them.
     pub misc: Vec<Tile>,
+    pub strips: Strips,
     pub report: String,
 }
 
@@ -208,6 +213,12 @@ struct Build {
 pub fn build(map: &Map) -> Rom {
     let t = Tables::new(height_classes(map));
     let seen = uses(&t, map);
+    let strips = strips::build(map, |each| {
+        for mut p in spots(map) {
+            p.eye = map.sector(map.sector_at(p.x, p.y)).floor + strips::EYE;
+            each(&sim::render(&t, map, p), p);
+        }
+    });
     let mut b = Build {
         rom: Rom {
             t,
@@ -217,7 +228,8 @@ pub fn build(map: &Map) -> Rom {
             flat_bank: vec![0; 2 * ANGLES * 10 * 256],
             plain: vec![0; 2 * PLAIN_ROWS * 256],
             misc: Vec::new(),
-            report: String::new(),
+            report: format!("{}\n", strips.report),
+            strips,
         },
         next_page: B_EDGE * 32,
     };

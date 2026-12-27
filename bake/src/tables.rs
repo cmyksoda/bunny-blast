@@ -5,7 +5,7 @@ use crate::{geom::*, paint, paint::*};
 /// Keeps the stored log of a ray's direction negative, so that adding it to a scale must carry.
 pub const LD_BIAS: i32 = 19;
 /// Beyond this scale everything is haze.
-pub const S_FAR: usize = 22;
+pub const S_FAR: usize = 1;
 /// Logs of a distance along a floor's axis, in the rows that have a pattern
 pub const FAR_LOGS: usize = 576;
 /// Gridlines a ray looks up the scale for
@@ -106,7 +106,7 @@ fn kappa_value(class: usize) -> f64 {
 
 /// Pixels across the screen per height unit along a wall, by sideways scale class
 fn across(class: usize) -> f64 {
-    2f64.powf((class as f64 * 4.0 + 1.5 - 68.55) / S_OCT)
+    2f64.powf((class as f64 * 4.0 + 1.5 - (S_BIAS - LD_BIAS as f64 + S_OCT * (FY / FX).log2())) / S_OCT)
 }
 pub const ACROSS: usize = 64;
 

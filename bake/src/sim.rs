@@ -1,6 +1,6 @@
 //! Reference renderer: does on the PC what the console does, byte for byte.
 
-use crate::{geom::*, map::*, paint, paint::*, tables::*};
+use crate::{geom::*, map::*, paint, paint::*, strips, tables::*};
 
 /// Surfaces no taller than this many pixels are left out.
 pub const THIN: i32 = 3;
@@ -62,6 +62,8 @@ pub struct Frame {
     pub lh: [u8; COLS * ROWS],
     /// Scale of the wall that ends each column, 0 if it ends in haze or on something nearer
     pub ends: [u8; COLS],
+    /// Columns whose wall comes from the tables: its scale, and whether it runs along x
+    pub strip: [Option<(u8, bool)>; COLS],
 }
 
 /// A line across the column, with the rows its trim touches
@@ -349,6 +351,11 @@ impl Column<'_> {
             let fresh = Run { plane, dist, kappa: f.kappa, grade, rise: [None; 3] };
             self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
         }
+        if let (true, 160, 0, Some(plane)) = (b.solid && !far, self.bot_y, self.top_y, f.plane.or(self.run.map(|r| r.plane))) {
+            if a.ceil - a.floor == strips::TALL && self.pose.eye == a.floor + strips::EYE {
+                self.frame.strip[self.c] = Some((f.s, (plane.oct & 4 != 0) != plane.minor));
+            }
+        }
         let pal = |m: Mat| m.pal << 6;
         let riser = if far { 0 } else { pal(b.riser) };
         let boards = b.riser.pat == 0;
@@ -514,6 +521,7 @@ pub fn render(t: &Tables, map: &Map, pose: Pose) -> Frame {
         drawn: [false; COLS * ROWS],
         lh: [0; COLS * ROWS],
         ends: [0; COLS],
+        strip: [None; COLS],
     };
     let mut done = [false; COLS];
     let mut last = None;

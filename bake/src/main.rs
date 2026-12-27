@@ -7,6 +7,7 @@ mod nes;
 mod paint;
 mod rom;
 mod sim;
+mod strips;
 mod tables;
 mod vq;
 

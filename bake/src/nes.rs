@@ -79,10 +79,23 @@ pub const BG: [[u8; 4]; 4] = [
     [HAZE, 0x30, 0x37, 0x17], // butter
 ];
 
-/// The striped cloth under the status bar: first line and color of each stripe. Rendering is off
-/// there while a picture goes up, so on those video frames it is the background color that changes.
-pub const CLOTH: [(usize, u8); 7] =
-    [(210, 0x25), (216, 0x30), (218, 0x33), (224, 0x30), (226, 0x3B), (232, 0x30), (234, 0x37)];
+/// Lines of the view kept back for the head bob. What comes after it on the screen sits this much
+/// higher than in the tile map.
+pub const HIDDEN: usize = 4;
+/// The striped cloth under the status bar: first line on the screen and color of each stripe. Rendering
+/// is off there while a picture goes up, so on those video frames it is the background color that
+/// changes.
+pub const CLOTH: [(usize, u8); 9] = [
+    (206, 0x25),
+    (212, 0x30),
+    (214, 0x33),
+    (220, 0x30),
+    (222, 0x3B),
+    (228, 0x30),
+    (230, 0x37),
+    (236, 0x30),
+    (238, 0x25),
+];
 
 /// Sprite palettes; index 0 is transparent.
 pub const SPRITES: [[u8; 4]; 4] = [
