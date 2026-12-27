@@ -128,9 +128,9 @@ pub struct Map {
     pub things: Vec<(u8, i32, i32)>,
 }
 
-const PATTERNS: [&str; 4] = ["stripes", "hearts", "blocks", "quilt"];
-const FLOORS: [&str; 2] = ["checks", "gingham"];
-const CEILINGS: [&str; 2] = ["stars", "trellis"];
+const PATTERNS: [&str; 2] = ["boards", "stripes"];
+const FLOORS: [&str; 1] = ["tiles"];
+const CEILINGS: [&str; 1] = ["lamps"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 
 fn index(list: &[&str], name: &str) -> u8 {

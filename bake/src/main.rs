@@ -1,5 +1,4 @@
 mod art;
-mod emit;
 mod geom;
 mod map;
 mod music;
@@ -7,6 +6,7 @@ mod nes;
 mod paint;
 mod rom;
 mod sim;
+mod tables;
 mod vq;
 
 use geom::{COLS, ROWS};
@@ -41,34 +41,15 @@ fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usi
     let (sw, sh) = (w * across, h * poses.len().div_ceil(across));
     let mut buf = vec![40u8; sw * sh * 3];
     for (i, p) in poses.iter().enumerate() {
-        let f = sim::render(rom, map, *p);
+        let f = sim::render(&rom.t, map, *p);
         for at in 0..COLS * ROWS {
             let (r, c) = (at / COLS, at % COLS);
-            let bank = (f.ex[at] & 63) as usize + if r >= ROWS / 2 { 64 } else { 0 };
-            if f.ex[at] & 63 == rom::C_MISC as u8 {
-                // The haze levels, then a blank tile, which is only added when the cartridge is
-                // written.
-                let t = rom.misc.get(f.nt[at] as usize).unwrap_or(&[0; 64]);
-                for p in 0..64 * zoom * zoom {
-                    let (x, y) = (p % (8 * zoom), p / (8 * zoom));
-                    let rgb = nes::RGB[nes::BG[(f.ex[at] >> 6) as usize]
-                        [t[y / zoom * 8 + x / zoom] as usize]
-                        as usize];
-                    let at = (((i / across) * h + 4 + r * 8 * zoom + y) * sw
-                        + (i % across) * w
-                        + 4
-                        + c * 8 * zoom
-                        + x)
-                        * 3;
-                    buf[at..at + 3].copy_from_slice(&rgb);
-                }
-                continue;
-            }
+            let (nt, bank) = rom.tile(f.look[at]);
             blit(
                 rom,
-                bank,
-                f.nt[at],
-                (f.ex[at] >> 6) as usize,
+                rom::zone(r) * 64 + bank as usize,
+                nt,
+                (f.pal[at] >> 6) as usize,
                 &mut buf,
                 sw,
                 (i % across) * w + 4 + c * 8 * zoom,
@@ -160,7 +141,7 @@ fn main() {
         return nes::write_png(&args[2], w, h, &px);
     }
     let map = map::Map::load(&args[2]);
-    let rom = rom::build();
+    let rom = rom::build(&map);
     println!("{}", rom.report);
     let out = args.get(3).map_or("", String::as_str);
     // Views spread over the open cells, repeatable from run to run.
@@ -220,7 +201,7 @@ fn main() {
                             theta: (t * 8 + fx % 8) as u8,
                             eye: s.floor + 38 + t % 7,
                         };
-                        let f = sim::render(&rom, &map, pose);
+                        let f = sim::render(&rom.t, &map, pose);
                         let n = (0..COLS * ROWS)
                             .filter(|i| geom::VIEW.contains(&(i % COLS)) && !f.drawn[*i])
                             .count();
@@ -245,7 +226,7 @@ fn main() {
         "depth" => {
             let mut off = Vec::new();
             for pose in views(400) {
-                let ends = sim::render(&rom, &map, pose).ends;
+                let ends = sim::render(&rom.t, &map, pose).ends;
                 for c in geom::VIEW.filter(|c| ends[*c] > 0) {
                     let dir = geom::col_dir(pose.theta, c);
                     let at = |z: f64| {
@@ -281,7 +262,8 @@ fn main() {
             let poses = all[..120].iter().chain(all[120..].iter().filter(cut).take(60));
             let mut text = String::new();
             for q in poses {
-                let f = sim::render(&rom, &map, *q);
+                let f = sim::render(&rom.t, &map, *q);
+                let tiles = f.look.map(|l| rom.tile(l));
                 let hex = |d: &[u8]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
                 text += &format!(
                     "{} {} {} {} {} {}\n",
@@ -289,13 +271,13 @@ fn main() {
                     q.y,
                     q.theta,
                     q.eye,
-                    hex(&f.nt),
-                    hex(&f.ex)
+                    hex(&tiles.iter().map(|t| t.0).collect::<Vec<_>>()),
+                    hex(&tiles.iter().zip(&f.pal).map(|(t, p)| t.1 | p).collect::<Vec<_>>())
                 );
             }
             std::fs::write(out, text).unwrap();
         }
-        "cart" => emit::write_all(&rom, &map, std::path::Path::new(out)),
+        "cart" => {}
         other => eprintln!("unknown command {other}"),
     }
 }

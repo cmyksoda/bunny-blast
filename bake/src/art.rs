@@ -806,8 +806,8 @@ fn title_px(x: f64, y: f64) -> (u8, Role) {
 
 /// Title as 32x30 cells: a tile and a palette each, unique tiles numbered across CHR banks.
 pub fn title() -> (Vec<Tile>, Vec<(u16, u8)>) {
-    // Blank is number 4, as in the misc bank: the MMC5 takes the top line's first tiles from there.
-    let mut tiles: Vec<Tile> = vec![[0; 64]; 5];
+    // Blank is number 0, as in the misc bank: the MMC5 takes the top line's first tiles from there.
+    let mut tiles: Vec<Tile> = vec![[0; 64]];
     let mut cells = Vec::new();
     for ty in 0..30 {
         for tx in 0..32 {

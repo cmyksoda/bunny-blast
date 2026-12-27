@@ -1,11 +1,11 @@
 //! Reference renderer: does on the PC what the console does, byte for byte.
 
-use crate::{geom::*, map::*, paint, rom::*};
+use crate::{geom::*, map::*, paint, paint::*, tables::*};
 
 /// Surfaces no taller than this many pixels are left out.
 pub const THIN: i32 = 3;
-/// Steps and lintels at this fog level or hazier are drawn in one color.
-pub const PLAIN_FOG: u8 = 2;
+/// Lintels at least this tall get a border of hearts, like walls: doors.
+pub const TALL: i32 = 40;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
@@ -15,337 +15,400 @@ pub struct Pose {
     pub eye: i32,
 }
 
+/// What a screen tile shows, before anyone knows which tile that is
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Look {
+    Haze,
+    /// `place`: height class * 32 + column; `at`: states of both line families, a << 4 | b
+    Flat { ceil: bool, angle: u8, row: u8, place: u8, at: u8 },
+    /// Near the horizon: row and log height
+    Plain { ceil: bool, row: u8, lh: u8 },
+    /// `tile`: haze level << 4 | state
+    Wall { bank: u8, tile: u8 },
+    /// `y`: the line's height from the tile's top
+    Edge { low: bool, set: u8, rise: u8, y: i8 },
+    /// `bank` and `tile`: the wall that shows where nothing of the heart does
+    Heart { set: u8, dx: u8, y: i8, bank: u8, tile: u8 },
+}
+
+/// Banks of wall tiles, times the haze grades
+pub const W_BOARDS: u8 = 0;
+pub const W_STRIPES: u8 = 5;
+pub const W_NARROW: u8 = 10;
+pub const WALL_BANKS: usize = 15;
+/// The state of a stripes tile that is all one color
+const ALL_MID: u8 = 8;
+
+pub const NOSING: usize = 1;
+pub const LINTEL: usize = 2;
+pub const CEILING: usize = 3;
+pub const BASE_PLAIN: usize = 4;
+pub const BASE_BOARDS: usize = 5;
+pub const MOLDING_PLAIN: usize = 10;
+pub const MOLDING_STRIPES: usize = 11;
+pub const RAIL_BOARDS: usize = 21;
+pub const RAIL_STRIPES: usize = 26;
+pub const DISTS: usize = 7;
+/// Edges at least this distant only come with gentle rises, up to this many pixels a tile.
+pub const FAR_DIST: usize = 3;
+pub const GENTLE: usize = 7;
+
 pub struct Frame {
-    pub nt: [u8; COLS * ROWS],
-    pub ex: [u8; COLS * ROWS],
+    pub look: [Look; COLS * ROWS],
+    pub pal: [u8; COLS * ROWS],
     pub drawn: [bool; COLS * ROWS],
+    /// Log height of the floor or ceiling in a tile, 0 for everything else
+    pub lh: [u8; COLS * ROWS],
     /// Scale of the wall that ends each column, 0 if it ends in haze or on something nearer
     pub ends: [u8; COLS],
 }
 
-/// What a fill draws with; everything a column needs to know about one surface.
+/// A line across the column, with the rows its trim touches
 #[derive(Clone, Copy)]
-enum Surf {
-    Floor {
-        lh: u8,
-        pat: u8,
-        pal: u8,
-    },
-    Ceil {
-        lh: u8,
-        pat: u8,
-        pal: u8,
-    },
-    Wall {
-        w: usize,
-        s: u8,
-        kv: usize,
-        u: u8,
-        pal: u8,
-    },
-    /// A step or lintel far enough away to skip its pattern
-    Plain {
-        fog: u8,
-        pal: u8,
-    },
-    Haze,
+struct Edge {
+    set: u8,
+    y: i32,
+    rise: u8,
+    lo: i32,
+    hi: i32,
+    pal: u8,
 }
 
-impl Surf {
-    fn is_wall(self) -> usize {
-        matches!(self, Surf::Wall { .. } | Surf::Plain { .. }) as usize
-    }
-    fn pal(self) -> u8 {
-        match self {
-            Surf::Floor { pal, .. }
-            | Surf::Ceil { pal, .. }
-            | Surf::Wall { pal, .. }
-            | Surf::Plain { pal, .. } => pal,
-            Surf::Haze => 0,
-        }
-    }
-}
-
-/// An edge whose far side isn't known yet.
+/// The wall being drawn, as its column shows it
 #[derive(Clone, Copy)]
-struct Pend {
-    surf: Surf,
-    y: u8,
-    lo: u8,
-    hi: u8,
-    step: u8,
-    fog: u8,
+struct Face {
+    s: u8,
+    kappa: usize,
+    /// log of the ray's direction across the face
+    la: u8,
+    u: u8,
 }
 
 struct Column<'a> {
-    rom: &'a Rom,
+    t: &'a Tables,
     c: usize,
     th: &'a [u8],
     pose: Pose,
     frame: &'a mut Frame,
-    bot_y: u8,
+    bot_y: i32,
     bot_row: i32,
-    bot: Option<Pend>,
-    top_y: u8,
+    bot: Option<Edge>,
+    top_y: i32,
     top_row: i32,
-    top: Option<Pend>,
+    top: Option<Edge>,
 }
 
-/// S or a floor scale: a sum that must carry, since the second term is stored negative.
+/// S or another sum that must carry, since the second term is stored negative.
 fn add_neg(a: u8, b: u8) -> Option<u8> {
     let s = a as u16 + b as u16;
     (s > 255).then_some(s as u8)
 }
 
-/// Which third of the screen a column is in, for the floor tiles.
-pub fn side_class(c: usize) -> usize {
-    ((col_t(c) + 1.0) * 1.5) as usize
-}
-
 impl Column<'_> {
-    fn put(&mut self, row: i32, nt: u8, ex: u8) {
+    fn put(&mut self, row: i32, look: Look, pal: u8) {
         let at = row as usize * COLS + self.c;
-        self.frame.nt[at] = nt;
-        self.frame.ex[at] = ex;
+        self.frame.look[at] = look;
+        self.frame.pal[at] = pal;
         self.frame.drawn[at] = true;
+    }
+
+    fn rise(&self, kappa: usize, y: i32) -> u8 {
+        self.t.steps[kappa * STEP_ROWS + (y.clamp(0, 159) >> 2) as usize]
+    }
+
+    fn line(&self, combo: usize, y: i32, f: Face, pal: u8) -> Edge {
+        let dist = self.t.edge_dist[f.s as usize] as usize;
+        let (up, down) = paint::reach(combo, dist);
+        let mut rise = self.rise(f.kappa, y);
+        if dist >= FAR_DIST {
+            rise = rise.clamp((LEVEL - GENTLE) as u8, (LEVEL + GENTLE) as u8);
+        }
+        let row = |v: i32| self.t.row_of[v as usize] as i32;
+        Edge {
+            set: (combo * DISTS + dist) as u8,
+            y,
+            rise,
+            lo: row(y + self.t.first_add[rise as usize] as i32 - up),
+            hi: row(y + self.t.last_add[rise as usize] as i32 + down),
+            pal,
+        }
+    }
+
+    fn edge_row(&mut self, e: Edge, row: i32, above: u8, below: u8) {
+        let y = e.y - row * 8;
+        let look = Look::Edge { low: row >= ROWS as i32 / 2, set: e.set, rise: e.rise, y: y as i8 };
+        self.put(row, look, if y >= 4 { above } else { below });
+    }
+
+    /// Rows of the lower open edge, now that what is above it is known
+    fn resolve_bot(&mut self, pal: u8) {
+        if let Some(e) = self.bot.take() {
+            while self.bot_row >= e.lo.max(self.top_row) {
+                self.edge_row(e, self.bot_row, pal, e.pal);
+                self.bot_row -= 1;
+            }
+        }
+    }
+
+    fn resolve_top(&mut self, pal: u8) {
+        if let Some(e) = self.top.take() {
+            while self.top_row <= e.hi.min(self.bot_row) {
+                self.edge_row(e, self.top_row, e.pal, pal);
+                self.top_row += 1;
+            }
+        }
     }
 
     fn quarter(&self) -> usize {
         ((self.pose.theta as usize + 32) >> 6) & 3
     }
 
-    fn flat_tile(&self, ceil: bool, pat: u8, lh: u8, row: i32) -> (u8, u8) {
+    fn flat(&mut self, ceil: bool, lh: u8, row: i32, pal: u8) {
+        self.frame.lh[row as usize * COLS + self.c] = lh;
         let r = if ceil { 9 - row } else { row - 10 } as usize;
-        let page =
-            if ceil { &self.rom.ceil_page } else { &self.rom.floor_page }[lh as usize] as usize;
-        let th = ((self.pose.theta as usize + 32) & 63) * paint::TH_CLASSES / 64;
-        let combo = th * paint::TC_CLASSES + side_class(self.c);
-        let ex = (C_FLAT + combo) as u8 + pat * 16;
         if r < PLAIN_ROWS {
-            return (self.rom.plain[r * 256 + lh as usize], ex);
+            return self.put(row, Look::Plain { ceil, row: r as u8, lh }, pal);
         }
-        let (px, py) = ((self.pose.x * 2) as u8, (self.pose.y * 2) as u8);
-        let (pu, pv) = match self.quarter() {
+        let angle = ((self.pose.theta as usize + 32) & 63) * ANGLES / 64;
+        let place = self.t.height_class[ceil as usize][lh as usize] as usize + self.c;
+        let spreads = self.t.spreads(ceil, angle, r, place);
+        let (px, py) = (self.pose.x as u8, self.pose.y as u8);
+        let (cu, cv) = match self.quarter() {
             0 => (px, py),
             1 => (py, !px),
             2 => (!px, !py),
             _ => (!py, px),
         };
-        let k = |axis: usize| {
-            add_neg(self.rom.flat_log[lh as usize], self.th[axis + self.c]).unwrap_or(0) as usize
-                + row_step(r)
+        let oct = self.th[T_OCT + self.c];
+        let back = oct & 128 != 0;
+        let far = |axis: usize, ninth: u8| {
+            let log = lh as usize + self.th[axis + self.c] as usize + ((oct & ninth) as usize).min(1) * 256;
+            self.t.far[log + self.t.row_log[r]] as usize
         };
-        let uv = (B_UV + (self.th[T_OCT + self.c] >> 7) as usize) * BANK;
-        let u = self.rom.prg[uv + (pu as usize >> 4) * 256 + k(T_LU)];
-        let v = self.rom.prg[uv + 0x1000 + (pv as usize >> 4) * 256 + k(T_LV)];
-        let bank = if ceil { B_CEIL } else { B_FLOOR } + combo + pat as usize * PATTERN_STEP;
-        (self.rom.prg[bank * BANK + (page - 0xA0 + r - PLAIN_ROWS) * 256 + (u | v) as usize], ex)
-    }
-
-    fn wall_tile(&self, w: usize, s: u8, kv: usize, u: u8, row: i32) -> (u8, u8) {
-        let t = &self.rom.prg[(B_STRIP + kv / 4) * BANK..][..BANK];
-        let ex = t[W_CHR + w];
-        if w < 48 {
-            return (t[W_STRIPE + w * 8 + (u as usize & 63) / 8], ex);
-        }
-        let strip = t[(kv % 4) * 2048 + (s as usize >> 2) * 32 + row as usize];
-        let eye = (self.pose.eye as u8) << 3 ^ if u & 64 != 0 { 0x80 } else { 0 };
-        let shift = if s >= 112 {
-            2
-        } else if s >= 64 {
-            3
-        } else {
-            4
+        // The console never clears its carry here: it is set for every row, then left over.
+        let u = cu as usize + far(T_LU, 8) + 1;
+        let v = if back { !cv } else { cv } as usize + far(T_LV, 16) + (u >> 8);
+        let state = |spread: usize, mirrored: bool, at: usize| {
+            self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + (at & 255)]
         };
-        let page = t[W_PAGE + w] as usize - 0xA0 + ((u as usize & 63) >> shift);
-        (
-            self.rom.prg[(t[W_BANK + w] & 0x7F) as usize * BANK
-                + page * 256
-                + strip.wrapping_add(eye) as usize],
-            ex,
-        )
+        let at = state(spreads[0], false, u) << 4 | state(spreads[1], back, v);
+        self.put(row, Look::Flat { ceil, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
     }
 
-    fn tile(&mut self, surf: Surf, row: i32) {
-        let (nt, ex) = match surf {
-            Surf::Floor { lh, pat, pal } => {
-                let t = self.flat_tile(false, pat, lh, row);
-                (t.0, t.1 | pal)
-            }
-            Surf::Ceil { lh, pat, pal } => {
-                let t = self.flat_tile(true, pat, lh, row);
-                (t.0, t.1 | pal)
-            }
-            Surf::Wall { w, s, kv, u, pal } => {
-                let t = self.wall_tile(w, s, kv, u, row);
-                (t.0, t.1 | pal)
-            }
-            Surf::Plain { fog, pal } => (fog, C_MISC as u8 | pal),
-            Surf::Haze => (0, 0),
-        };
-        self.put(row, nt, ex);
-    }
-
-    fn edge(&mut self, above: Surf, below: Surf, p: Pend, row: i32) {
-        let rel = p.y as i32 - row * 8;
-        let idx = (p.step & 0xC0) as i32 + rel + 28;
-        let pal = if idx & 32 != 0 { above.pal() } else { below.pal() };
-        if p.fog as usize >= EDGE_FOGS {
-            return self.put(row, 0, pal);
+    /// Floor from the open bottom up to a new edge at `y`, which starts to wait for what is above it
+    fn fill_floor(&mut self, lh: u8, y: i32, pal: u8, combo: usize, f: Face) {
+        self.resolve_bot(pal);
+        let e = self.line(combo, y, f, pal);
+        // from the horizon outward, as the console does
+        let from = (e.hi + 1).max(self.top_row);
+        for row in from..=self.bot_row {
+            self.flat(false, lh, row, pal);
         }
-        let pf = above.is_wall() * 8 + below.is_wall() * 4 + p.fog as usize;
-        let nt = self.rom.prg[(B_EDGE + pf / 6) * BANK
-            + (pf % 6) * 1280
-            + (p.step & 15) as usize * 256
-            + idx as usize];
-        self.put(row, nt, (C_EDGE + pf / 2) as u8 | pal);
-    }
-
-    fn resolve_bot(&mut self, surf: Surf) {
-        if let Some(p) = self.bot.take() {
-            while self.bot_row >= (p.lo as i32).max(self.top_row) {
-                self.edge(surf, p.surf, p, self.bot_row);
-                self.bot_row -= 1;
-            }
-        }
-    }
-
-    fn resolve_top(&mut self, surf: Surf) {
-        if let Some(p) = self.top.take() {
-            while self.top_row <= (p.hi as i32).min(self.bot_row) {
-                self.edge(p.surf, surf, p, self.top_row);
-                self.top_row += 1;
-            }
-        }
-    }
-
-    fn pend(&self, surf: Surf, y: u8, k: usize, fog: u8) -> Pend {
-        let page = &self.rom.prg[B_KAPPA * BANK + k * 256..][..256];
-        let i = (y >> 1) as usize;
-        Pend {
-            surf,
-            y,
-            lo: page[i] - ROW0 as u8,
-            hi: page[80 + i] - ROW0 as u8 - 1,
-            step: page[160 + i],
-            fog,
-        }
-    }
-
-    fn fill_up(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        self.resolve_bot(surf);
-        let p = self.pend(surf, y.min(159), k, fog);
-        while self.bot_row > p.hi as i32 && self.bot_row >= self.top_row {
-            self.tile(surf, self.bot_row);
-            self.bot_row -= 1;
-        }
+        self.bot_row = self.bot_row.min(from - 1);
         self.bot_y = y;
-        self.bot = Some(p);
+        self.bot = Some(e);
     }
 
-    fn fill_down(&mut self, surf: Surf, y: u8, k: usize, fog: u8) {
-        self.resolve_top(surf);
-        let y = y.min(159);
-        let p = self.pend(surf, y, k, fog);
-        while self.top_row < p.lo as i32 && self.top_row <= self.bot_row {
-            self.tile(surf, self.top_row);
-            self.top_row += 1;
+    fn fill_ceil(&mut self, lh: u8, y: i32, pal: u8, combo: usize, f: Face) {
+        self.resolve_top(pal);
+        let e = self.line(combo, y, f, pal);
+        let from = (e.lo - 1).min(self.bot_row);
+        for row in (self.top_row..=from).rev() {
+            self.flat(true, lh, row, pal);
         }
+        self.top_row = self.top_row.max(from + 1);
         self.top_y = y;
-        self.top = Some(p);
+        self.top = Some(e);
+    }
+
+    /// Haze level and grade of a face
+    fn haze(&self, f: Face) -> (u8, u8) {
+        let lean = self.t.lean[f.kappa];
+        (self.t.level[f.s as usize] << 4, self.t.grade[(lean | f.s >> 4) as usize])
+    }
+
+    fn step_look(&self, f: Face) -> Look {
+        let (level, grade) = self.haze(f);
+        Look::Wall { bank: W_STRIPES + grade, tile: level | ALL_MID }
+    }
+
+    fn rows(&mut self, look: Look, from: i32, to: i32, pal: u8) {
+        for row in from..=to {
+            self.put(row, look, pal);
+        }
     }
 
     fn lh(&self, rel: i32) -> u8 {
-        self.rom.log_rel[(rel + 256) as usize]
+        if rel > 0 {
+            self.t.log_t[rel as usize]
+        } else {
+            0
+        }
     }
 
     /// Screen y of a height at scale `s`, whichever side of the eye it is on.
-    fn project(&self, height: i32, s: u8) -> u8 {
+    fn project(&self, height: i32, s: u8) -> i32 {
         let rel = self.pose.eye - height;
-        let t = |rel| s as usize + self.lh(rel) as usize;
         if rel > 0 {
-            self.rom.exp_floor[t(rel)]
+            self.t.exp_floor[s as usize + self.lh(rel) as usize] as i32
         } else {
-            self.rom.exp_ceil[t(-rel)]
+            self.t.exp_ceil[s as usize + self.lh(-rel) as usize] as i32
+        }
+    }
+
+    /// A row of hearts whose middles are `height` high, over rows `from` to `to`
+    fn border(&mut self, height: i32, f: Face, from: i32, to: i32, pal: u8) {
+        let Look::Wall { bank, tile } = self.step_look(f) else { return };
+        let size = self.t.heart_size[f.s as usize];
+        if size == NO_BORDER {
+            return;
+        }
+        let side = add_neg(f.s, f.la).unwrap_or(0) as usize >> 2;
+        let dx = self.t.hearts[side * 128 + (f.u & 127) as usize];
+        if dx == NO_HEART {
+            return;
+        }
+        let y = self.project(height, f.s);
+        let shift = self.t.heart_shift[self.rise(f.kappa, y) as usize * 64 + dx as usize] as i8 as i32;
+        let y = y + shift;
+        // Squeezed hearts for walls seen at a flat angle
+        let set = size * 2 + (f.la < SQUEEZED) as u8;
+        let r = HEART_ROWS[size as usize];
+        if !(8..=150).contains(&y) {
+            return;
+        }
+        for row in ((y - r).max(0) >> 3).max(from)..=((y + r) >> 3).min(to) {
+            self.put(row, Look::Heart { set, dx, y: (y - row * 8) as i8, bank, tile }, pal);
         }
     }
 
     /// Crossing from sector `cur` into `new`. Returns true when the column is finished.
-    fn event(&mut self, map: &Map, cur: u8, new: u8, s: u8, k: usize, w: usize, u: u8) -> bool {
+    fn event(&mut self, map: &Map, cur: u8, new: u8, f: Face) -> bool {
         let (a, b) = (*map.sector(cur), *map.sector(new));
-        let fog = self.rom.fog_level[s as usize];
-        let far = (s as usize) < S_FAR;
+        let far = (f.s as usize) < S_FAR;
         let last = b.solid || far;
         let thin = if last { 0 } else { THIN };
-        let wall = if far {
-            Surf::Haze
-        } else {
-            Surf::Wall {
-                w: b.riser.pat as usize * 48 + w,
-                s: s.min(191),
-                kv: (k & 16) >> 1 | (k & 15) >> 1,
-                u,
-                pal: b.riser.pal << 6,
-            }
-        };
-        let step = if fog >= PLAIN_FOG { Surf::Plain { fog, pal: b.riser.pal << 6 } } else { wall };
+        let pal = |m: Mat| m.pal << 6;
+        let riser = if far { 0 } else { pal(b.riser) };
+        let boards = b.riser.pat == 0;
+        let side = add_neg(f.s, f.la).unwrap_or(0) as usize >> 2;
         if last || (a.floor, a.floor_mat) != (b.floor, b.floor_mat) {
             let lh = self.lh(self.pose.eye - a.floor);
-            let y = self.rom.exp_floor[s as usize + lh as usize];
-            if lh != 0 && (y as i32) < self.bot_y as i32 - thin {
-                self.fill_up(
-                    Surf::Floor { lh, pat: a.floor_mat.pat, pal: a.floor_mat.pal << 6 },
-                    y,
-                    k,
-                    fog,
-                );
+            let y = self.t.exp_floor[f.s as usize + lh as usize] as i32;
+            if lh != 0 && y < self.bot_y - thin {
+                let combo = match (b.solid && !far, boards) {
+                    (true, true) => {
+                        BASE_BOARDS + (self.t.boards[side * 64 + (f.u & 63) as usize] >> 4) as usize
+                    }
+                    (true, false) => BASE_PLAIN,
+                    _ => 0,
+                };
+                self.fill_floor(lh, y, pal(a.floor_mat), combo, f);
             }
             if last {
-                self.resolve_bot(wall);
+                self.resolve_bot(riser);
             } else if b.floor > a.floor {
-                let y = self.project(b.floor, s);
-                if (y as i32) < self.bot_y as i32 - THIN {
-                    self.fill_up(step, y, k, fog);
+                let y = self.project(b.floor, f.s);
+                if y < self.bot_y - THIN {
+                    self.resolve_bot(riser);
+                    let e = self.line(NOSING, y.min(159), f, riser);
+                    let from = (e.hi + 1).max(self.top_row);
+                    self.rows(self.step_look(f), from, self.bot_row, riser);
+                    self.bot_row = self.bot_row.min(from - 1);
+                    self.bot_y = y;
+                    self.bot = Some(e);
                 }
             }
         }
         if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
             let lh = self.lh(a.ceil - self.pose.eye);
-            let y = self.rom.exp_ceil[s as usize + lh as usize];
-            if lh != 0 && y as i32 > self.top_y as i32 + thin {
-                self.fill_down(
-                    Surf::Ceil { lh, pat: a.ceil_mat.pat, pal: a.ceil_mat.pal << 6 },
-                    y,
-                    k,
-                    fog,
-                );
+            let y = self.t.exp_ceil[f.s as usize + lh as usize] as i32;
+            if lh != 0 && y > self.top_y + thin {
+                let combo = match (b.solid && !far, boards) {
+                    (true, true) => MOLDING_PLAIN,
+                    (true, false) => {
+                        MOLDING_STRIPES
+                            + self.t.stripe_edges[side * 128 + (f.u & 127) as usize] as usize
+                    }
+                    _ => CEILING,
+                };
+                self.fill_ceil(lh, y, pal(a.ceil_mat), combo, f);
             }
             if last {
-                self.resolve_top(wall);
+                self.resolve_top(riser);
             } else if b.ceil < a.ceil {
-                let y = self.project(b.ceil, s);
-                if y as i32 > self.top_y as i32 + THIN {
-                    self.fill_down(step, y, k, fog);
+                let y = self.project(b.ceil, f.s).min(159);
+                if y > self.top_y + THIN {
+                    self.resolve_top(riser);
+                    let e = self.line(LINTEL, y, f, riser);
+                    let to = (e.lo - 1).min(self.bot_row);
+                    self.rows(self.step_look(f), self.top_row, to, riser);
+                    if boards && a.ceil - b.ceil >= TALL {
+                        self.border(a.ceil - BORDER, f, self.top_row, to, riser);
+                    }
+                    self.top_row = self.top_row.max(to + 1);
+                    self.top_y = y;
+                    self.top = Some(e);
                 }
             }
         }
         if last {
-            self.frame.ends[self.c] = if far { 0 } else { s };
-            while self.top_row <= self.bot_row {
-                self.tile(wall, self.top_row);
-                self.top_row += 1;
+            self.frame.ends[self.c] = if far { 0 } else { f.s };
+            if far {
+                self.rows(Look::Haze, self.top_row, self.bot_row, 0);
+            } else if self.top_row <= self.bot_row {
+                self.wall(&a, boards, f, side, riser);
             }
+            return true;
         }
-        if !last && self.top_y >= self.bot_y {
+        if self.top_y >= self.bot_y {
             // Top and bottom met, so each is what the other's waiting edge was waiting for.
             if let (Some(top), Some(bot)) = (self.top, self.bot) {
-                self.resolve_bot(top.surf);
-                self.resolve_top(bot.surf);
+                self.resolve_bot(top.pal);
+                self.resolve_top(bot.pal);
             }
         }
-        last || self.top_row > self.bot_row || self.top_y >= self.bot_y
+        self.top_row > self.bot_row || self.top_y >= self.bot_y
+    }
+
+    /// The open rows between floor and ceiling show a wall: two bands with a rail between them.
+    fn wall(&mut self, a: &Sector, boards: bool, f: Face, side: usize, pal: u8) {
+        let (level, grade) = self.haze(f);
+        let mid = Look::Wall { bank: W_STRIPES + grade, tile: level | ALL_MID };
+        let (upper, lower, combo) = if boards {
+            let b = self.t.boards[side * 64 + (f.u & 63) as usize];
+            let low = Look::Wall { bank: W_BOARDS + grade, tile: level | b & 15 };
+            (mid, low, RAIL_BOARDS + (b >> 4) as usize)
+        } else {
+            let at = side * 128 + (f.u & 127) as usize;
+            let n = self.t.stripes[at];
+            let bank = if n & 16 != 0 { W_NARROW } else { W_STRIPES } + grade;
+            let up = Look::Wall { bank, tile: level | n & 15 };
+            (up, mid, RAIL_STRIPES + self.t.stripe_edges[at] as usize)
+        };
+        let y = self.project(a.floor + RAIL, f.s);
+        let (top, bot) = (self.top_row, self.bot_row);
+        let mut open = bot;
+        if y < 160 {
+            let e = self.line(combo, y, f, pal);
+            self.rows(lower, (e.hi + 1).max(top), bot, pal);
+            for row in e.lo.max(top)..=e.hi.min(bot) {
+                self.edge_row(e, row, pal, pal);
+            }
+            open = open.min(e.lo - 1);
+        }
+        self.rows(upper, top, open, pal);
+        if boards {
+            self.border(a.ceil - BORDER, f, top, open, pal);
+        }
+        self.top_row = bot + 1;
     }
 }
+
+/// Half a heart's height by size, in pixels
+pub const HEART_ROWS: [i32; 8] = [3, 4, 5, 6, 7, 9, 11, 13];
+/// Faces with a log direction below this are seen at a flat angle.
+pub const SQUEEZED: u8 = 220;
 
 /// Where a ray meets a cut cell's line
 #[derive(Clone, Copy)]
@@ -381,12 +444,16 @@ fn meet(lie: &Lie, near: i32, m: i32, from: i32) -> (u8, Option<Hit>) {
     (here, inside.then_some(Hit { along, pace: lie.pace, falling, into: beyond }))
 }
 
-pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
-    let mut frame = Frame { nt: [0; 640], ex: [0; 640], drawn: [false; 640], ends: [0; COLS] };
-    let th = &rom.prg
-        [(B_THETA + pose.theta as usize / 32) * BANK + (pose.theta as usize % 32) * 256..][..256];
-    let scale =
-        |n: usize, f: usize| if n < 13 { rom.prg[B_LOGS * BANK + (P_LX + n) * 256 + f] } else { 0 };
+pub fn render(t: &Tables, map: &Map, pose: Pose) -> Frame {
+    let mut frame = Frame {
+        look: [Look::Haze; COLS * ROWS],
+        pal: [0; COLS * ROWS],
+        drawn: [false; COLS * ROWS],
+        lh: [0; COLS * ROWS],
+        ends: [0; COLS],
+    };
+    let th = &t.theta[pose.theta as usize * 256..][..256];
+    let scale = |n: usize, f: usize| if n < GRIDLINES { t.logs[n * 256 + f] } else { 0 };
     for c in VIEW {
         let oct = th[T_OCT + c];
         let (neg_x, neg_y, y_major) = (oct & 1 != 0, oct & 2 != 0, oct & 4 != 0);
@@ -397,7 +464,7 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
         let (mut cx, mut cy) = (pose.x >> 8, pose.y >> 8);
         let cur = map.sector_at(pose.x, pose.y);
         let mut col = Column {
-            rom,
+            t,
             c,
             th,
             pose,
@@ -420,18 +487,16 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
         // The slanted line of a cell, once the ray is known to meet it there
         let slant = |col: &mut Column, cut: &Cut, hit: Hit, n_maj: usize| -> bool {
             let turned = pose.theta.wrapping_sub(cut.normal) as usize;
-            let th2 = &rom.prg[(B_THETA + turned / 32) * BANK + turned % 32 * 256..][..256];
+            let th2 = &t.theta[turned * 256..][..256];
             let back = fmaj - hit.along;
             let far = scale(n_maj - (back >= 0) as usize, (back & 255) as usize);
             let s = add_neg(far, th[if y_major { T_LY } else { T_LX } + c]).unwrap_or(0);
-            let ratio = rom.prg[B_STRIP * BANK + W_RATIO + th2[T_LX + c] as usize] as usize;
-            let w = ratio + (s.min(191) >> 4) as usize;
             let u = (hit.along * hit.pace as i32 >> 1) as u8;
             let flip = (neg_x == neg_y) == y_major;
             let u = if flip != hit.falling { !u } else { u };
             let new = hit.into;
-            let done =
-                col.event(map, cur_cell.get(), new, s, (th2[T_KX + c] - 0x80) as usize, w, u);
+            let face = Face { s, kappa: th2[T_KX + c] as usize, la: th2[T_LX + c], u };
+            let done = col.event(map, cur_cell.get(), new, face);
             cur_cell.set(new);
             done
         };
@@ -460,10 +525,9 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
             }
             let (l, k, flip) = if x_face { (T_LX, T_KX, flip_x) } else { (T_LY, T_KY, flip_y) };
             let s = add_neg(scale(n, f as usize), th[l + c]).unwrap_or(0);
-            let ratio = rom.prg[B_STRIP * BANK + W_RATIO + th[l + c] as usize] as usize;
-            let w = ratio + (s.min(191) >> 4) as usize;
             let u = if flip { !(coord as u8) } else { coord as u8 };
-            let done = col.event(map, cur, new, s, (th[k + c] - 0x80) as usize, w, u);
+            let face = Face { s, kappa: th[k + c] as usize, la: th[l + c], u };
+            let done = col.event(map, cur, new, face);
             cur_cell.set(new);
             done || inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj))
         };
@@ -480,8 +544,8 @@ pub fn render(rom: &Rom, map: &Map, pose: Pose) -> Frame {
                 acc -= 256;
                 window += if min_neg { -24 } else { 24 };
                 if !(0..256).contains(&window) {
-                    let k = th[if y_major { T_KX } else { T_KY } + c] - 0x80;
-                    col.event(map, cur_cell.get(), 0, 0, k as usize, 0, 0);
+                    let k = th[if y_major { T_KX } else { T_KY } + c] as usize;
+                    col.event(map, cur_cell.get(), 0, Face { s: 0, kappa: k, la: 0, u: 0 });
                     break;
                 }
                 let back = acc * (65536 / m.max(1)).min(65535) >> 8;

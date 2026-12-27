@@ -1,25 +1,25 @@
 # One character per cell. A cell is 64 height units wide. Steps up to 24 can be walked.
 # open:  char floor ceiling floor-pattern/color ceiling-pattern/color step-pattern/color
 # solid: char pattern/color
-solid # hearts/mint
+solid # boards/mint
 solid S stripes/strawberry
-solid B blocks/butter
-solid Q quilt/lavender
-solid H hearts/strawberry
+solid B boards/butter
+solid Q boards/lavender
+solid H boards/strawberry
 solid T stripes/mint
-open  . 32 128 gingham/strawberry stars/lavender   blocks/butter
-open  p 56 128 checks/mint        stars/lavender   stripes/strawberry
-open  - 32 96  checks/strawberry  trellis/butter   hearts/strawberry
-open  , 32 176 checks/strawberry  stars/lavender   blocks/butter
-open  m 8  176 gingham/lavender   stars/lavender   stripes/strawberry
-open  o 48 128 gingham/butter     trellis/mint     hearts/lavender
-open  _ 40 104 gingham/butter     trellis/strawberry hearts/lavender
-open  : 32 144 gingham/mint       trellis/strawberry blocks/butter
-open  + 56 144 checks/strawberry  trellis/strawberry stripes/mint
-open  = 32 96  checks/mint        stars/butter     hearts/mint
+open  . 32 128 tiles/strawberry lamps/lavender   boards/butter
+open  p 56 128 tiles/mint        lamps/lavender   stripes/strawberry
+open  - 32 96  tiles/strawberry  lamps/butter   boards/strawberry
+open  , 32 176 tiles/strawberry  lamps/lavender   boards/butter
+open  m 8  176 tiles/lavender   lamps/lavender   stripes/strawberry
+open  o 48 128 tiles/butter     lamps/mint     boards/lavender
+open  _ 40 104 tiles/butter     lamps/strawberry boards/lavender
+open  : 32 144 tiles/mint       lamps/strawberry boards/butter
+open  + 56 144 tiles/strawberry  lamps/strawberry stripes/mint
+open  = 32 96  tiles/mint        lamps/butter     boards/mint
 # Doors: ceiling = floor, plus the height it lifts to at the end.
-open  D 32 32  checks/strawberry  trellis/butter   hearts/strawberry 96
-open  E 32 32  checks/mint        stars/butter     hearts/mint       96
+open  D 32 32  tiles/strawberry  lamps/butter   boards/strawberry 96
+open  E 32 32  tiles/mint        lamps/butter     boards/mint       96
 start 2.5 5.5 224
 # slant: x y to x y, then the sector on its upper side and the one on its lower side
 slant 1 3 3 1 # .

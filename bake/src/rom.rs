@@ -1,125 +1,107 @@
-//! Lays out every table and tile the way the cartridge holds them.
+//! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds them.
 
-use crate::{geom::*, paint, vq};
+use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, tables::*, vq};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::fmt::Write;
 
 pub const BANK: usize = 8192;
 
 // PRG banks (8 KB)
 pub const B_THETA: usize = 0; // 8 banks, one page per view angle
-pub const B_KAPPA: usize = 8; // boundary rows and slopes
+pub const B_STEPS: usize = 8;
 pub const B_LOGS: usize = 9;
-pub const B_STRIP: usize = 10; // 4 banks: wall texture steps down a column, plus wall tables
-pub const B_EDGE: usize = 14; // 3 banks, 6 pair/fog sets of 5 pages in each
-pub const B_CEIL: usize = 32; // 15 banks, and 15 more at PATTERN_STEP for the second pattern
-pub const B_FLOOR: usize = 47; // the same
-pub const PATTERN_STEP: usize = 64;
-pub const B_UV: usize = 80; // 2 banks: floor pattern position by row; v forward, v backward
+pub const B_BOARDS: usize = 10; // 2 banks by sideways scale: boards, then hearts at 2 KB
+pub const B_STRIPES: usize = 12; // the same: stripes, then their edges at 4 KB
+pub const B_STATES: usize = 14; // u states of floors and ceilings, then v states of each
+pub const B_HEARTS: usize = 17; // 5 banks
+pub const B_EDGE: usize = 22;
 pub const B_CODE: usize = 82;
+pub const B_FLAT: usize = 96; // 16 banks: floors, then ceilings, by view angle
 
-// Offsets in a theta page
-pub const T_OCT: usize = 0; // ray octant | $80 when the floor's v runs backward
-pub const T_M: usize = 32;
-pub const T_LX: usize = 64;
-pub const T_LY: usize = 96;
-pub const T_KX: usize = 128;
-pub const T_KY: usize = 160;
-pub const T_LU: usize = 192; // log |direction| along the floor pattern's axes
-pub const T_LV: usize = 224;
+// CHR banks (4 KB) inside each zone's 256 KB window; a zone is five rows of the view
+pub const ZONES: usize = 4;
+pub const C_MISC: usize = 0;
+pub const C_WALL: usize = 1;
+pub const C_EDGE: usize = C_WALL + WALL_BANKS;
+/// Above the horizon, then below it
+const EDGE_BANKS: [usize; 2] = [14, 20];
+pub const C_HEART: usize = C_EDGE + EDGE_BANKS[0];
+const HEART_BANKS: usize = 4;
+const FLATS: [(usize, usize); 2] = [(C_HEART + HEART_BANKS, 26), (C_EDGE + EDGE_BANKS[1], 28)];
 
-pub const P_LX: usize = 0; // B_LOGS: 13 pages, scale by gridline number and offset
-
-// Offsets in every B_STRIP bank, in the gaps between the strips
-pub const W_PAGE: usize = 0x600; // by wall index: first tile page, or row of the stripe table
-pub const W_BANK: usize = 0x6C0;
-pub const W_CHR: usize = 0xE00;
-pub const W_LO: usize = 0xF00; // by scale: strip address, low and high
-pub const W_HI: usize = 0x1700;
-pub const W_RATIO: usize = 0x1600; // by lx or ly
-pub const W_STRIPE: usize = 0x1E00; // by wall index | u phase, 8 phases
-
-// CHR banks (4 KB) inside each half's 256 KB window. Flats: angle/side combination, plus 16
-// for the second pattern. Tile 0 of bank 0 is blank haze.
-pub const C_FLAT: usize = 0;
-pub const C_MISC: usize = 15;
-pub const C_STRIPE: usize = 31;
-pub const C_EDGE: usize = 32; // 8
-pub const C_WALL: usize = 40; // 24
-
-/// 4 KB banks of the whole CHR for the sprites and the title
-pub const C_SPRITES: usize = 128;
-pub const C_TITLE: usize = 192;
+/// Banks nothing in the view uses, at the end of the first two windows
+pub const C_SPRITES: usize = 60;
+pub const C_TITLE: usize = 64 + 60;
 
 /// First row of the view as a page of the compose buffer; rows are kept in this form.
 pub const ROW0: usize = 0x60;
 
-pub const LD_BIAS: i32 = 17;
-/// Steps per octave and offsets of the floor pattern's own log scale.
-pub const UV_OCT: f64 = 25.0;
-pub const UV_BIAS: f64 = 19.0;
-pub const UV_DIR: f64 = 14.0;
-/// Rows this close to the horizon are too far away for a pattern.
-pub const PLAIN_ROWS: usize = 4;
-pub const WALL_PATS: usize = 4;
-pub const EDGE_FOGS: usize = 4;
-/// Beyond this scale everything is haze.
-pub const S_FAR: usize = 28;
+/// Tiles by the horizon kept in the misc bank
+const PLAIN_TILES: usize = 48;
 
-pub const KAPPA: [f64; 16] =
-    [0.0, 0.05, 0.1, 0.17, 0.25, 0.35, 0.48, 0.65, 0.85, 1.1, 1.45, 1.9, 2.6, 3.6, 5.5, 9.0];
+pub const PATTERN_ROWS: std::ops::Range<usize> = PLAIN_ROWS..10;
+
+/// Where a set of edges lives
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Set {
+    pub bank: u8,
+    pub page: u8,
+    pub chr: u8,
+}
 
 pub struct Rom {
+    pub t: Tables,
     pub prg: Vec<u8>,
-    /// Top-half window, then bottom-half window, 64 banks of 256 tiles each.
     pub chr: Vec<u8>,
-    // Tables that live in the fixed bank
-    pub exp_floor: Vec<u8>,  // 512: screen y below the horizon
-    pub exp_ceil: Vec<u8>,   // 512: screen y above the horizon
-    pub log_rel: Vec<u8>,    // 512: log2 height of (index-256), 0 when not positive
-    pub fog_level: Vec<u8>,  // 256 by S
-    pub flat_log: Vec<u8>,   // 256 by log height: same on the floor pattern's scale
-    pub floor_page: Vec<u8>, // 256 by log height: height class as a page of $A000
-    pub ceil_page: Vec<u8>,
-    pub plain: Vec<u8>, // PLAIN_ROWS pages: tile for each row by the horizon, by log height
-    /// First tiles of the misc bank, by fog level; the art follows them.
-    pub misc: Vec<paint::Tile>,
+    /// By [below the horizon][set]
+    pub sets: [Vec<Set>; 2],
+    /// CHR bank by [ceiling][angle][row][place]
+    pub flat_bank: Vec<u8>,
+    /// Tile by [ceiling][row][log height]
+    pub plain: Vec<u8>,
+    /// First tiles of the misc bank; the art comes after them.
+    pub misc: Vec<Tile>,
     pub report: String,
 }
 
-/// PRG bank of the walls' `n`th bank: 17 to 31, then 62 to 79.
-fn wall_prg(n: usize) -> usize {
-    if n < 15 {
-        17 + n
+/// Index of an edge's tile in its set's pages, and the page
+pub fn edge_place(rise: usize, y: i32) -> (usize, usize) {
+    if rise.abs_diff(LEVEL) <= GENTLE {
+        let col = rise + 8 - LEVEL;
+        (col >> 3, (col & 7) << 5 | (y + 10) as usize)
     } else {
-        47 + n
+        let size = rise.abs_diff(LEVEL) - GENTLE - 1;
+        let col = if rise < LEVEL { size } else { size + 10 };
+        (2 + (col >> 2), (col & 3) << 6 | (y + 28) as usize)
     }
 }
 
-fn argmin(n: usize, f: impl Fn(usize) -> f64) -> usize {
-    (0..n).min_by(|&a, &b| f(a).total_cmp(&f(b))).unwrap()
-}
-
-/// 32-way slope class: sign in bit 4.
-pub fn kappa_class(k: f64) -> usize {
-    let i = argmin(16, |i| (KAPPA[i] - k.abs()).abs() / (KAPPA[i] + 0.1));
-    if k < 0.0 {
-        i + 16
+fn set_pages(set: usize) -> usize {
+    if set % DISTS < FAR_DIST {
+        7
     } else {
-        i
+        2
     }
 }
 
-fn kappa_value(class: usize) -> f64 {
-    KAPPA[class & 15] * if class >= 16 { -1.0 } else { 1.0 }
+pub fn heart_place(dx: u8, y: i32) -> (usize, usize) {
+    (dx as usize >> 2, (dx as usize & 3) << 6 | (y + 14) as usize)
+}
+pub const HEART_PAGES: usize = 10;
+
+fn flat_index(ceil: bool, angle: usize, row: usize, place: usize) -> usize {
+    ((ceil as usize * ANGLES + angle) * 10 + row) * 256 + place
 }
 
-pub fn row_step(row: usize) -> usize {
-    (UV_OCT * (76.0 / (row as f64 * 8.0 + 4.0)).log2()).round() as usize
+/// A tile's zone of the view by its row
+pub fn zone(row: usize) -> usize {
+    row / (ROWS / ZONES)
 }
 
 pub fn put_tile(chr: &mut [u8], bank: usize, n: usize, tile: &[u8]) {
     let at = bank * 4096 + n * 16;
+    chr[at..at + 16].fill(0);
     for y in 0..8 {
         for x in 0..8 {
             let c = tile[y * 8 + x];
@@ -129,331 +111,436 @@ pub fn put_tile(chr: &mut [u8], bank: usize, n: usize, tile: &[u8]) {
     }
 }
 
-pub fn build() -> Rom {
-    let mut prg = vec![0u8; 128 * BANK];
-    let mut chr = vec![0u8; 256 * 4096];
-    let mut report = String::new();
+type Uses = HashMap<Look, f32>;
 
-    // Per-angle column data
-    for theta in 0..256usize {
-        let page = (B_THETA + theta / 32) * BANK + (theta % 32) * 256;
-        let quarter = ((theta + 32) >> 6) & 3;
-        for c in 0..COLS {
-            let d = col_dir(theta as u8, c);
-            let oct = (d.dx < 0.0) as u8 | ((d.dy < 0.0) as u8) << 1 | (!d.x_major as u8) << 2;
-            let ld = |l: i32| (l - LD_BIAS).max(-255) as i8 as u8;
-            // Floor pattern axes: turn the world back by whole quarters.
-            let (du, dv) = match quarter {
-                0 => (d.dx, d.dy),
-                1 => (d.dy, -d.dx),
-                2 => (-d.dx, -d.dy),
-                _ => (-d.dy, d.dx),
-            };
-            let lw = |v: f64| {
-                (UV_OCT * v.abs().max(1.0 / 512.0).log2() - UV_DIR).round().clamp(-255.0, -1.0)
-                    as i32 as u8
-            };
-            let p = &mut prg[page..page + 256];
-            p[T_OCT + c] = oct | ((dv < 0.0) as u8) << 7;
-            p[T_M + c] = d.m as u8;
-            p[T_LX + c] = if d.ldx - LD_BIAS < -255 { 1 } else { ld(d.ldx) };
-            p[T_LY + c] = if d.ldy - LD_BIAS < -255 { 1 } else { ld(d.ldy) };
-            p[T_KX + c] = 0x80 + kappa_class(d.kx) as u8;
-            p[T_KY + c] = 0x80 + kappa_class(d.ky) as u8;
-            p[T_LU + c] = lw(du);
-            p[T_LV + c] = lw(dv);
+/// Views from everywhere in the level, repeatable from run to run
+fn spots(map: &Map) -> Vec<Pose> {
+    (0..24 * 24 * 4)
+        .flat_map(|i| {
+            let (cx, cy, k) = (i % 24, i / 24 % 24, i / 576);
+            let x = cx * 256 + [70, 200, 120, 160][k as usize];
+            let y = cy * 256 + [90, 60, 190, 130][k as usize];
+            let s = *map.sector(map.sector_at(x, y));
+            (0..32).filter(move |_| !s.solid && s.lift == 0).map(move |a| {
+                let bob = [0, 3, -3, 1][((a + i) % 4) as usize];
+                let theta = (a * 8 + (i * 5 + k) % 8) as u8;
+                Pose { x, y, theta, eye: s.floor + 41 + bob }
+            })
+        })
+        .collect()
+}
+
+/// Counts whatever `keys` finds in those views, per thousand of them
+fn count<K: Eq + std::hash::Hash + Send>(
+    t: &Tables,
+    map: &Map,
+    keys: impl Fn(&Frame, &mut HashMap<K, f32>) + Sync,
+) -> HashMap<K, f32> {
+    let spots = spots(map);
+    let mut all = spots
+        .par_chunks(64)
+        .map(|chunk| {
+            let mut n = HashMap::new();
+            chunk.iter().for_each(|p| keys(&sim::render(t, map, *p), &mut n));
+            n
+        })
+        .reduce(HashMap::new, |mut a, b| {
+            for (k, v) in b {
+                *a.entry(k).or_default() += v;
+            }
+            a
+        });
+    all.values_mut().for_each(|v| *v *= 1000.0 / spots.len() as f32);
+    all
+}
+
+/// How often each look shows up
+fn uses(t: &Tables, map: &Map) -> Uses {
+    count(t, map, |f, n| {
+        for (look, _) in f.look.iter().zip(&f.drawn).filter(|l| *l.1) {
+            *n.entry(*look).or_default() += 1.0;
         }
+    })
+}
+
+/// Eight heights that stand for all those seen in the level
+fn height_classes(map: &Map) -> [[f64; 8]; 2] {
+    let rough = Tables::new([
+        [10.0, 14.0, 20.0, 28.0, 40.0, 56.0, 80.0, 110.0],
+        [10.0, 16.0, 24.0, 36.0, 52.0, 72.0, 96.0, 128.0],
+    ]);
+    let mut heights: [HashMap<u32, f32>; 2] = Default::default();
+    let seen = count(&rough, map, |f, n| {
+        for (at, lh) in f.lh.iter().enumerate().filter(|l| *l.1 > 0) {
+            *n.entry((at < COLS * ROWS / 2, *lh as u32)).or_default() += 1.0;
+        }
+    });
+    for ((ceil, lh), n) in seen {
+        heights[ceil as usize].insert(lh, n);
+    }
+    heights.map(|h| {
+        let mut list: Vec<(u32, f32)> = h.into_iter().collect();
+        list.sort_by_key(|l| l.0);
+        let items: Vec<Vec<f32>> = list.iter().map(|l| vec![l.0 as f32]).collect();
+        let weight: Vec<f32> = list.iter().map(|l| l.1.sqrt()).collect();
+        let (_, chosen, _) = vq::group(&items, &weight, 8);
+        let mut out = [1000.0; 8];
+        for (o, i) in out.iter_mut().zip(chosen) {
+            *o = 2f64.powf((list[i].0 as f64 + LH_BIAS) / S_OCT);
+        }
+        out.sort_by(f64::total_cmp);
+        out
+    })
+}
+
+struct Build {
+    rom: Rom,
+    /// First PRG page not taken yet, from B_EDGE on
+    next_page: usize,
+}
+
+pub fn build(map: &Map) -> Rom {
+    let t = Tables::new(height_classes(map));
+    let seen = uses(&t, map);
+    let mut b = Build {
+        rom: Rom {
+            t,
+            prg: vec![0u8; 128 * BANK],
+            chr: vec![0u8; 256 * 4096],
+            sets: [vec![Set::default(); COMBOS * DISTS], vec![Set::default(); COMBOS * DISTS]],
+            flat_bank: vec![0; 2 * ANGLES * 10 * 256],
+            plain: vec![0; 2 * PLAIN_ROWS * 256],
+            misc: Vec::new(),
+            report: String::new(),
+        },
+        next_page: B_EDGE * 32,
+    };
+    let _ = writeln!(b.rom.report, "heights {:.0?}", b.rom.t.heights);
+    b.tables();
+    b.walls();
+    b.plain(&seen);
+    b.flats(&seen);
+    b.edges(&seen);
+    b.hearts(&seen);
+    let _ = writeln!(b.rom.report, "PRG banks to {}", b.next_page.div_ceil(32));
+    assert!(b.next_page <= B_CODE * 32, "edges need {} pages too many", b.next_page - B_CODE * 32);
+    b.rom
+}
+
+impl Build {
+    fn put_prg(&mut self, bank: usize, at: usize, data: &[u8]) {
+        self.rom.prg[bank * BANK + at..][..data.len()].copy_from_slice(data);
     }
 
-    // Boundary geometry by screen y / 2: first row touched, row after the last, slope step
-    let delta_of = |k: f64, y: f64| 8.0 * k * (y - HORIZON as f64) / FX;
-    for class in 0..32 {
-        let page = B_KAPPA * BANK + class * 256;
-        for i in 0..80 {
-            let y = i as f64 * 2.0;
-            let delta = delta_of(kappa_value(class), y + 0.5);
-            let di = argmin(10, |i| (paint::EDGE_DELTAS[i] - delta.abs()).abs());
-            let h = paint::EDGE_DELTAS[di] / 2.0;
-            let lo = ((y - h - 1.0) / 8.0).floor().max(0.0);
-            let hi = ((y + 1.0 + h - 0.01) / 8.0).floor().clamp(lo, 19.0);
-            let d = if delta < 0.0 { 9 - di } else { 9 + di };
-            prg[page + i] = ROW0 as u8 + lo as u8;
-            prg[page + 80 + i] = ROW0 as u8 + hi as u8 + 1;
-            prg[page + 160 + i] = ((d % 4) * 64 + d / 4) as u8;
-        }
-    }
-
-    // Scale by gridline distance
-    for n in 0..13 {
-        for f in 0..256 {
-            let dist = (n * 256 + 256 - f) as f64 / 256.0;
-            prg[B_LOGS * BANK + (P_LX + n) * 256 + f] =
-                (s_of_z(dist).round().min(230.0) as i32 + LD_BIAS) as u8;
-        }
-    }
-
-    // Wall texture steps: v offset << 3 | slope, by slope class / 2, scale / 4, row
-    for k in 0..16 {
-        let kv = (kappa_value((k & 7) * 2 + (k & 8) * 2)
-            + kappa_value((k & 7) * 2 + 1 + (k & 8) * 2))
-            / 2.0;
-        for s in 0..48 {
-            let p = px_per_unit(s as f64 * 4.0 + 1.5);
-            let at = (B_STRIP + k / 4) * BANK + (k % 4) * 2048 + s * 32;
-            for row in 0..ROWS {
-                let yc = row as f64 * 8.0 + 4.0 - HORIZON as f64;
-                let v = (-yc / p).round().rem_euclid(32.0) as u8;
-                let sl = argmin(8, |i| (paint::SLOPES[i] - delta_of(kv, yc + HORIZON as f64)).abs())
-                    as u8;
-                prg[at + row] = v << 3 | sl;
+    fn put_tiles(&mut self, zones: std::ops::Range<usize>, bank: usize, tiles: &[Tile]) {
+        for z in zones {
+            for (n, t) in tiles.iter().enumerate() {
+                put_tile(&mut self.rom.chr, z * 64 + bank, n, t);
             }
         }
     }
 
-    let mut misc = Vec::new();
-    for level in 0..EDGE_FOGS {
-        let t = paint::plain_wall(level as f64 / EDGE_FOGS as f64);
-        misc.push(t);
+    fn tables(&mut self) {
+        let t = std::mem::replace(&mut self.rom.t, Tables::new([[1.0; 8]; 2]));
+        self.put_prg(B_THETA, 0, &t.theta);
+        // Six slope classes a page
+        for (class, rows) in t.steps.chunks(STEP_ROWS).enumerate() {
+            self.put_prg(B_STEPS, class / 6 * 256 + class % 6 * STEP_ROWS, rows);
+        }
+        self.put_prg(B_LOGS, 0, &t.logs);
+        for half in 0..2 {
+            let part = |v: &[u8], places: usize| v[half * 32 * places..][..32 * places].to_vec();
+            self.put_prg(B_BOARDS + half, 0, &part(&t.boards, 64));
+            self.put_prg(B_BOARDS + half, 0x800, &part(&t.hearts, 128));
+            self.put_prg(B_STRIPES + half, 0, &part(&t.stripes, 128));
+            self.put_prg(B_STRIPES + half, 0x1000, &part(&t.stripe_edges, 128));
+        }
+        // v states: plain pages, then mirrored ones; u states are never mirrored and sit in the high bits
+        for (i, page) in t.states.chunks(256).enumerate() {
+            let (kind, spread, mirrored) = (i / 32, i / 2 % 16, i % 2);
+            self.put_prg(B_STATES + 1 + kind, (mirrored * 16 + spread) * 256, page);
+            if mirrored == 0 {
+                let high: Vec<u8> = page.iter().map(|s| s << 4).collect();
+                self.put_prg(B_STATES, (kind * 16 + spread) * 256, &high);
+            }
+        }
+        self.rom.t = t;
     }
 
-    // Boundary tiles: pair (above, below) and fog -> 4 pages, two pair/fogs per CHR bank
-    let sets: Vec<_> = (0..8)
-        .into_par_iter()
-        .map(|g| {
-            let mut items = Vec::new();
-            for pf in [g * 2, g * 2 + 1] {
-                let (above, below, fog) =
-                    (pf >> 3 & 1, pf >> 2 & 1, (pf & 3) as f64 / EDGE_FOGS as f64);
-                for d in 0..19i32 {
-                    for y in 0..48i32 {
-                        items.push(vq::joined(&[
-                            paint::edge(true, above, below, fog, d - 9, y - 20),
-                            paint::edge(false, above, below, fog, d - 9, y - 20),
-                        ]));
+    /// Wall tiles need no choosing: the number is the haze level and the state.
+    fn walls(&mut self) {
+        for grade in 0..GRADES.len() {
+            let bank = |f: &dyn Fn(usize, bool) -> Band| -> Vec<Tile> {
+                (0..256).map(|n| paint::wall(f(n % 16, n < 16), n / 16, grade)).collect()
+            };
+            let boards = bank(&|s, near| paint::boards(s, near));
+            let wide = bank(&|s, _| paint::stripes(s));
+            let narrow = bank(&|s, _| paint::stripes(s + 16));
+            for (kind, tiles) in [(W_BOARDS, boards), (W_STRIPES, wide), (W_NARROW, narrow)] {
+                self.put_tiles(0..ZONES, C_WALL + kind as usize + grade, &tiles);
+            }
+        }
+    }
+
+    fn plain(&mut self, seen: &Uses) {
+        let mut items = Vec::new();
+        let mut weight = Vec::new();
+        for i in 0..2 * PLAIN_ROWS * 256 {
+            let (ceil, row, lh) = (i / 256 >= PLAIN_ROWS, i / 256 % PLAIN_ROWS, i % 256);
+            items.push(paint::plain(ceil, row, 2f64.powf((lh as f64 + LH_BIAS) / S_OCT)));
+            let look = Look::Plain { ceil, row: row as u8, lh: lh as u8 };
+            weight.push(seen.get(&look).copied().unwrap_or(0.0));
+        }
+        // Number 0 is pure haze.
+        let (tiles, index, error) = vq::codebook(&items, &weight, PLAIN_TILES - 1);
+        self.rom.misc = vec![[0; 64]];
+        self.rom.misc.extend(tiles);
+        self.rom.plain = index.iter().map(|i| i + 1).collect();
+        let misc = self.rom.misc.clone();
+        self.put_tiles(0..ZONES, C_MISC, &misc);
+        let _ = writeln!(self.rom.report, "plain: {} tiles, error {error:.3}", self.rom.misc.len());
+    }
+
+    fn flats(&mut self, seen: &Uses) {
+        let mut count: HashMap<usize, f32> = HashMap::new();
+        for (look, n) in seen {
+            if let Look::Flat { ceil, angle, row, place, at } = *look {
+                // Bare tiles look right in any group.
+                let n = if at & 15 == 0 || at >> 4 == 0 { n * 0.4 } else { *n };
+                let i = flat_index(ceil, angle as usize, row as usize, place as usize);
+                *count.entry(i).or_default() += n;
+            }
+        }
+        for zone in 0..ZONES {
+            let ceil = zone < 2;
+            let rows = if zone == 0 || zone == 3 { 5..10 } else { PLAIN_ROWS..5 };
+            let (bank, groups) = FLATS[!ceil as usize];
+            let mut keys = Vec::new();
+            for row in rows {
+                for angle in 0..ANGLES {
+                    for place in (0..256).filter(|p| VIEW.contains(&(p % 32))) {
+                        keys.push((angle, row, place));
                     }
                 }
             }
-            vq::codebook(&items, 256)
-        })
-        .collect();
-    for (g, set) in sets.iter().enumerate() {
-        let _ =
-            writeln!(report, "edges {g}: {} tiles, error {:.3}", set.tiles.len(), set.mean_error);
-        for (n, t) in set.tiles.iter().enumerate() {
-            put_tile(&mut chr, C_EDGE + g, n, &t[..64]);
-            put_tile(&mut chr, 64 + C_EDGE + g, n, &t[64..]);
-        }
-        for (i, &t) in set.index.iter().enumerate() {
-            let (pf, d, y) = (g * 2 + i / 912, i % 912 / 48, i % 48);
-            let at =
-                (B_EDGE + pf / 6) * BANK + (pf % 6) * 1280 + d / 4 * 256 + (d % 4) * 64 + y + 8;
-            prg[at] = t;
-        }
-    }
-
-    // Floors and ceilings: angle, side, height class -> 8 pages, one a row (the last two spare).
-    // Each pattern of an angle and side shares one CHR bank between its height classes.
-    for ceil in [false, true] {
-        let combos = paint::TH_CLASSES * paint::TC_CLASSES;
-        let sets: Vec<_> = (0..combos * 2)
-            .into_par_iter()
-            .map(|g| {
-                let (th, tc, pat) = (g / 2 / paint::TC_CLASSES, g / 2 % paint::TC_CLASSES, g % 2);
-                let mut items = Vec::new();
-                for hc in 0..4 {
-                    for row in PLAIN_ROWS..10 {
-                        for i in 0..256 {
-                            items.push(
-                                paint::flat(ceil, pat, th, tc, row, hc, i >> 4, i & 15).to_vec(),
-                            );
+            let spots: Vec<Spot> =
+                keys.iter().map(|&(a, r, p)| self.rom.t.spot(ceil, a, r, p)).collect();
+            let weight: Vec<f32> = keys
+                .iter()
+                .map(|&(a, r, p)| count.get(&flat_index(ceil, a, r, p)).unwrap_or(&0.0) + 0.001)
+                .map(|w| w.powf(0.75))
+                .collect();
+            let items: Vec<Vec<f32>> = spots
+                .par_iter()
+                .map(|s| {
+                    let lay = s.lay();
+                    let mut f = Vec::new();
+                    let lines = [1, 3, 5, 6, 7, 8, 9, 10, 11, 13, 15];
+                    let corners = [3, 6, 8, 10, 13];
+                    if ceil {
+                        for a in corners {
+                            for b in corners {
+                                vq::features(&s.tile(&lay, a, b), &mut f);
+                            }
+                        }
+                    } else {
+                        for a in lines {
+                            vq::features(&s.tile(&lay, a, 0), &mut f);
+                            vq::features(&s.tile(&lay, 0, a), &mut f);
                         }
                     }
-                }
-                let plain: Vec<_> = (0..=paint::PLAIN_LEVELS)
-                    .rev()
-                    .map(|l| paint::plain(ceil, l).to_vec())
-                    .collect();
-                vq::codebook_after(&plain, &items, 256)
-            })
-            .collect();
-        let (bank, half) = if ceil { (B_CEIL, 0) } else { (B_FLOOR, 64) };
-        for (g, set) in sets.iter().enumerate() {
-            let _ = writeln!(
-                report,
-                "{} {g}: {} tiles, error {:.3}",
-                if ceil { "ceil" } else { "floor" },
-                set.tiles.len(),
-                set.mean_error
-            );
-            for (n, t) in set.tiles.iter().enumerate() {
-                put_tile(&mut chr, half + C_FLAT + g / 2 + g % 2 * 16, n, t);
+                    f
+                })
+                .collect();
+            let (group, chosen, error) = vq::group_cached(&items, &weight, groups);
+            let tiles = items[0].len() as f32 / 128.0;
+            let _ =
+                writeln!(self.rom.report, "flats {zone}: {} groups, error {:.3}", chosen.len(), error / tiles);
+            for (n, &i) in chosen.iter().enumerate() {
+                let lay = spots[i].lay();
+                let set: Vec<Tile> =
+                    (0..256).into_par_iter().map(|ab| spots[i].tile(&lay, ab >> 4, ab & 15)).collect();
+                self.put_tiles(zone..zone + 1, bank + n, &set);
             }
-            for (hc, rows) in set.index.chunks(set.index.len() / 4).enumerate() {
-                prg[(bank + g / 2 + g % 2 * PATTERN_STEP) * BANK + hc * 2048..][..rows.len()]
-                    .copy_from_slice(rows);
+            for (&(a, r, p), g) in keys.iter().zip(group) {
+                self.rom.flat_bank[flat_index(ceil, a, r, p)] = (bank + g) as u8;
             }
         }
     }
 
-    let mut wall_page = vec![0u8; 192];
-    let mut wall_bank = vec![0u8; 192];
-    let mut wall_chr = vec![0u8; 192];
-    let mut stripe = vec![0u8; 256 * 2];
-    let mut next_page = 0usize;
-    let stripes: Vec<Vec<u8>> = (0..3 * 11 * 8)
-        .map(|i| {
-            let (rc, sc, u) = (i / 88, i / 8 % 11 + 1, i % 8);
-            paint::wall(0, sc, rc, u as f64 * 2.0 + 1.0, 0.0, 4).to_vec()
-        })
-        .collect();
-    let set = vq::codebook(&stripes, 256);
-    let _ = writeln!(report, "stripes: {} tiles, error {:.3}", set.tiles.len(), set.mean_error);
-    for (n, t) in set.tiles.iter().enumerate() {
-        put_tile(&mut chr, C_STRIPE, n, t);
-        put_tile(&mut chr, 64 + C_STRIPE, n, t);
-    }
-    for (i, &t) in set.index.iter().enumerate() {
-        let (rc, sc, u) = (i / 88, i / 8 % 11 + 1, i % 8);
-        let w = rc * 16 + sc;
-        stripe[w * 8 + u] = t;
-        wall_chr[w] = C_STRIPE as u8;
-    }
-    const GROUPS: [&[usize]; 8] = [&[1, 2, 3], &[4], &[5], &[6], &[7], &[8], &[9], &[10, 11]];
-    for pat in 1..WALL_PATS {
-        let sets: Vec<_> = GROUPS
-            .par_iter()
-            .map(|scs| {
-                let mut items = Vec::new();
-                for &sc in *scs {
-                    let pages = u_pages(sc);
-                    for rc in 0..3 {
-                        for u in 0..pages {
-                            for i in 0..256usize {
-                                let uc = (u as f64 + 0.5) * 16.0 / pages as f64;
-                                items.push(
-                                    paint::wall(pat, sc, rc, uc, (i >> 3) as f64 + 0.5, i & 7)
-                                        .to_vec(),
-                                );
+    fn edges(&mut self, seen: &Uses) {
+        for low in [false, true] {
+            let sets = COMBOS * DISTS;
+            let mut count = vec![HashMap::<(u8, i8), f32>::new(); sets];
+            for (look, n) in seen {
+                if let Look::Edge { low: l, set, rise, y } = *look {
+                    if l == low {
+                        *count[set as usize].entry((rise, y)).or_default() += n;
+                    }
+                }
+            }
+            let total: Vec<f32> = count.iter().map(|c| c.values().sum()).collect();
+            // Neighbors share a bank: the same trim, then the same distance.
+            let family = |s: usize| match s / DISTS {
+                5..=9 => 5,
+                11..=20 => 11,
+                21..=25 => 21,
+                26.. => 26,
+                c => c,
+            };
+            let mut used: Vec<usize> = (0..sets).filter(|&s| total[s] > 0.02).collect();
+            used.sort_by_key(|&s| (family(s), s % DISTS, s));
+            let need = |s: usize| (count[s].len() as f32).powf(0.6) * total[s].powf(0.35);
+            let all: f32 = used.iter().map(|&s| need(s)).sum();
+            let banks = EDGE_BANKS[low as usize];
+            let mut lots: Vec<Vec<usize>> = vec![Vec::new(); banks];
+            let mut so_far = 0.0;
+            for &s in &used {
+                let n = ((so_far + need(s) / 2.0) / all * banks as f32) as usize;
+                lots[n.min(banks - 1)].push(s);
+                so_far += need(s);
+            }
+            let made: Vec<_> = lots
+                .par_iter()
+                .map(|lot| {
+                    let mut items = Vec::new();
+                    let mut weight = Vec::new();
+                    let mut keys = Vec::new();
+                    for &s in lot {
+                        for rise in 0..35usize {
+                            let gentle = rise.abs_diff(LEVEL) <= GENTLE;
+                            if !gentle && set_pages(s) == 2 {
+                                continue;
+                            }
+                            for y in if gentle { -10..22 } else { -28..36 } {
+                                keys.push((s, rise, y));
+                                items.push(paint::edge(s / DISTS, s % DISTS, rise, y));
+                                let n = count[s].get(&(rise as u8, y as i8));
+                                weight.push(n.copied().unwrap_or(0.0));
                             }
                         }
                     }
+                    (keys, vq::codebook(&items, &weight, 256))
+                })
+                .collect();
+            let zones = if low { 2..4 } else { 0..2 };
+            for (n, (lot, (keys, (tiles, index, error)))) in lots.iter().zip(made).enumerate() {
+                if lot.is_empty() {
+                    continue;
                 }
-                vq::codebook(&items, 256)
-            })
-            .collect();
-        for (g, (set, scs)) in sets.iter().zip(GROUPS).enumerate() {
-            let _ = writeln!(
-                report,
-                "wall {pat}.{g}: {} tiles, error {:.3}",
-                set.tiles.len(),
-                set.mean_error
-            );
-            let cbank = C_WALL + (pat - 1) * 8 + g;
-            for (n, t) in set.tiles.iter().enumerate() {
-                put_tile(&mut chr, cbank, n, t);
-                put_tile(&mut chr, 64 + cbank, n, t);
-            }
-            let mut from = 0;
-            for &sc in scs {
-                let pages = u_pages(sc);
-                for rc in 0..3 {
-                    // A combination's pages stay inside one 8 KB bank.
-                    if next_page % 32 + pages > 32 {
-                        next_page = next_page.next_multiple_of(32);
+                let _ = writeln!(
+                    self.rom.report,
+                    "edges {} {n}: sets {:?}, {} tiles, error {error:.3}",
+                    if low { "low" } else { "high" },
+                    lot.iter().map(|s| (s / DISTS, s % DISTS)).collect::<Vec<_>>(),
+                    tiles.len()
+                );
+                self.put_tiles(zones.clone(), C_EDGE + n, &tiles);
+                for &s in lot {
+                    // A set's pages stay inside one 8 KB bank.
+                    if self.next_page % 32 + set_pages(s) > 32 {
+                        self.next_page = self.next_page.next_multiple_of(32);
                     }
-                    let w = pat * 48 + rc * 16 + sc;
-                    wall_bank[w] = 0x80 | wall_prg(next_page / 32) as u8;
-                    wall_chr[w] = cbank as u8;
-                    wall_page[w] = 0xA0 + (next_page % 32) as u8;
-                    let at = wall_prg(next_page / 32) * BANK + next_page % 32 * 256;
-                    prg[at..at + pages * 256].copy_from_slice(&set.index[from..from + pages * 256]);
-                    from += pages * 256;
-                    next_page += pages;
+                    self.rom.sets[low as usize][s] = Set {
+                        bank: (self.next_page / 32) as u8,
+                        page: (self.next_page % 32) as u8,
+                        chr: (C_EDGE + n) as u8,
+                    };
+                    self.next_page += set_pages(s);
+                }
+                for ((s, rise, y), tile) in keys.into_iter().zip(index) {
+                    let set = self.rom.sets[low as usize][s];
+                    let (page, at) = edge_place(rise, y);
+                    self.put_prg(set.bank as usize, (set.page as usize + page) * 256 + at, &[tile]);
                 }
             }
-        }
-    }
-    let _ = writeln!(report, "wall banks used: {}", next_page.div_ceil(32));
-
-    assert!(
-        wall_prg(next_page.div_ceil(32) - 1) < B_UV,
-        "walls need {} banks",
-        next_page.div_ceil(32)
-    );
-    for bank in B_STRIP..B_STRIP + 4 {
-        let b = &mut prg[bank * BANK..][..BANK];
-        b[W_PAGE..][..192].copy_from_slice(&wall_page);
-        b[W_BANK..][..192].copy_from_slice(&wall_bank);
-        b[W_CHR..][..192].copy_from_slice(&wall_chr);
-        b[W_STRIPE..][..512].copy_from_slice(&stripe);
-        for l in 0..256 {
-            // Stored values are log2 minus a bias, so always negative.
-            let log = (l as f64 - 256.0 + LD_BIAS as f64) / 32.0;
-            let strip = l.min(191) / 4 * 32;
-            b[W_LO + l] = strip as u8;
-            b[W_HI + l] = (strip >> 8) as u8;
-            b[W_RATIO + l] = argmin(3, |i| (paint::RATIOS[i].log2() + log).abs()) as u8 * 16;
-        }
-    }
-
-    // Floor pattern position by row: camera phase, then distance along the ray
-    for ph in 0..16 {
-        for i in 0..256 {
-            let cells = 2f64.powf((i as f64 - UV_BIAS) / UV_OCT) / 76.0 * FY / 64.0;
-            let at = |sign: f64| {
-                ((sign * cells * 512.0).round() as i64 + ph as i64 * 16 + 8).rem_euclid(256) as u8
-                    >> 4
-            };
-            for back in 0..2 {
-                let b = (B_UV + back) * BANK;
-                prg[b + ph * 256 + i] = at(1.0) << 4;
-                prg[b + 0x1000 + ph * 256 + i] = at(if back == 1 { -1.0 } else { 1.0 });
+            // Sets that never show borrow the nearest one that does and has all their pages.
+            for s in (0..sets).filter(|&s| total[s] <= 0.02) {
+                let far = |o: usize| {
+                    let trim = (family(o) != family(s)) as usize * 100;
+                    let kind = (o / DISTS != s / DISTS) as usize * 3;
+                    trim + kind + (o % DISTS).abs_diff(s % DISTS)
+                };
+                let near = used.iter().filter(|&&o| set_pages(o) >= set_pages(s)).min_by_key(|&&o| far(o));
+                self.rom.sets[low as usize][s] = self.rom.sets[low as usize][*near.unwrap()];
             }
         }
     }
 
-    let height = |lh: usize| 2f64.powf(lh as f64 / 32.0);
-    let hc = |classes: [f64; 4]| {
-        (0..256)
-            .map(|lh| 0xA0 + argmin(4, |k| (classes[k] / height(lh)).ln().abs()) as u8 * 8)
-            .collect::<Vec<u8>>()
-    };
-    let plain = (0..PLAIN_ROWS * 256)
-        .map(|i| {
-            let z = height(i % 256) * FY / 64.0 / ((i / 256) as f64 * 8.0 + 4.0);
-            (paint::PLAIN_LEVELS as f64 * (1.0 - paint::fog_at(z))).round() as u8
-        })
-        .collect();
-    Rom {
-        exp_floor: (0..512).map(|t| (HORIZON + exp_y(t)).min(160) as u8).collect(),
-        exp_ceil: (0..512).map(|t| (HORIZON - exp_y(t)).max(0) as u8).collect(),
-        log_rel: (0..512)
-            .map(|i| if i <= 256 { 0 } else { log_h(i - 256).clamp(1, 255) as u8 })
-            .collect(),
-        fog_level: (0..256)
-            .map(|s| {
-                let z = FY / (64.0 * px_per_unit(s as f64));
-                (paint::fog_at(z) * EDGE_FOGS as f64).round() as u8
-            })
-            .collect(),
-        flat_log: (0..256)
-            .map(|lh| (lh as f64 * UV_OCT / 32.0 + UV_BIAS + UV_DIR).round() as u8)
-            .collect(),
-        floor_page: hc(paint::FLOOR_HC),
-        ceil_page: hc(paint::CEIL_HC),
-        plain,
-        prg,
-        chr,
-        misc,
-        report,
+    fn hearts(&mut self, seen: &Uses) {
+        let sets = HEARTS.len() * SQUEEZE.len();
+        for bank in 0..HEART_BANKS {
+            let mine: Vec<usize> = (0..sets).filter(|s| [0, 0, 0, 1, 1, 2, 2, 3][s / 2] == bank).collect();
+            let mut keys = Vec::new();
+            let mut items = vec![];
+            let mut weight = Vec::new();
+            for &s in &mine {
+                for dx in 0..=2 * HEART_LEFT as u8 + 8 {
+                    for y in -14..50 {
+                        keys.push((s, dx, y));
+                        items.push(paint::heart_tile(s / 2, s % 2, dx as i32 - HEART_LEFT, y));
+                        weight.push(0.0);
+                    }
+                }
+            }
+            for (look, n) in seen {
+                if let Look::Heart { set, dx, y, .. } = *look {
+                    if let Some(i) = keys.iter().position(|k| *k == (set as usize, dx, y as i32)) {
+                        weight[i] += n;
+                    }
+                }
+            }
+            // Tiles without a trace of the heart become number 0: the wall stays as it is.
+            let bare: Vec<bool> = items.iter().map(|t| !t.contains(&1)).collect();
+            let marked: Vec<usize> = (0..items.len()).filter(|&i| !bare[i]).collect();
+            let some: Vec<Tile> = marked.iter().map(|&i| items[i]).collect();
+            let w: Vec<f32> = marked.iter().map(|&i| weight[i]).collect();
+            let (tiles, index, error) = vq::codebook(&some, &w, 255);
+            let _ = writeln!(self.rom.report, "hearts {bank}: {} tiles, error {error:.3}", tiles.len());
+            let all: Vec<Tile> = [[2; 64]].into_iter().chain(tiles).collect();
+            self.put_tiles(0..2, C_HEART + bank, &all);
+            for (&i, tile) in marked.iter().zip(index) {
+                let (s, dx, y) = keys[i];
+                let (page, at) = heart_place(dx, y);
+                let page = s * HEART_PAGES + page;
+                self.put_prg(B_HEARTS + page / 32, page % 32 * 256 + at, &[tile + 1]);
+            }
+        }
     }
 }
 
-/// Close walls need finer texture positions than far ones.
-pub fn u_pages(sc: usize) -> usize {
-    match sc {
-        1..=3 => 4,
-        4..=6 => 8,
-        _ => 16,
+/// CHR bank of a heart set
+pub fn heart_bank(set: usize) -> u8 {
+    (C_HEART + [0, 0, 0, 1, 1, 2, 2, 3][set / 2]) as u8
+}
+
+impl Rom {
+    /// Tile number and CHR bank of a look at a row of the view
+    pub fn tile(&self, look: Look) -> (u8, u8) {
+        match look {
+            Look::Haze => (0, C_MISC as u8),
+            Look::Flat { ceil, angle, row, place, at } => {
+                let i = flat_index(ceil, angle as usize, row as usize, place as usize);
+                (at, self.flat_bank[i])
+            }
+            Look::Plain { ceil, row, lh } => {
+                let i = (ceil as usize * PLAIN_ROWS + row as usize) * 256 + lh as usize;
+                (self.plain[i], C_MISC as u8)
+            }
+            Look::Wall { bank, tile } => (tile, C_WALL as u8 + bank),
+            Look::Edge { low, set, rise, y } => {
+                let s = self.sets[low as usize][set as usize];
+                let (page, at) = edge_place(rise as usize, y as i32);
+                (self.prg[s.bank as usize * BANK + (s.page as usize + page) * 256 + at], s.chr)
+            }
+            Look::Heart { set, dx, y, bank, tile } => {
+                let (page, at) = heart_place(dx, y as i32);
+                let page = set as usize * HEART_PAGES + page;
+                match self.prg[(B_HEARTS + page / 32) * BANK + page % 32 * 256 + at] {
+                    0 => (tile, C_WALL as u8 + bank),
+                    n => (n, heart_bank(set as usize)),
+                }
+            }
+        }
     }
 }
