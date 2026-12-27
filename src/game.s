@@ -79,6 +79,8 @@ timer:    .res THINGS
 love:     .res THINGS           ; hits an imp still needs
 seen:     .res THINGS           ; was in view last picture
 close:    .res THINGS           ; near enough to matter
+sprys:    .res 3                ; where the rows of a sprite are
+sprlast:  .res 1
 beat:     .res 1                ; counts pictures,
 round:    .res 1                ; and the things whose distance was checked last
 FOUND_MAX  = 8
@@ -1104,7 +1106,7 @@ doors:
     bcs @lower
     lda ch,x
     clc
-    adc #12
+    adc #16
     cmp dtop,x
     bcc @set
     lda #60
@@ -2013,7 +2015,23 @@ star_pat:   .byte SPR_STAR24, SPR_STAR16, SPR_STAR8
 heart_cols: .byte SPR_HEART24_COLS, SPR_HEART16_COLS, SPR_HEART8_COLS
 heart_rows: .byte SPR_HEART24_ROWS, SPR_HEART16_ROWS, SPR_HEART8_ROWS
 
-; Picture A, X columns by Y rows, standing on sprbot and centered on sprx. Columns behind a
+; Sprite in row i of a column whose first tile is X. Y = its place in OAM.
+.macro SPRITE_PART i
+    lda sprys+i-1
+    sta OAM + (i-1)*4,y
+    txa
+    .if i > 1
+    clc
+    adc #2*(i-1)
+    .endif
+    sta OAM + (i-1)*4 + 1,y
+    lda sprattr
+    sta OAM + (i-1)*4 + 2,y
+    lda sprx
+    sta OAM + (i-1)*4 + 3,y
+.endmacro
+
+; Picture A, X columns by Y rows (3 at most), standing on sprbot and centered on sprx. Columns behind a
 ; nearer wall are left out.
 put_sprite:
     sta sprpat
@@ -2026,12 +2044,33 @@ put_sprite:
     sec
     adc sprx
     sta sprx
+    tya
+    asl
+    asl
+    eor #$FF
+    sec
+    adc #253                    ; there have to be this many slots left
+    sta sprlast
+    ldx sprrow
+    lda sprbot
+@line:
+    sec
+    sbc #16
+    tay
+    cmp #TOP_ROW * 8 + VIEW_LINES ; keep out of the status bar
+    bcc :+
+    lda #$F9
+:   sbc #0                      ; sprites show one line late
+    sta sprys-1,x
+    tya
+    dex
+    bne @line
 @column:
     lda sprx
     cmp #16
-    bcc @skip
+    bcc @next
     cmp #233
-    bcs @skip
+    bcs @next
     adc #4
     lsr
     lsr
@@ -2039,63 +2078,41 @@ put_sprite:
     tay
     lda sprs
     cmp zbuf,y
-    bcc @skip
-    lda sprrow
-    tax
-    asl
-    asl
-    asl
-    asl
-    eor #$FF
-    sec
-    adc sprbot                  ; top of this column
-    sta t0
+    bcc @next
     ldy oami
-@row:
-    cpy #252
+    cpy sprlast
     bcs @full
-    lda t0
-    cmp #TOP_ROW * 8 + VIEW_LINES ; keep out of the status bar
-    bcs @below
-    sbc #0                      ; sprites show one line late (carry is clear)
-    sta OAM,y
-    iny
     lda sprpat                  ; pattern table goes in bit 0
     asl
     adc #0
-    sta OAM,y
-    iny
-    lda sprattr
-    sta OAM,y
-    iny
-    lda sprx
-    sta OAM,y
-    iny
-@below:
-    inc sprpat
-    lda t0
-    clc
-    adc #16
-    sta t0
-    dex
-    bne @row
-    sty oami
-    jmp @next
-@skip:
+    tax
+    lda sprrow
+    lsr
+    beq @one
+    bcc @two
+    SPRITE_PART 3
+@two:
+    SPRITE_PART 2
+@one:
+    SPRITE_PART 1
+    lda sprrow
+    asl
+    asl
+    adc oami
+    sta oami
+@next:
     lda sprpat
     clc
     adc sprrow
     sta sprpat
-@next:
     lda sprx
     clc
     adc #8
     sta sprx
     dec sprcol
-    bne @column
-    rts
+    beq @full
+    jmp @column
 @full:
-    sty oami
     rts
 
 ; ---------------------------------------------------------------- status bar
