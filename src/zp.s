@@ -15,7 +15,9 @@ fyp:      .res 1
 fym:      .res 1
 home:     .res 1        ; sector under the camera
 camu:     .res 1        ; the camera's place in the floor pattern, along its axes
-camq:     .res 1
+camq:     .res 2        ; the other axis, and counted backward
+camw:     .res 1        ; both in the ceiling's
+camz:     .res 2
 fbank:    .res 1        ; code and tables of this view angle's floors, and ceilings
 tbank:    .res 1
 ; column
@@ -29,8 +31,9 @@ lu:       .res 1        ; log direction along the floor pattern's axes
 lv:       .res 1
 kx:       .res 1        ; slope classes of both kinds of faces
 ky:       .res 1
-camv:     .res 1        ; camq, or its complement when the ray goes backward along v
-mirror:   .res 1        ; $10 then: the v states' mirrored pages
+camv:     .res 1        ; camq and camz, the way the ray goes along v
+camx:     .res 1
+vbank:    .res 1        ; the floor's states for that way
 uflip:    .res 1
 cur:      .res 1
 new:      .res 1
@@ -117,12 +120,12 @@ hy:       .res 1
 ; floors and ceilings
 ku:       .res 1        ; log distance along both axes, before the row's share
 kv:       .res 1
-fvar:     .res 1        ; which halves of the distance table that takes
+fvar:     .res 1        ; their ninth bits, for rows that test for their end
 fplace:   .res 1        ; height class and column
-ffirst:   .res 1        ; rows from the horizon
-flast:    .res 1
+flast:    .res 1        ; rows from the horizon
 pu:       .res 2
 pv:       .res 2
+pw:       .res 2        ; pv for floors, with the place in its low byte
 ep:       .res 2
 rp:       .res 2
 sp_:      .res 2

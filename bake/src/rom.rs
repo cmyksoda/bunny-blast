@@ -13,9 +13,9 @@ pub const B_STEPS: usize = 8;
 pub const B_LOGS: usize = 9;
 pub const B_BOARDS: usize = 10; // 2 banks by sideways scale: boards, then hearts at 4 KB
 pub const B_STRIPES: usize = 12; // the same: stripes, then their edges at 4 KB
-pub const B_STATES: usize = 14; // u states of floors and ceilings, then v states of each
-pub const B_HEARTS: usize = 17; // 5 banks
-pub const B_EDGE: usize = 22;
+pub const B_STATES: usize = 14; // floors, floors with v mirrored, then both for ceilings
+pub const B_HEARTS: usize = 18; // 5 banks
+pub const B_EDGE: usize = 23;
 pub const B_CODE: usize = 82;
 pub const B_FLAT: usize = 96; // 16 banks: floors, then ceilings, by view angle
 
@@ -255,13 +255,15 @@ impl Build {
             self.put_prg(B_STRIPES + half, 0, &part(&t.stripes, 128));
             self.put_prg(B_STRIPES + half, 0x1000, &part(&t.stripe_edges, 128));
         }
-        // v states: plain pages, then mirrored ones; u states are never mirrored and sit in the high bits
+        // u states sit in the high bits and are never mirrored, so both banks of a kind have them.
         for (i, page) in t.states.chunks(256).enumerate() {
             let (kind, spread, mirrored) = (i / 32, i / 2 % 16, i % 2);
-            self.put_prg(B_STATES + 1 + kind, (mirrored * 16 + spread) * 256, page);
+            let bank = B_STATES + kind * 2;
+            self.put_prg(bank + mirrored, (SPREADS + spread) * 256, page);
             if mirrored == 0 {
                 let high: Vec<u8> = page.iter().map(|s| s << 4).collect();
-                self.put_prg(B_STATES, (kind * 16 + spread) * 256, &high);
+                self.put_prg(bank, spread * 256, &high);
+                self.put_prg(bank + 1, spread * 256, &high);
             }
         }
         self.rom.t = t;

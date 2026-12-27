@@ -183,13 +183,13 @@ impl Column<'_> {
         let back = oct & 128 != 0;
         let far = |axis: usize| {
             let log = lh as usize + self.th[axis + self.c] as usize;
-            self.t.far[log + self.t.row_log[r]] as usize
+            self.t.far[ceil as usize][log + self.t.row_log[r]] as usize
         };
-        // The console never clears its carry here: it is set for every row, then left over.
-        let u = cu as usize + far(T_LU) + 1;
-        let v = if back { !cv } else { cv } as usize + far(T_LV) + (u >> 8);
+        let within = |at: u8| (at >> ceil as u8 & 127) as usize;
+        let u = within(cu) + far(T_LU);
+        let v = within(if back { !cv } else { cv }) + far(T_LV);
         let state = |spread: usize, mirrored: bool, at: usize| {
-            self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + (at & 255)]
+            self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + at]
         };
         let a = state(spreads[0], false, u) << 4;
         // A lamp needs both: without one state the other doesn't matter.

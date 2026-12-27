@@ -6,6 +6,8 @@ use crate::{geom::*, paint, paint::*};
 pub const LD_BIAS: i32 = 19;
 /// Beyond this scale everything is haze.
 pub const S_FAR: usize = 5;
+/// Logs of a distance along a floor's axis, in the rows that have a pattern
+pub const FAR_LOGS: usize = 576;
 /// Gridlines a ray looks up the scale for
 pub const GRIDLINES: usize = 13;
 
@@ -58,8 +60,9 @@ pub struct Tables {
     /// Slope class -> row of `grade` * 16; then by scale / 16
     pub lean: Vec<u8>,
     pub grade: Vec<u8>,
-    /// Distance along an axis in quarter units, by log
-    pub far: Vec<u8>,
+    /// Distance along an axis by log: floors in quarter units, ceilings in half units, both within
+    /// the 128 after which the pattern repeats
+    pub far: [Vec<u8>; 2],
     /// What each row adds to that log
     pub row_log: Vec<usize>,
     /// Height classes: heights, and class * 32 by log height, for floors and ceilings
@@ -236,7 +239,8 @@ impl Tables {
             for class in 0..SPREADS {
                 for mirrored in [false, true] {
                     states.extend((0..256).map(|i| {
-                        let q = if mirrored { -(i as f64) - 0.5 } else { i as f64 + 0.5 } / 4.0;
+                        let q = if mirrored { -(i as f64) - 0.5 } else { i as f64 + 0.5 };
+                        let q = q / if ceil { 2.0 } else { 4.0 };
                         // Lamps hang over the middle of a cell.
                         state(ceil, class, q + if ceil { 32.0 } else { 0.0 }) as u8
                     }));
@@ -287,12 +291,14 @@ impl Tables {
                     argmin(GRADES.len(), |g| (GRADES[g] - change).abs()) as u8
                 })
                 .collect(),
-            far: (0..640)
-                .map(|i| {
-                    let d = 2f64.powf((i as f64 + LH_BIAS - LU_BIAS) / S_OCT) * FY / 76.0;
-                    ((d * 4.0).round() as u64 & 255) as u8
-                })
-                .collect(),
+            far: [4.0, 2.0].map(|parts| {
+                (0..FAR_LOGS)
+                    .map(|i| {
+                        let d = 2f64.powf((i as f64 + LH_BIAS - LU_BIAS) / S_OCT) * FY / 76.0;
+                        ((d * parts).round() as u64 & 127) as u8
+                    })
+                    .collect()
+            }),
             row_log: (0..10)
                 .map(|r| (S_OCT * (76.0 / (r as f64 * 8.0 + 4.0)).log2()).round() as usize)
                 .collect(),

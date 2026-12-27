@@ -11,7 +11,8 @@ CUT        = 64                 ; first number of a cell with a slanted line thr
 ROWMID     = ROW0 + 10          ; first row below the horizon
 ROWEND     = ROW0 + 20
 DISTS      = 7                  ; edges come in this many distances
-FLATCODE   = $D800              ; in every view angle's bank, after its tables
+FLATFAR    = $C000 + 21 * 256   ; in every view angle's bank, after its other tables
+FLATCODE   = FLATFAR + FAR_LOGS
 
 MAPN = $7400                    ; cells, row by row
 MAPT = MAPN + 576               ; the same cells, column by column
@@ -299,8 +300,22 @@ floor_axes:
     lda fxm
     ldx fym
 @set:
+    pha
+    and #127
     sta camu
-    stx camq
+    pla
+    lsr
+    sta camw
+    txa
+    and #127
+    sta camq
+    eor #127
+    sta camq+1
+    txa
+    lsr
+    sta camz
+    eor #127
+    sta camz+1
     rts
 
 ; ---------------------------------------------------------------- one column
@@ -328,17 +343,20 @@ column:
     sta lv
     lda (p_oct),y
     asl
-    tax
-    stx octn
-    lda camq
-    ldy #0
+    sta octn
+    ldx #0
     bcc :+
-    eor #$FF                    ; v runs backward: count it the other way
-    ldy #$10
-:   sta camv
-    sty mirror
+    inx                         ; v runs backward: count it the other way
+:   lda camq,x
+    sta camv
+    lda camz,x
+    sta camx
+    txa
+    ora #$80 | B_STATES
+    sta vbank
     lda #STEPS_BANK
     sta $5114
+    ldx octn
     lda lies,x
     sta lie+1
     clc
@@ -629,68 +647,95 @@ home_ray:
     bit @done-1                 ; an RTS has bit 6 set
     rts
 
+; Entries of the floor and ceiling code, by the ninth bits of `ku` and `kv`
+.macro DRAW_FLAT variant
+    jsr FLATCODE + variant * 15
+    jmp flat_done
+.endmacro
+
 ; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
 ; can't live in the drawing bank.
 floor_rows:
-    txa
-    sec
-    sbc #ROWMID                 ; rows count from the horizon here
-    sta ffirst
-    lda botend
-    clc
-    sbc #ROWMID
-    sta flast
     ldy lh
     lda fplaces,y
     ora col
     sta fplace
-    lda #($80 | B_STATES) + 1
+    lda vbank
     sta $5115
+    lda botend
+    cmp #ROWEND
+    bne @early
     lda fbank
-    jmp draw_flat
+    bne full_flat
+@early:
+    sbc #ROWMID                 ; carry is clear
+    sta flast
+    lda fbank
+    bne early_flat
 
 ; Ceiling rows from toprow to rend-1
 ceil_rows:
-    lda #ROWMID
-    clc
-    sbc toprow
-    sta flast
-    lda #ROWMID
-    sec
-    sbc rend
-    sta ffirst
+    ldx rend
     ldy lh
     lda cplaces,y
     ora col
     sta fplace
-    lda #($80 | B_STATES) + 2
+    lda vbank
+    eor #B_STATES ^ (B_STATES + 2)
     sta $5115
+    lda toprow
+    cmp #ROW0
+    bne @early
     lda tbank
-draw_flat:
+    bne full_flat
+@early:
+    eor #$FF                    ; ROWMID - 1 - toprow, with carry set
+    adc #ROWMID - 1
+    sta flast
+    lda tbank
+
+early_flat:
     sta cbank
     sta $5116
-    lda #$80 | B_STATES
-    sta $5114
-    lda lh
-    clc
-    adc lu
-    sta ku
-    lda #0
-    rol
-    asl
-    sta fvar
-    lda lh
+    tya
     clc
     adc lv
     sta kv
-    lda fvar
-    adc #0
-    asl
-    sta fvar
-    ldx col
-    jsr FLATCODE
-    lda #STEPS_BANK
-    sta $5114
+    ror fvar
+    tya
+    clc
+    adc lu
+    sta ku
+    ror fvar
+    clc
+    DRAW_FLAT 4
+full_flat:
+    sta cbank
+    sta $5116
+    tya
+    clc
+    adc lu
+    sta ku
+    bcs @u1
+    tya
+    adc lv
+    sta kv
+    bcs @v1
+    DRAW_FLAT 0
+@v1:
+    clc
+    DRAW_FLAT 1
+@u1:
+    tya
+    clc
+    adc lv
+    sta kv
+    bcs @uv1
+    DRAW_FLAT 2
+@uv1:
+    clc
+    DRAW_FLAT 3
+flat_done:
     CODEBANK DRAW_BANK
     rts
 
