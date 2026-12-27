@@ -37,7 +37,7 @@ pub const W_STRIPES: u8 = 5;
 pub const W_NARROW: u8 = 10;
 pub const WALL_BANKS: usize = 15;
 /// The state of a stripes tile that is all one color
-const ALL_MID: u8 = 8;
+pub const ALL_MID: u8 = 8;
 
 pub const NOSING: usize = 1;
 pub const LINTEL: usize = 2;

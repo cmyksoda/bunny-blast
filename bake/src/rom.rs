@@ -11,11 +11,11 @@ pub const BANK: usize = 8192;
 pub const B_THETA: usize = 0; // 8 banks, one page per view angle
 pub const B_STEPS: usize = 8;
 pub const B_LOGS: usize = 9;
-pub const B_BOARDS: usize = 10; // 2 banks by sideways scale: boards, then hearts at 4 KB
-pub const B_STRIPES: usize = 12; // the same: stripes, then their edges at 4 KB
+pub const B_BOARDS: usize = 10; // 2 banks by sideways scale: boards and their edges, hearts at 4 KB
+pub const B_STRIPES: usize = 12; // the same: stripes, their edges at 4 KB
 pub const B_STATES: usize = 14; // floors, floors with v mirrored, then both for ceilings
-pub const B_HEARTS: usize = 18; // 5 banks
-pub const B_EDGE: usize = 23;
+pub const B_HEARTS: usize = 18; // 6 banks
+pub const B_EDGE: usize = 24;
 pub const B_CODE: usize = 82;
 pub const B_FLAT: usize = 96; // 16 banks: floors, then ceilings, by view angle
 
@@ -89,6 +89,12 @@ pub fn heart_place(dx: u8, y: i32) -> (usize, usize) {
     (dx as usize >> 2, (dx as usize & 3) << 6 | (y + 14) as usize)
 }
 pub const HEART_PAGES: usize = 10;
+pub const HEARTS_A_BANK: usize = 32 / HEART_PAGES;
+const _: () = assert!(B_HEARTS + (HEARTS.len() * SQUEEZE.len()).div_ceil(HEARTS_A_BANK) <= B_EDGE);
+/// First page of a heart's tiles, from B_HEARTS on
+fn heart_page(set: usize) -> usize {
+    set / HEARTS_A_BANK * 32 + set % HEARTS_A_BANK * HEART_PAGES
+}
 
 pub fn flat_index(ceil: bool, angle: usize, row: usize, place: usize) -> usize {
     ((ceil as usize * ANGLES + angle) * 10 + row) * 256 + place
@@ -250,10 +256,21 @@ impl Build {
         self.put_prg(B_LOGS, 0, &t.logs);
         for half in 0..2 {
             let part = |v: &[u8], places: usize| v[half * 32 * places..][..32 * places].to_vec();
-            self.put_prg(B_BOARDS + half, 0, &part(&t.boards, 64));
+            // The plain tile's state is 8, and `wall` turns that one into this one.
+            let boards = part(&t.boards, 64);
+            let boards: Vec<u8> = boards
+                .chunks(64)
+                .flat_map(|side| {
+                    let edges = side.iter().map(|b| (b >> 4) * DISTS as u8);
+                    side.iter().map(|b| b & 15 ^ 8).chain(edges).collect::<Vec<_>>()
+                })
+                .collect();
+            self.put_prg(B_BOARDS + half, 0, &boards);
             self.put_prg(B_BOARDS + half, 0x1000, &part(&t.hearts, 128));
-            self.put_prg(B_STRIPES + half, 0, &part(&t.stripes, 128));
-            self.put_prg(B_STRIPES + half, 0x1000, &part(&t.stripe_edges, 128));
+            let stripes: Vec<u8> = part(&t.stripes, 128).iter().map(|s| s ^ 8).collect();
+            let edges: Vec<u8> = part(&t.stripe_edges, 128).iter().map(|e| e * DISTS as u8).collect();
+            self.put_prg(B_STRIPES + half, 0, &stripes);
+            self.put_prg(B_STRIPES + half, 0x1000, &edges);
         }
         // u states sit in the high bits and are never mirrored, so both banks of a kind have them.
         for (i, page) in t.states.chunks(256).enumerate() {
@@ -504,7 +521,7 @@ impl Build {
             for (&i, tile) in marked.iter().zip(index) {
                 let (s, dx, y) = keys[i];
                 let (page, at) = heart_place(dx, y);
-                let page = s * HEART_PAGES + page;
+                let page = heart_page(s) + page;
                 self.put_prg(B_HEARTS + page / 32, page % 32 * 256 + at, &[tile + 1]);
             }
         }
@@ -537,7 +554,7 @@ impl Rom {
             }
             Look::Heart { set, dx, y, bank, tile } => {
                 let (page, at) = heart_place(dx, y as i32);
-                let page = set as usize * HEART_PAGES + page;
+                let page = heart_page(set as usize) + page;
                 match self.prg[(B_HEARTS + page / 32) * BANK + page % 32 * 256 + at] {
                     0 => (tile, C_WALL as u8 + bank),
                     n => (n, heart_bank(set as usize)),

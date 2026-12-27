@@ -101,19 +101,17 @@ rfrom:    .res 1        ; rows to fill
 rend:     .res 1
 exv:      .res 1
 ; the wall being drawn
-across:   .res 1        ; its scale across the screen
+side:     .res 1        ; class of its scale across the screen
 style:    .res 1        ; 0: boards, 1: stripes
 wpal:     .res 1
 wstate:   .res 1        ; what shows in this column
-base:     .res 1        ; kinds of its lines
-molding:  .res 1
-rail:     .res 1
-level:    .res 1
-grade:    .res 1
-tile:     .res 1
+baseset:  .res 1        ; sets of its lines
+moldset:  .res 1
+railset:  .res 1
+tile:     .res 1        ; above the rail and below it
 tilelow:  .res 1
+exup:     .res 1
 exlow:    .res 1
-savex:    .res 1
 hsize:    .res 1        ; hearts: size, place, and height of the middle on screen
 hdx:      .res 1
 hy:       .res 1

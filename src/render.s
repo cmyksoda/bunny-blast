@@ -922,8 +922,6 @@ lintel:
     sbc ch,y
     cmp #TALL
     bcc @leave
-    jsr find_u
-    jsr face_across
     jsr find_heart
     lda hsize
     bmi @leave
@@ -984,7 +982,7 @@ last_haze:
     sec
     rts
 
-; Y = the rise of a line at `ny`. Keeps X.
+; Y = the rise of a line at `ny`. Keeps X, clears carry.
 .macro RISE_AT
     lda ny
     lsr
@@ -997,7 +995,51 @@ last_haze:
     bcc :+
     lda gentle,y
     tay
+    clc
 :   sty erise
+.endmacro
+
+; A = first or last row of a line at `ny` with rise Y and set X, page form. Carry must be clear, and
+; the last row leaves it clear.
+.macro FIRST_ROW
+    lda ny
+    adc firstadd,y              ; one more than half the rise, for the carry
+    sbc reachup,x
+    tay
+    lda rowof,y
+.endmacro
+.macro LAST_ROW
+    lda ny
+    adc lastadd,y
+    adc reachdown,x
+    tay
+    lda rowof,y
+.endmacro
+
+; jv = this face's part of the wall tables, by its scale across the screen. Y = `side`.
+.macro WALL_TABLES
+    lda sidepage,y
+    sta jv+1
+    lda sidelo,y
+    sta jv
+.endmacro
+
+; Size of the hearts here and where the nearest one is, from the boards' bank. hsize negative: too
+; far away for any
+.macro FIND_HEART
+    ldy s
+    lda heartof,y
+    sta hsize
+    bmi :+
+    lda jv+1
+    ora #$10
+    sta jv+1
+    lda uu
+    and #127
+    tay
+    lda (jv),y
+    sta hdx
+:
 .endmacro
 
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
@@ -1006,63 +1048,94 @@ last_wall:
     ldy col
     lda s
     sta zbuf,y
+    jsr find_side
     ldx new
     lda rpal,x
     sta wpal
-    lda umode
-    beq :+
-    jsr find_u
-:   lda s
+    ldy side
+    WALL_TABLES
+    lda rpat,x
+    sta style
+    beq @boards
+    lda stripesbank,y
+    sta $5114
+    lda uu
+    and #127
+    tay
+    lda (jv),y
+    sta wstate
+    lda jv+1
+    ora #$10
+    sta jv+1
+    lda (jv),y
     clc
-    adc la
-    bcs :+
-    lda #0
-:   sta across
-    jsr wall_sets
+    adc edist
+    adc #MOLDING_STRIPES*DISTS
+    sta moldset
+    adc #(RAIL_STRIPES-MOLDING_STRIPES)*DISTS
+    sta railset
+    lda #BASE_PLAIN*DISTS
+    adc edist
+    sta baseset
+    jmp @sets
+@boards:
+    lda boardsbank,y
+    sta $5114
+    lda uu
+    and #63
+    tay
+    lda (jv),y
+    sta wstate
+    tya
+    ora #64
+    tay
+    lda (jv),y
+    clc
+    adc edist
+    adc #BASE_BOARDS*DISTS
+    sta baseset
+    adc #(RAIL_BOARDS-BASE_BOARDS)*DISTS
+    sta railset
+    lda #MOLDING_PLAIN*DISTS
+    adc edist
+    sta moldset
+    FIND_HEART
+@sets:
+    lda #STEPS_BANK
+    sta $5114
 
     ldx cur
-    ldy lf,x
+    lda lf,x
     beq @nofloor
-    sty lh
-    tya
+    sta lh
     clc
     adc s
     LOOKUP expf
     cmp boty
     bcc @floor
 @nofloor:
+    lda bopen
+    beq :+
     lda wpal
     sta spal
     jsr resolve_bot
-    jmp @ceil
+:   jmp @ceil
 @floor:
     sta ny
-    sta ey
     lda fpal,x
     sta spal
     lda bopen
     beq :+
     jsr resolve_bot
-    lda ny
+:   lda ny
     sta ey
-:   ldy base
-    lda setof,y
-    clc
-    adc edist
-    sta eset
-    tax
     RISE_AT
+    ldx baseset
+    stx eset
     lda ny                      ; its trim is all above the line
-    clc
     adc lastadd,y
     sta t0
-    lda ny
-    clc
-    adc firstadd,y
-    sec
-    sbc reachup,x
-    tay
-    lda rowof,y
+    FIRST_ROW
     sta elo
     ldy t0
     ldx rowof,y
@@ -1076,13 +1149,13 @@ last_wall:
     jsr floor_rows
     lda lim
     sta botend
-:   lda botend
-    sta lim
-    ldx elo
+:   ldx elo
     cpx toprow
     bcs :+
     ldx toprow
-:   cpx lim
+:   lda botend
+    sta lim
+    cpx lim
     bcs @ceil
     stx botend
     lda wpal
@@ -1093,10 +1166,9 @@ last_wall:
 
 @ceil:
     ldx cur
-    ldy lc,x
+    lda lc,x
     beq @noceil
-    sty lh
-    tya
+    sta lh
     clc
     adc s
     LOOKUP expc
@@ -1104,10 +1176,12 @@ last_wall:
     beq @noceil
     bcs @ceiling
 @noceil:
+    lda topen
+    beq :+
     lda wpal
     sta spal
     jsr resolve_top
-    jmp @wall
+:   jmp @wall
 @ceiling:
     sta ny
     lda cpal,x
@@ -1115,49 +1189,39 @@ last_wall:
     lda topen
     beq :+
     jsr resolve_top
-:   ldy molding
-    lda setof,y
-    clc
-    adc edist
-    sta eset
-    tax
+:   lda ny
+    sta ey
     RISE_AT
+    ldx moldset
+    stx eset
     lda ny                      ; all of this trim is below the line
-    clc
-    adc lastadd,y
-    clc
-    adc reachdown,x
-    sta t0
-    lda ny
-    clc
     adc firstadd,y
-    tay
-    lda rowof,y
+    sta t0
+    LAST_ROW
+    sta ehi
+    ldy t0
+    lda rowof-1,y
     cmp botend
     bcc :+
     lda botend
 :   sta rend
-    ldy t0
-    ldx rowof,y
-    inx
-    stx elo                     ; end of the trim's rows
     cmp toprow
     beq :+
     bcc :+
     jsr ceil_rows
     lda rend
     sta toprow
-:   lda elo
-    cmp botend
+:   ldx ehi
+    inx
+    cpx botend
     bcc :+
-    lda botend
-:   sta lim
+    ldx botend
+:   stx lim
     ldx toprow
     cpx lim
     bcs @wall
+    lda lim
     sta toprow
-    lda ny
-    sta ey
     lda spal
     sta epa
     lda wpal
@@ -1166,9 +1230,138 @@ last_wall:
 @wall:
     lda toprow
     cmp botend
-    bcs @out
-    jmp wall
-@out:
+    bcc wall
+    rts
+
+; The open rows show the wall: two bands with a rail between them, maybe hearts at the top. Leaves
+; carry set.
+wall:
+    lda s
+    lsr
+    lsr
+    lsr
+    lsr
+    ldy kface
+    ora leanof,y
+    tay
+    lda gradeof,y
+    ora wpal
+    sta exup
+    sta exlow
+    ldy s
+    lda levelof,y
+    sta tile
+    sta tilelow
+    ldx style
+    bne @stripes
+    eor wstate                  ; both have the plain tile's bit
+    sta tilelow
+    lda exup
+    sec
+    sbc #W_STRIPES - W_BOARDS
+    sta exlow
+    jmp @rail
+@stripes:
+    lda wstate
+    and #15
+    eor tile
+    sta tile
+    lda wstate
+    cmp #16
+    bcc @rail
+    lda exup
+    adc #W_NARROW - W_STRIPES - 1
+    sta exup
+@rail:
+    ldx cur
+    lda eye
+    clc
+    sbc fh,x
+    bcc @above
+    sbc #RAIL - 1
+    beq @above
+    bcc @above
+    tay
+    lda logt,y
+    clc
+    adc s
+    LOOKUP expf
+    jmp @found
+@above:
+    lda fh,x
+    clc
+    adc #RAIL
+    jsr project
+@found:
+    cmp #160
+    bcc :+
+    jmp @upper                  ; below the screen
+:   sta ny
+    sta ey
+    RISE_AT
+    ldx railset
+    stx eset
+    FIRST_ROW
+    sta elo
+    ldy erise
+    clc
+    LAST_ROW
+    tax
+    inx
+    ; the band below
+    cpx toprow
+    bcs :+
+    ldx toprow
+:   lda botend
+    sta rend
+    cpx botend
+    bcs @tight
+    stx lim
+    lda exlow
+    sta exv
+    lda tilelow
+    jsr const_rows
+    jmp @line
+@tight:
+    sta lim
+@line:
+    ldx elo
+    cpx toprow
+    bcs :+
+    ldx toprow
+:   cpx lim
+    bcs :+
+    lda wpal
+    sta epa
+    sta epb
+    jsr edge_rows
+:   lda elo
+    cmp botend
+    bcc :+
+@upper:
+    lda botend
+:   sta rend
+    lda exup
+    sta exv
+    ldx toprow
+    stx rfrom
+    lda tile
+    jsr const_rows
+    lda style
+    bne @done
+    lda hsize
+    bmi @done
+    ldy hdx
+    iny
+    beq @done
+    lda wpal
+    sta spal
+    ldx cur
+    lda ch,x
+    sec
+    sbc #BORDER
+    jsr border
+@done:
     sec
     rts
 
@@ -1197,8 +1390,6 @@ project:
     LOOKUP expc
     rts
 
-.segment "DRAW"
-
 ; ---------------------------------------------------------------- lines across a column
 
 ; A line at `ny`. A = its kind * DISTS or a set for distance 0; the distance is added here. Gives its
@@ -1208,34 +1399,11 @@ line:
     adc edist
     tax
     stx eset
-    lda ny
-    lsr
-    lsr
-    tay
-    lda (kp),y
-    tay
-    lda edist
-    cmp #FAR_DIST
-    bcc :+
-    lda gentle,y
-    tay
-:   sty erise
-    lda ny
-    clc
-    adc firstadd,y
-    sec
-    sbc reachup,x
-    sta t0
-    lda ny
-    clc
-    adc lastadd,y
-    clc
-    adc reachdown,x
-    tay
-    lda rowof,y
+    RISE_AT
+    LAST_ROW
     sta ehi
-    ldy t0
-    lda rowof,y
+    ldy erise
+    FIRST_ROW
     sta elo
     rts
 
@@ -1397,6 +1565,10 @@ resolve_top:
 
 ; Rows X..lim-1 of the line `eset` at screen y `ey`. epa and epb: palettes above and below it.
 edge_rows:
+    ldy ey
+    lda splitof,y
+    sta split
+    ldy eset
     cpx #ROWMID
     bcs @low
     lda lim
@@ -1405,20 +1577,21 @@ edge_rows:
     pha                         ; each half of the screen has its own tiles
     lda #ROWMID
     sta lim
+    clc
     jsr @high
     pla
     sta lim
     ldx #ROWMID
-@low:
     ldy eset
+    sec
+@low:
     lda lowbank,y
     sta $5115
     lda lowchr,y
     sta echr
-    lda lowpage,y
-    jmp @draw
+    lda lowpage,y               ; one less than the page, for the carry
+    bne @draw
 @high:
-    ldy eset
     lda highbank,y
     sta $5115
     lda highchr,y
@@ -1426,7 +1599,6 @@ edge_rows:
     lda highpage,y
 @draw:
     ldy erise
-    clc
     adc risepage,y
     sta ep+1
     lda ey
@@ -1434,14 +1606,6 @@ edge_rows:
     clc
     adc rowneg-ROW0,x
     tay
-    lda ey                      ; first row whose palette is the lower one
-    clc
-    adc #4
-    lsr
-    lsr
-    lsr
-    ora #ROW0
-    sta split
 @row:
     stx rp+1
     lda (ep),y
@@ -1465,14 +1629,13 @@ edge_rows:
 @done:
     rts
 
-.segment "CODE"
-
 ; ---------------------------------------------------------------- walls
 
-; Where along the face the ray hit it: acc / m for the faces across the ray's lesser axis
-find_u:
+; Everything about where on the face this column is: `uu` along it, and `side`, the class of its scale
+; across the screen
+find_side:
     lda umode
-    beq @out
+    beq :+                      ; else acc / m, for the faces across the ray's lesser axis
     ldy m
     lda acc
     sta $5205
@@ -1489,143 +1652,30 @@ find_u:
     sta uu
     lda #0
     sta umode
-@out:
-    rts
-
-; Scale of the face across the screen
-face_across:
-    lda s
+:   lda s
     clc
     adc la
     bcs :+
     lda #0
-:   sta across
+:   lsr
+    lsr
+    sta side
     rts
 
-; Bank of a pair for `across`, then its tables' addresses
-.macro WALL_BANK pair
-    lda across
-    asl
-    lda #($80 | pair) >> 1
-    rol
-    sta $5114
-.endmacro
-.assert (B_BOARDS | B_STRIPES) & 1 = 0, error
-
-; jv = 128-entry page for `across`, from `base_` on
-.macro HALF_PAGE base_
-    lda across
-    and #$78
-    lsr
-    lsr
-    lsr
-    ora #>(base_)
-    sta jv+1
-    lda across
-    and #4
-    asl
-    asl
-    asl
-    asl
-    asl
-    sta jv
-.endmacro
-
-; The states of this column of the wall `new`, and the kinds of its lines
-wall_sets:
-    ldx new
-    lda rpat,x
-    sta style
-    bne @stripes
-    WALL_BANK B_BOARDS
-    lda across
-    and #$70
-    lsr
-    lsr
-    lsr
-    lsr
-    ora #$80
-    sta jv+1
-    lda across
-    and #$0C
-    asl
-    asl
-    asl
-    asl
-    sta jv
-    lda uu
-    and #63
-    tay
-    lda (jv),y
-    tay
-    and #15
-    sta wstate
-    tya
-    lsr
-    lsr
-    lsr
-    lsr
-    tay
-    clc
-    adc #BASE_BOARDS
-    sta base
-    tya
-    adc #RAIL_BOARDS
-    sta rail
-    lda #MOLDING_PLAIN
-    sta molding
-    jsr heart_here
-    lda #STEPS_BANK
-    sta $5114
-    rts
-@stripes:
-    WALL_BANK B_STRIPES
-    HALF_PAGE $8000
-    lda uu
-    and #127
-    tay
-    lda (jv),y
-    sta wstate
-    lda jv+1
-    ora #$10
-    sta jv+1
-    lda (jv),y
-    tay
-    clc
-    adc #MOLDING_STRIPES
-    sta molding
-    tya
-    adc #RAIL_STRIPES
-    sta rail
-    lda #BASE_PLAIN
-    sta base
-    lda #STEPS_BANK
-    sta $5114
-    rts
-
-; Size of the hearts here and where the nearest one is. hsize negative: too far away for any
+; Hearts on a face that isn't a wall's
 find_heart:
-    WALL_BANK B_BOARDS
-    jsr heart_here
+    jsr find_side
+    ldy side
+    WALL_TABLES
+    lda boardsbank,y
+    sta $5114
+    FIND_HEART
     lda #STEPS_BANK
     sta $5114
     rts
-heart_here:
-    ldy s
-    lda heartof,y
-    sta hsize
-    bmi @out
-    HALF_PAGE $9000
-    lda uu
-    and #127
-    tay
-    lda (jv),y
-    sta hdx
-@out:
-    rts
 
-; The haze on this face: `level` for the tile, `grade` for the bank of the plain and striped ones
-haze:
+; The plain face of a step or lintel: A = tile, exv = its bank and palette
+step_tile:
     lda s
     lsr
     lsr
@@ -1635,151 +1685,11 @@ haze:
     ora leanof,y
     tay
     lda gradeof,y
-    sta grade
-    ldy s
-    lda levelof,y
-    sta level
-    rts
-
-; The plain face of a step or lintel: A = tile, exv = its bank and palette
-step_tile:
-    jsr haze
-    lda grade
     ora spal
     sta exv
-    lda level
-    ora #8
+    ldy s
+    lda levelof,y
     rts
-
-; The open rows show a wall: two bands with a rail between them, maybe hearts at the top. Leaves
-; carry set.
-wall:
-    jsr haze
-    lda grade
-    ora wpal
-    sta exv
-    sta exlow
-    lda level
-    ora #8
-    sta tile
-    sta tilelow
-    lda style
-    bne @stripes
-    lda exv
-    sec
-    sbc #W_STRIPES - W_BOARDS
-    sta exlow
-    lda level
-    ora wstate
-    sta tilelow
-    jmp @rail
-@stripes:
-    lda wstate
-    and #15
-    ora level
-    sta tile
-    lda wstate
-    cmp #16
-    bcc @rail
-    lda exv
-    adc #W_NARROW - W_STRIPES - 1
-    sta exv
-@rail:
-    ldx cur
-    lda fh,x
-    clc
-    adc #RAIL
-    jsr project
-    cmp #160
-    bcc :+
-    jmp @upper                  ; below the screen
-:   sta ny
-    sta ey
-    ldy rail
-    lda setof,y
-    clc
-    adc edist
-    sta eset
-    tax
-    RISE_AT
-    lda ny
-    clc
-    adc lastadd,y
-    clc
-    adc reachdown,x
-    sta t0
-    lda ny
-    clc
-    adc firstadd,y
-    sec
-    sbc reachup,x
-    tay
-    lda rowof,y
-    sta elo
-    ldy t0
-    ldx rowof,y
-    inx
-    ; the band below
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   cpx botend
-    bcs @tight
-    stx lim
-    lda botend
-    sta rend
-    ldy exv
-    sty savex
-    lda exlow
-    sta exv
-    lda tilelow
-    jsr const_rows
-    lda savex
-    sta exv
-    jmp @line
-@tight:
-    lda botend
-    sta lim
-@line:
-    ldx elo
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   cpx lim
-    bcs :+
-    lda wpal
-    sta epa
-    sta epb
-    jsr edge_rows
-:   lda elo
-    cmp botend
-    bcc :+
-@upper:
-    lda botend
-:   sta rend
-    ldx toprow
-    stx rfrom
-    lda tile
-    jsr const_rows
-    lda style
-    bne @done
-    lda hsize
-    bmi @done
-    ldy hdx
-    iny
-    beq @done
-    lda wpal
-    sta spal
-    ldx cur
-    lda ch,x
-    sec
-    sbc #BORDER
-    jsr border
-@done:
-    sec
-    rts
-
-.segment "DRAW"
 
 ; A heart whose middle is A high, over rows rfrom..rend-1, if there is one in this column
 border:
@@ -1790,33 +1700,25 @@ border:
     lsr
     tay
     lda (kp),y
-    pha
-    lsr
-    lsr
-    clc
-    adc #$80 + SHIFT_PAGE
+    tay
+    lda shiftpage,y
     sta jv+1
+    lda shiftlo,y
+    sta jv
     lda #LOGS_BANK
     sta $5114
-    pla
-    lsr
-    ror
-    ror
-    and #$C0
-    sta jv
     ldy hdx
     lda (jv),y
     clc
     adc hy
     ldy #STEPS_BANK
     sty $5114
-    sec                         ; from 8 to 150
-    sbc #8
-    cmp #143
+    cmp #8
     bcc :+
-    rts
-:   adc #8
-    sta hy
+    cmp #151
+    bcc :++
+:   rts
+:   sta hy
     lda hsize
     asl
     ldy la
@@ -1824,72 +1726,43 @@ border:
     bcs :+
     ora #1
 :   tax
-    lda hdx
-    lsr
-    lsr
-    clc
-    adc heartpage,x
-    tay
-    lsr
-    lsr
-    lsr
-    lsr
-    lsr
-    clc
-    adc #$80 | B_HEARTS
+    lda heartbank,x
     sta $5115
-    tya
-    and #31
-    ora #$A0
-    sta ep+1
     lda heartchr,x
     ora spal
     sta echr
+    ldy hdx
+    lda heartpage,x
+    clc
+    adc dxpage,y
+    sta ep+1
+    lda dxat,y
+    sta t0
     ldy hsize
     lda hy
-    clc
-    adc heartrows,y
-    lsr
-    lsr
-    lsr
-    ora #ROW0
-    clc
+    adc heartlast,y
+    tax
+    lda rowof,x
     adc #1
     cmp rend
     bcc :+
     lda rend
 :   sta lim
     lda hy
-    sec
-    sbc heartrows,y
-    bcs :+
-    lda #0
-:   lsr
-    lsr
-    lsr
-    ora #ROW0
+    clc
+    adc heartfirst,y
+    tax
+    lda rowof,x
     cmp rfrom
     bcs :+
     lda rfrom
 :   tax
     cpx lim
-    bcs @over
-    lda hdx
-    lsr
-    ror
-    ror
-    and #$C0
-    sta t0
-    txa
-    asl
-    asl
-    asl
-    eor #$FF
-    sec
-    adc hy
+    bcs @out
+    lda t0
+    adc hy                      ; carry is clear
     clc
-    adc #14
-    ora t0
+    adc rowneg-ROW0,x
     tay
 @row:
     lda (ep),y
@@ -1905,13 +1778,15 @@ border:
 @next:
     inx
     cpx lim
-    bcs @over
+    bcs @out
     tya
     sbc #7                      ; carry is clear
     tay
     bcs @row
-@over:
+@out:
     rts
+
+.segment "DRAW"
 
 ; One tile (A) from row X to rend-1.
 const_rows:
@@ -1921,22 +1796,22 @@ const_rows:
     cpx #ROWMID
     bcs @lower
     lda rend
-    cmp #ROWMID
-    bcc :+
-    lda #ROWMID
-:   clc
+    cmp #ROWMID+1
+    bcs @both
     adc upper-ROW0,x
     tay
+@upper:
     lda constt_lo,y
     sta jv
     lda constt_hi,y
     sta jv+1
     ldx col
     lda wtile
-    jsr go
+    jmp (jv)
+@both:
+    ldy toend-ROW0,x
+    jsr @upper
     ldx #ROWMID
-    cpx rend
-    bcs @done
 @lower:
     lda lower-ROW0,x
     clc
@@ -1951,6 +1826,4 @@ const_rows:
     jmp (jv)
 @done:
     rts
-
-go: jmp (jv)
 .segment "CODE"
