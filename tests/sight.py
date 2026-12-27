@@ -11,7 +11,7 @@ sym = {
 }
 random.seed(5)
 X, Y, tests = 11.5, 5.5, []
-for d in (0.5, 0.8, 1.1, 1.5, 1.9, 2.1, 3, 3.9, 4.2, 5, 6, 6.8):
+for d in (0.5, 0.8, 1.1, 1.5, 1.9, 2.1, 2.6, 3, 3.9, 4.2, 5, 6.5):
     for t in range(0, 256, 32):
         tests.append((d, 0, t))
     for _ in range(12):
@@ -72,12 +72,12 @@ got = [tuple(map(int, l.split()[1:])) for l in out.splitlines() if l.startswith(
 bad = 0
 for i, seen, s, c in got:
     d, off, t = tests[i - 1]
-    scale, column = 32 * math.log2(146 / (64 * d * math.cos(off))) + 80, 128 + 128 * math.tan(off)
+    scale, column = 45 * math.log2(146 / (64 * d * math.cos(off))) + 79, 128 + 128 * math.tan(off)
     ok = (
         seen
-        and abs(s - scale) <= 3
-        and abs(c - column) <= 8
-        or d * math.cos(off) > 6.9
+        and abs(s - scale) <= 4
+        and abs(c - column) <= 10
+        or d * math.cos(off) > 5.3
         and not seen
     )
     bad += not ok

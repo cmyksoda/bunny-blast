@@ -1435,7 +1435,25 @@ open_wall:
     lda umode
     cmp wmode
     bne @other
-    sta again                   ; anything but the $80 that was in there
+    ; Unless it was hit in the same cell or the next one, there could be a gap between them.
+    lda my
+    tay
+    sec
+    sbc wcell
+    sty wcell
+    beq @again
+    cmp #1
+    beq @again
+    cmp #<-1
+    beq @again
+    cmp #24
+    beq @again
+    cmp #<-24
+    bne @apart
+@again:
+    lda #0
+    sta again
+@apart:
     lda col
     sta wcol
     lda edist
@@ -1452,6 +1470,8 @@ open_wall:
     sta woct
     lda umode
     sta wmode
+    lda my
+    sta wcell
     lda col
     sta wcol
 @measure:

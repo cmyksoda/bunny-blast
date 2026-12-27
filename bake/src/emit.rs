@@ -352,16 +352,16 @@ fn game_tables(dir: &Path) {
             .map(|i| (TURN * (i as f64 * std::f64::consts::TAU / 256.0).sin()).abs().round() as u8)
             .collect::<Vec<_>>(),
     );
-    // Scale by turned depth
+    // Scale by turned depth, an octave up: depths in the coarsest step would go below zero.
     bytes(
         &mut t,
         "zscale",
         &(0..128)
-            .map(|z| s_of_z((z as f64 + 0.5) / per_cell).round().clamp(0.0, 165.0) as u8)
+            .map(|z| (s_of_z((z as f64 + 0.5) / per_cell) + S_OCT).round().clamp(0.0, 210.0) as u8)
             .collect::<Vec<_>>(),
     );
     // Sideways screen distance for scale + log of twice the turned offset
-    let side = |i: usize| px_per_unit(i as f64 + LH_BIAS) * FX / FY * 32.0 / per_cell;
+    let side = |i: usize| px_per_unit(i as f64 + LH_BIAS - S_OCT) * FX / FY * 32.0 / per_cell;
     bytes(&mut t, "expx", &(0..512).map(|i| side(i).round().min(255.0) as u8).collect::<Vec<_>>());
     for (name, shift) in [("row24lo", 0), ("row24hi", 8)] {
         bytes(&mut t, name, &(0..24).map(|y| (0x7400 + y * 24 >> shift) as u8).collect::<Vec<_>>());

@@ -112,6 +112,7 @@ railset:  .res 1
 ; what columns of the same wall share
 again:    .res 1        ; bit 7 clear: this column shows the wall of the one two back
 wcol:     .res 1        ; last column that did
+wcell:    .res 1        ; where it was hit in the map
 wlog:     .res 1        ; log of its distance
 wnew:     .res 1
 wcur:     .res 1

@@ -518,9 +518,8 @@ pub fn render(t: &Tables, map: &Map, pose: Pose) -> Frame {
     let mut done = [false; COLS];
     let mut last = None;
     for c in VIEW.rev().filter(|c| c % 2 == 0) {
-        let seen = cast(t, map, pose, &mut frame, c, last);
-        last = seen.map(|s| s.run);
-        if let Some(seen) = seen.filter(|s| s.again) {
+        last = cast(t, map, pose, &mut frame, c, last);
+        if let Some(seen) = last.filter(|s| s.again) {
             between(t, map, pose, &mut frame, c + 1, seen);
             done[c + 1] = true;
         }
@@ -539,6 +538,8 @@ struct Seen {
     again: bool,
     /// Gridlines crossed on the way to it, on its axis
     lines: usize,
+    /// The cell it was hit in, counted along it
+    along: i32,
 }
 
 impl<'a> Column<'a> {
@@ -601,7 +602,7 @@ fn cast(
     pose: Pose,
     frame: &mut Frame,
     c: usize,
-    last: Option<Run>,
+    last: Option<Seen>,
 ) -> Option<Seen> {
     let scale = |n: usize, f: usize| if n < GRIDLINES { t.logs[n * 256 + f] } else { 0 };
     let th = &t.theta[pose.theta as usize * 256..][..256];
@@ -612,7 +613,7 @@ fn cast(
     let (mut cx, mut cy) = (pose.x >> 8, pose.y >> 8);
     let cur = map.sector_at(pose.x, pose.y);
     let mut col = Column::new(t, pose, frame, c);
-    col.last = last;
+    col.last = last.map(|l| l.run);
     // Screen-right orientation of u on x- and y-faces.
     let (flip_x, flip_y) = (neg_x, !neg_y);
     let mut acc = fmin + ((m * (255 - fmaj)) >> 8);
@@ -622,6 +623,7 @@ fn cast(
     // One face: x-face when `x_face`, at gridline n, u coordinate along the face.
     let cur_cell = std::cell::Cell::new(cur);
     let lines = std::cell::Cell::new(0);
+    let along = std::cell::Cell::new(0);
     // The slanted line of a cell, once the ray is known to meet it there
     let slant = |col: &mut Column, cut: &Cut, hit: Hit, n_maj: usize| -> bool {
         let turned = pose.theta.wrapping_sub(cut.normal) as usize;
@@ -668,6 +670,7 @@ fn cast(
         let plane = Plane { log: s.wrapping_sub(th[l + c]), cur, new, minor, oct };
         let face = Face { s, kappa: th[k + c] as usize, la: th[l + c], u, plane: Some(plane) };
         lines.set(n);
+        along.set(if x_face { cy } else { cx });
         let done = col.event(map, cur, new, face);
         cur_cell.set(new);
         done || inside.is_some_and(|(cut, hit)| slant(col, cut, hit, n_maj))
@@ -716,5 +719,8 @@ fn cast(
         acc += m;
     }
     let run = col.run?;
-    Some(Seen { run, again: last.is_some_and(|l| l.plane == run.plane), lines: lines.get() })
+    let along = along.get();
+    // Any further apart, and there could be a gap in the wall between them.
+    let again = last.is_some_and(|l| l.run.plane == run.plane && (l.along - along).abs() <= 1);
+    Some(Seen { run, again, lines: lines.get(), along })
 }

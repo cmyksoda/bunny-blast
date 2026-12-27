@@ -1720,7 +1720,7 @@ find_things:
 @full:
     rts
 
-zstep: .byte 90, 45, 0
+zstep: .byte 45, 0, <-45
 
 ; Picks a size for thing X, stands it on its floor and draws it. Keeps X.
 draw_thing:
