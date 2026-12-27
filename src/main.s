@@ -41,6 +41,7 @@ ZONE_LINE    = 54               ; tile sets change on the next line, and again e
 ZONES        = 4
 VIEW_END     = 208              ; first blank line under the status bar
 TICKS        = 5                ; a video frame: the four interrupts of its zones and the blank
+LAST_TICK    = 12               ; the horizon of the third video frame, 12,900 cycles to go
 CROWD        = 3                ; things in view that need a tick's time more
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUCTRL_OFF  = %00100000        ; with 8x8 ones the MMC5 forgets which tile banks came last

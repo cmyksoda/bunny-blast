@@ -141,7 +141,7 @@ COLUMNS_ODD = * - odds
 .assert COLUMNS_ODD * 2 = COL_LAST - COL_FIRST + 1, error
 
 ; The column `col`, or in a busy view that is running late, the wall of the one to its left with a
-; floor of its own.
+; floor of its own. X = ticks for `late_column`.
 odd_column:
     dec left
     lda ready                   ; the last picture still waits its turn: plenty of time
@@ -171,8 +171,11 @@ late_column:
     ldy col
     lda zbuf-1,y
     sta zbuf,y
+    cpx #LAST_TICK              ; about to miss the video frame: borrow the floor as well
+    ldx #ROWEND
+    bcs :+
     ldx floortop-1,y
-    stx lim
+:   stx lim
     lda copies_lo-ROW0,x
     sta jv
     lda copies_hi-ROW0,x
