@@ -110,6 +110,7 @@ grade:    .res 1
 tile:     .res 1
 tilelow:  .res 1
 exlow:    .res 1
+savex:    .res 1
 hsize:    .res 1        ; hearts: size, place, and height of the middle on screen
 hdx:      .res 1
 hy:       .res 1

@@ -191,7 +191,9 @@ impl Column<'_> {
         let state = |spread: usize, mirrored: bool, at: usize| {
             self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + (at & 255)]
         };
-        let at = state(spreads[0], false, u) << 4 | state(spreads[1], back, v);
+        let a = state(spreads[0], false, u) << 4;
+        // A lamp needs both: without one state the other doesn't matter.
+        let at = if ceil && a == 0 { 0 } else { a | state(spreads[1], back, v) };
         self.put(row, Look::Flat { ceil, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
     }
 

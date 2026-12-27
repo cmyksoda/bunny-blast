@@ -1549,6 +1549,8 @@ wand_tiles:
 
 ; Lists the things in view with their scale and screen column.
 find_things:
+    lda #STEPS_BANK
+    sta $5114
     lda #0
     sta nfound
     ; the view direction, as sizes and signs

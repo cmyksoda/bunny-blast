@@ -15,7 +15,7 @@ sym = {n: a for a, n in syms}
 code = sorted(
     (a, n)
     for a, n in syms
-    if a >= 0x7900 and not re.match(r"(floor|ceil|wallt|wallb|constt|constb)_\d|__|LOCAL|@", n)
+    if (0x7900 <= a < 0x8000 or a >= 0xE000) and not re.match(r"(constt|constb)_\d|__|LOCAL|@", n)
 )
 lua = (
     "SYM={"
@@ -79,6 +79,9 @@ import bisect
 addrs = [a for a, _ in code]
 cuts = [(sym[n], n) for n in ("meet", "meet_home", "enter_cut", "slant_face", "point_side")]
 cut_addrs = [a for a, _ in cuts]
+DRAW = "line rows_below rows_above fill_floor leave_bot fill_ceil leave_top resolve_bot resolve_top edge_rows border const_rows go constt_0_0".split()
+draw = [(0xC000, "?")] + sorted((sym[n], n) for n in DRAW)
+draw_addrs = [a for a, _ in draw]
 total, calls, by = 0, {}, {}
 for l in out.splitlines():
     if not l.startswith("PC"):
@@ -86,11 +89,11 @@ for l in out.splitlines():
     _, pc, cyc, hit = l.split()
     pc, cyc, hit = int(pc), int(float(cyc)), int(hit)
     bank, pc = pc >> 16, pc & 0xFFFF
-    # The cuts' code shares its addresses with the generated code in other banks.
-    here, at = (cuts, cut_addrs) if bank == 0x80 | 91 else (code, addrs)
+    # Banks share these addresses, so each has its own names.
+    here, at = (cuts, cut_addrs) if bank == 0x80 | 91 else (draw, draw_addrs) if bank else (code, addrs)
     name = here[bisect.bisect(at, pc) - 1][1]
-    if 0xC000 <= pc < 0xE000 and here is code:
-        name = "tiles (generated)"
+    if bank >= 0x80 | 96:
+        name = "floors and ceilings"
     if pc < 0x8000:
         name = "rays"
     by[name] = by.get(name, 0) + cyc
@@ -98,7 +101,7 @@ for l in out.splitlines():
         calls[name] = hit
     total += cyc
 print(f"{total / len(poses):.0f} cycles a frame over poses {poses} (interrupts left out)")
-for n, c in sorted(by.items(), key=lambda x: -x[1])[:26]:
+for n, c in sorted(by.items(), key=lambda x: -x[1])[:34]:
     k = calls.get(n)
     print(
         f"{c / len(poses):8.0f} {100 * c / total:5.1f}%  {n}"
