@@ -6,7 +6,7 @@
 
 use crate::{decor, decor::DESIGNS, geom::*, paint, paint::Tile, rom::BANK, vq};
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 /// Walls this tall, seen from this high over their floor, come from the tables.
@@ -214,13 +214,11 @@ pub struct Strips {
 
 /// `uses`: how often a scale, an angle (half a turn), and a column come together. `first_bank`: number
 /// of the first bank of wall tiles by zone.
-pub fn build(uses: &HashMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 4]) -> Strips {
-    // In order: sums of floats must come out the same in every run.
-    let uses: BTreeMap<_, _> = uses.iter().collect();
+pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 4]) -> Strips {
     // The leans seen most; the others are rare enough to take the nearest one of those.
     let mut often: BTreeMap<Lean, f32> = BTreeMap::new();
-    for ((_, a, c), n) in &uses {
-        *often.entry(lean(*a as usize, *c as usize).0).or_default() += **n;
+    for ((_, a, c), n) in uses {
+        *often.entry(lean(*a as usize, *c as usize).0).or_default() += *n;
     }
     let mut list: Vec<Lean> = often.keys().copied().collect();
     list.sort_by(|a, b| often[b].total_cmp(&often[a]).then(a.cmp(b)));
@@ -238,9 +236,9 @@ pub fn build(uses: &HashMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 4
     }
     let near: Vec<u8> = (0..256).map(near_class).collect();
     let mut seen: BTreeMap<Shape, f32> = BTreeMap::new();
-    for ((s, a, c), n) in &uses {
+    for ((s, a, c), n) in uses {
         let l = leans[*a as usize * COLS + *c as usize] >> 1;
-        *seen.entry((near[*s as usize], list[l as usize])).or_default() += **n;
+        *seen.entry((near[*s as usize], list[l as usize])).or_default() += *n;
     }
 
     // The most used shapes for their size

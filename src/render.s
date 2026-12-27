@@ -458,22 +458,13 @@ floor_axes:
     lda fxm
     ldx fym
 @set:
-    pha
-    and #127
-    sta camu
-    pla
     lsr
-    sta camw
+    sta camu
     txa
-    and #127
+    lsr
     sta camq
     eor #127
     sta camq+1
-    txa
-    lsr
-    sta camz
-    eor #127
-    sta camz+1
     rts
 
 .segment "CODE"
@@ -537,8 +528,6 @@ new_octant:
     inx                         ; v runs backward: count it the other way
 :   lda camq,x
     sta camv
-    lda camz,x
-    sta camx
     txa
     ora #$80 | B_STATES
     sta vbank

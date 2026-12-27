@@ -205,17 +205,15 @@ impl Column<'_> {
         let back = oct & 128 != 0;
         let far = |axis: usize| {
             let log = lh as usize + self.th[axis + self.c] as usize;
-            self.t.far[ceil as usize][log + self.t.row_log[r]] as usize
+            self.t.far[log + self.t.row_log[r]] as usize
         };
-        let within = |at: u8| (at >> ceil as u8 & 127) as usize;
+        let within = |at: u8| (at >> 1) as usize;
         let u = within(cu) + far(T_LU);
         let v = within(if back { !cv } else { cv }) + far(T_LV);
         let state = |spread: usize, mirrored: bool, at: usize| {
             self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + at]
         };
-        let a = state(spreads[0], false, u) << 4;
-        // A lamp needs both: without one state the other doesn't matter.
-        let at = if ceil && a == 0 { 0 } else { a | state(spreads[1], back, v) };
+        let at = state(spreads[0], false, u) << 4 | state(spreads[1], back, v);
         self.put(row, Look::Flat { ceil, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
     }
 

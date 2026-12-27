@@ -205,8 +205,10 @@ pub fn edge(kind: usize, dist: usize, rise: usize, y: i32) -> Tile {
 pub const ANGLES: usize = 8;
 /// Rows closer to the horizon are too far away for a pattern.
 pub const PLAIN_ROWS: usize = 3;
-/// Offsets of a line that are told apart; state 0 is "no line near".
-pub const STATES: usize = 16;
+/// Places in the pattern that are told apart along each of its axes
+const STATES: usize = 16;
+/// What repeats, in height units: a cell
+const PERIOD: f64 = 64.0;
 
 /// Everything that decides how a floor or ceiling pattern lies in a tile
 #[derive(Clone, Copy, Debug)]
@@ -226,13 +228,52 @@ pub struct Lay {
     yc: f64,
 }
 
-/// Half the width of what repeats, and its period, in height units: grout lines or lamps.
-fn motif(ceil: bool) -> (f64, f64) {
-    if ceil {
-        (10.5, 64.0)
+/// Checkered floors: squares half a cell wide, with a dark dot where four of them meet
+fn floor_at(u: f64, v: f64) -> Mix {
+    let edge = |p: f64| 16.0 - centered(p, 32.0).abs();
+    let odd = |p: f64| centered(p, PERIOD).abs() > 16.0;
+    if edge(u).max(edge(v)) < 0.9 {
+        solid(3)
+    } else if odd(u) != odd(v) {
+        blend(2, 1, 0.5)
     } else {
-        (1.0, 32.0)
+        solid(2)
     }
+}
+
+/// Ceilings of big panels, each with a lamp in its middle
+fn ceiling_at(u: f64, v: f64) -> Mix {
+    let (a, b) = (centered(u, PERIOD).abs(), centered(v, PERIOD).abs());
+    match 32.0 - a.min(b) {
+        d if d < 9.5 => solid(1),
+        d if d < 11.0 => solid(3),
+        _ if a.min(b) < 0.8 => solid(3),
+        _ => solid(2),
+    }
+}
+
+/// Where along an axis the lines that cross it are
+const FLOOR_LINES: [f64; 2] = [16.0, 48.0];
+const CEILING_LINES: [f64; 3] = [0.0, 22.0, 42.0];
+
+/// The place each state stands for: between lines, and at some distances from each of them. Far away,
+/// where several lines share a tile, just even steps.
+fn places(ceil: bool, len: f64) -> Vec<(f64, bool)> {
+    let reach = 5.0 * len;
+    if len > 2.3 {
+        return (0..STATES).map(|i| (i as f64 * PERIOD / STATES as f64, true)).collect();
+    }
+    let around = |at: f64, n: usize| {
+        (0..n).map(move |i| (at + reach * (2.0 * i as f64 / (n - 1) as f64 - 1.0), true))
+    };
+    let mut list: Vec<(f64, bool)> = if ceil {
+        let [border, near, far] = CEILING_LINES;
+        around(border, 4).chain(around(near, 5)).chain(around(far, 5)).collect()
+    } else {
+        FLOOR_LINES.iter().flat_map(|at| around(*at, 7)).collect()
+    };
+    list.extend(if ceil { [(11.0, false), (32.0, false)] } else { [(0.0, false), (32.0, false)] });
+    list
 }
 
 /// Units per pixel along a line's normal come in classes, so tables can be shared.
@@ -244,20 +285,21 @@ pub fn spread_class(len: f64) -> usize {
     (0..SPREADS).min_by(|&a, &b| (spread(a) / len).ln().abs().total_cmp(&(spread(b) / len).ln().abs())).unwrap()
 }
 
-/// Pixels between two states
-fn stride(ceil: bool, len: f64) -> f64 {
-    ((motif(ceil).0 / len + 5.7) / 7.0).max(1.0)
-}
-
-/// State of a line family for a position in the pattern
+/// State of a line family for a place in the pattern
 pub fn state(ceil: bool, class: usize, units: f64) -> usize {
     let len = spread(class);
-    let k = (-centered(units, motif(ceil).1) / len / stride(ceil, len)).round();
-    if k.abs() > 7.0 {
-        0
+    let lines: &[f64] = if ceil { &CEILING_LINES } else { &FLOOR_LINES };
+    let away = lines.iter().map(|at| centered(units - at, PERIOD).abs()).fold(PERIOD, f64::min);
+    // Out of reach of all lines, only what is between them matters.
+    let close = len > 2.3 || away < 5.6 * len;
+    let list = places(ceil, len);
+    let fits = |i: &usize| list[*i].1 == close;
+    let far = |i: usize| centered(units - list[i].0, PERIOD).abs().min(if ceil && !close {
+        centered(units + list[i].0, PERIOD).abs()
     } else {
-        (k + 8.0) as usize
-    }
+        PERIOD
+    });
+    (0..STATES).filter(fits).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap()
 }
 
 impl Spot {
@@ -273,13 +315,9 @@ impl Spot {
     }
 
     pub fn tile(&self, lay: &Lay, a: usize, b: usize) -> Tile {
-        let (_, period) = motif(self.ceil);
+        // A state means a place in pixels, so it moves with this spot's own spread.
         let at = |state: usize, axis: usize| {
-            if state == 0 {
-                return period / 2.0;
-            }
-            let len = spread(spread_class(lay.len[axis]));
-            -(state as f64 - 8.0) * stride(self.ceil, len) * lay.len[axis]
+            places(self.ceil, spread(spread_class(lay.len[axis])))[state].0
         };
         let (u0, v0) = (at(a, 0), at(b, 1));
         let z = |y: f64| {
@@ -288,18 +326,12 @@ impl Spot {
         paint(
             |_, y| fog_at(z(y)),
             |x, y| {
-                let u = centered(u0 + lay.n[0].0 * x + lay.n[0].1 * y, period).abs();
-                let v = centered(v0 + lay.n[1].0 * x + lay.n[1].1 * y, period).abs();
+                let u = u0 + lay.n[0].0 * x + lay.n[0].1 * y;
+                let v = v0 + lay.n[1].0 * x + lay.n[1].1 * y;
                 if self.ceil {
-                    match u.max(v) {
-                        d if d < 9.0 => solid(1),
-                        d if d < 10.5 => solid(3),
-                        _ => solid(2),
-                    }
-                } else if u < 0.9 || v < 0.9 || u + v < 6.0 {
-                    solid(1)
+                    ceiling_at(u, v)
                 } else {
-                    solid(2)
+                    floor_at(u, v)
                 }
             },
         )
@@ -311,5 +343,7 @@ pub fn plain(ceil: bool, row: usize, height: f64) -> Tile {
     let z = |y: f64| {
         height * FY / 64.0 / (row as f64 * 8.0 + 4.0 + if ceil { -y } else { y }).max(0.5)
     };
-    paint(|_, y| fog_at(z(y)), |_, _| solid(2))
+    // half of a floor's squares are half white
+    let mix = if ceil { solid(2) } else { blend(2, 1, 0.25) };
+    paint(|_, y| fog_at(z(y)), |_, _| mix)
 }

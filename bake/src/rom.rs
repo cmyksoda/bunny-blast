@@ -2,7 +2,7 @@
 
 use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 pub const BANK: usize = 8192;
@@ -123,7 +123,7 @@ pub fn put_tile(chr: &mut [u8], bank: usize, n: usize, tile: &[u8]) {
     }
 }
 
-type Uses = HashMap<Look, f32>;
+type Uses = BTreeMap<Look, f32>;
 
 /// Views from everywhere in the level, repeatable from run to run
 fn spots(map: &Map) -> Vec<Pose> {
@@ -141,13 +141,14 @@ fn spots(map: &Map) -> Vec<Pose> {
         .collect()
 }
 
-/// Counts whatever `keys` finds in those views, per thousand of them
-fn count<K: Eq + std::hash::Hash + Send>(
+/// Counts whatever `keys` finds in those views, per thousand of them. In order, so that sums of it come
+/// out the same in every run.
+fn count<K: Ord + std::hash::Hash + Send>(
     t: &Tables,
     map: &Map,
     strips: Option<&Strips>,
     keys: impl Fn(&Frame, &mut HashMap<K, f32>) + Sync,
-) -> HashMap<K, f32> {
+) -> BTreeMap<K, f32> {
     let spots = spots(map);
     let mut all = spots
         .par_chunks(64)
@@ -163,7 +164,7 @@ fn count<K: Eq + std::hash::Hash + Send>(
             a
         });
     all.values_mut().for_each(|v| *v *= 1000.0 / spots.len() as f32);
-    all
+    all.into_iter().collect()
 }
 
 /// How often each look shows up
@@ -181,7 +182,7 @@ fn height_classes(map: &Map) -> [[f64; 8]; 2] {
         [10.0, 14.0, 20.0, 28.0, 40.0, 56.0, 80.0, 110.0],
         [10.0, 16.0, 24.0, 36.0, 52.0, 72.0, 96.0, 128.0],
     ]);
-    let mut heights: [HashMap<u32, f32>; 2] = Default::default();
+    let mut heights: [BTreeMap<u32, f32>; 2] = Default::default();
     let seen = count(&rough, map, None, |f, n| {
         for (at, lh) in f.lh.iter().enumerate().filter(|l| *l.1 > 0) {
             *n.entry((at < COLS * ROWS / 2, *lh as u32)).or_default() += 1.0;
@@ -335,11 +336,11 @@ impl Build {
     }
 
     fn flats(&mut self, seen: &Uses) {
-        let mut count: HashMap<usize, f32> = HashMap::new();
+        let mut count: BTreeMap<usize, f32> = BTreeMap::new();
         for (look, n) in seen {
             if let Look::Flat { ceil, angle, row, place, at } = *look {
                 // Bare tiles look right in any group.
-                let n = if at & 15 == 0 || at >> 4 == 0 { n * 0.4 } else { *n };
+                let n = if at & 15 > 13 && at >> 4 > 13 { n * 0.4 } else { *n };
                 let i = flat_index(ceil, angle as usize, row as usize, place as usize);
                 *count.entry(i).or_default() += n;
             }
@@ -369,18 +370,14 @@ impl Build {
                 .map(|s| {
                     let lay = s.lay();
                     let mut f = Vec::new();
-                    let lines = [1, 3, 5, 6, 7, 8, 9, 10, 11, 13, 15];
-                    let corners = [3, 6, 8, 10, 13];
+                    // Along each axis alone, and lamps
+                    for a in (0..16).step_by(2) {
+                        vq::features(&s.tile(&lay, a, 15), &mut f);
+                        vq::features(&s.tile(&lay, 15, a), &mut f);
+                    }
                     if ceil {
-                        for a in corners {
-                            for b in corners {
-                                vq::features(&s.tile(&lay, a, b), &mut f);
-                            }
-                        }
-                    } else {
-                        for a in lines {
-                            vq::features(&s.tile(&lay, a, 0), &mut f);
-                            vq::features(&s.tile(&lay, 0, a), &mut f);
+                        for (a, b) in [(6, 6), (6, 11), (11, 6), (11, 11)] {
+                            vq::features(&s.tile(&lay, a, b), &mut f);
                         }
                     }
                     f

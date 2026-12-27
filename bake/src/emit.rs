@@ -130,7 +130,7 @@ fn flats(rom: &Rom) -> String {
             }
         }
         let _ = writeln!(out, ".assert * = FLATFAR, error");
-        bytes(&mut out, "far", &rom.t.far[ceil as usize]);
+        bytes(&mut out, "far", &rom.t.far);
         out += &flat_code(rom, ceil);
         out += ".endscope\n";
     }
@@ -222,25 +222,14 @@ fn flat_code(rom: &Rom, ceil: bool) -> String {
             }
             let _ = write!(
                 out,
-                "\tldy fplace\n\tlda ftx{r},y\n\tora spal\n\tsta ${ex:04X},x\n\tlda ftu{r},y\n\tsta pu+1\n\tlda ftv{r},y\n\tsta {}+1\n",
-                if ceil { "pv" } else { "pw" }
+                "\tldy fplace\n\tlda ftx{r},y\n\tora spal\n\tsta ${ex:04X},x\n\tlda ftu{r},y\n\tsta pu+1\n\tlda ftv{r},y\n\tsta pw+1\n"
             );
-            if ceil {
-                // Most of a ceiling has no lamp, which one of the two states can tell.
-                let _ = write!(
-                    out,
-                    "{}\tadc camw\n\ttay\n\tlda (pu),y\n\tbeq bare{name}_{r}\n\tsta t0\n{}\tadc camx\n\ttay\n\tlda (pv),y\n\tora t0\nbare{name}_{r}:\n\tsta ${nt:04X},x\n",
-                    far(0, r),
-                    far(1, r)
-                );
-            } else {
-                let _ = write!(
-                    out,
-                    "{}\tadc camv\n\tsta pw\n{}\tadc camu\n\ttay\n\tlda (pu),y\n\tldy #0\n\tora (pw),y\n\tsta ${nt:04X},x\n",
-                    far(1, r),
-                    far(0, r)
-                );
-            }
+            let _ = write!(
+                out,
+                "{}\tadc camv\n\tsta pw\n{}\tadc camu\n\ttay\n\tlda (pu),y\n\tldy #0\n\tora (pw),y\n\tsta ${nt:04X},x\n",
+                far(1, r),
+                far(0, r)
+            );
             out += &done(r);
             // An exit within a branch's reach of three rows
             if early && (r == 4 || r == 7) {
