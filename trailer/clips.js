@@ -24,12 +24,20 @@ const toLedge = [
   [5.2, 18.3],
   [2.4, 18.5],
 ];
+const throughMint = [
+  [5.6, 15.4],
+  [5.5, 13.4],
+  [5.8, 10.8],
+  [5.8, 7.4],
+  [4.6, 6.6],
+];
 
-// Everyone on the way gets some love off camera, so nobody stands in the picture.
+// Everyone on the way gets some love off camera, so nobody stands in the picture. All but the last one: the
+// game ends when they're all happy.
 function befriend(p, ...way) {
   for (const stop of way) {
     p.go(stop);
-    p.clear(6);
+    for (let calm = 0; calm < 2 && p.imps().length > 1; ) calm = p.love(6) ? 0 : calm + 1;
   }
 }
 const back = (way) => way.map(([x, y]) => [x, y]).reverse();
@@ -59,20 +67,19 @@ module.exports = {
     p.face(0, 0, 3);
     p.run(30);
     p.shoot(name);
-    p.go(...alongHall, ...roundBend);
-    p.run(260);
+    p.go(...alongHall, ...roundBend, [19.4, 10.8]);
+    p.run(200);
     await p.cut();
   },
-  // The pool, the passage, and up on the ledge
+  // The pool, up on the ledge and down again, and out through the mint room's low passage
   async all(p, name) {
-    befriend(p, ...alongHall, ...roundBend, ...throughPool, ...toLedge);
-    p.go(...back(toLedge), ...back(throughPool), [19.4, 10.6]);
+    befriend(p, ...alongHall, ...roundBend, ...throughPool, ...toLedge, ...throughMint);
+    p.go(...back(throughMint), ...back(toLedge), ...back(throughPool), [19.4, 10.6]);
     p.face(64, 0, 3);
     p.run(120);
     p.shoot(name);
-    p.go(...throughPool, ...toLedge);
-    p.face(0);
-    p.run(360);
+    p.go(...throughPool, ...toLedge, ...throughMint, [4.5, 3.2], [7, 2.5]);
+    p.run(20);
     await p.cut();
   },
 };
