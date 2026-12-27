@@ -123,7 +123,8 @@ wstyle:   .res 1
 wfloor:   .res 1        ; palettes beside it, the way the tables keep them
 wceil:    .res 1
 wown:     .res 1        ; and its own
-wabove:   .res 1        ; what its upper half has beside it
+wabove:   .res 1        ; what its upper half has beside it, and its lower one
+wbelow:   .res 1
 flip:     .res 1        ; turns those back, and picks the mirrored tiles
 place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
@@ -210,6 +211,5 @@ done:     .res 32       ; nonzero: this odd column is drawn already
 exact:    .res 32       ; nonzero: nothing borrowed in this column
 pose:     .res 6        ; camera of the last picture: px to eye
 posed:    .res 1        ; nonzero while nothing else in view has moved since
-marks:    .res 32       ; nonzero: this column's wall shouldn't be there twice
 nsec:     .res 1
 frames:   .res 2

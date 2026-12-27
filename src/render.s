@@ -15,6 +15,15 @@ DISTS      = 7                  ; edges come in this many distances
 FLATFAR    = $C000 + 21 * 256   ; in every view angle's bank, after its other tables
 FLATCODE   = FLATFAR + FAR_LOGS
 
+; What odd columns need to know about the walls beside them. Each row of tiles leaves most of its page free.
+colnew     = $6040              ; 0: nothing is in front of it, or it isn't one of the tables'
+colhi      = $6060              ; its `wdp`
+collo      = $6080
+colplace   = $60A0
+colfrom    = $60C0              ; rows that show it
+colto      = $60E0
+colabove   = $6140              ; and what the tiles at its ends have beside them
+colbelow   = $6160
 MAPN = $7400                    ; cells, row by row
 MAPT = MAPN + 576               ; the same cells, column by column
 
@@ -84,6 +93,8 @@ render_frame:
     dex
     bpl :-
     stx posed
+    inx
+    stx colnew+COL_LAST+1       ; nothing to borrow there
     ; Every other column first, and those between two that show the same wall
     lda #COLUMNS_ODD
     sta left
@@ -101,8 +112,7 @@ render_frame:
     lda col
     cmp #COL_FIRST
     bcs @even
-    ; Then the ones where a borrowed wall would show: next to a seam, a stripe's edge or a heart, or
-    ; between walls that aren't equally far away.
+    ; Then the ones between two different walls. A column of the same wall can be borrowed.
     lda #0
     sta nflat
     ldx #COLUMNS_ODD-1
@@ -111,17 +121,13 @@ render_frame:
     ldy odds,x
     lda done,y
     bne @drawn
-    lda marks-1,y
-    ora marks+1,y
-    bne @steep
-    lda zbuf+1,y
-    sec
-    sbc zbuf-1,y
-    bcs :+
-    eor #$FF
-    adc #1
-:   cmp #STEEP
-    bcs @steep
+    lda colnew-1,y
+    beq @alone
+    cmp colnew+1,y
+    bne @alone
+    lda colhi-1,y
+    cmp colhi+1,y
+    bne @alone
     ldx nflat                   ; the others can wait
     tya
     sta flats,x
@@ -131,7 +137,7 @@ render_frame:
     lda #0
     sta done,y
     beq @next
-@steep:
+@alone:
     sty col
     jsr odd_column
 @next:
@@ -179,7 +185,6 @@ still_view:
 @out:
     rts
 
-STEEP = 4                       ; difference in scale, about 6% of the distance
 ; From the left and right edges inward. The last one is drawn first.
 odds:
     .byte 3, 29, 5, 27, 7, 25, 9, 23, 11, 21, 13, 19, 15, 17
@@ -214,6 +219,7 @@ odd_column:
     jmp column
 
 late_column:
+    stx idx
     ldy col
     lda #0
     sta exact,y
@@ -230,7 +236,12 @@ late_column:
     sta jv+1
     ldx col
     jsr @copy
-    ldx lim
+    ldx idx
+    lda left
+    cmp rush,x
+    bcs :+
+    jsr halfway_wall
+:   ldx lim
     cpx #ROWEND
     bcs @done
     lda thbank
@@ -291,6 +302,59 @@ late_column:
 @copy:
     jmp (jv)
 @done:
+    rts
+
+; Where the columns on both sides show the same wall behind other things, only those things are borrowed:
+; the wall is what lies halfway between them.
+halfway_wall:
+    ldy col
+    ldx colnew-1,y
+    beq @no
+    txa
+    cmp colnew+1,y
+    bne @no
+    lda colhi-1,y
+    cmp colhi+1,y
+    bne @no
+    sta wdp+1
+    lda collo-1,y
+    cmp collo+1,y
+    bne @no
+    sta wdp
+    lda zbuf-1,y
+    sec
+    sbc zbuf+1,y
+    clc
+    adc #SMOOTH
+    cmp #2*SMOOTH+1
+    bcs @no
+    lda zbuf-1,y
+    adc zbuf+1,y                ; carry is clear
+    ror
+    sta s
+    sta zbuf,y
+    lda colplace+1,y
+    sec
+    sbc colplace-1,y
+    lsr
+    clc
+    adc colplace-1,y
+    sta uu
+    lda rpat,x
+    sta wstyle
+    stx new
+    lda colabove-1,y
+    sta wabove
+    lda colbelow-1,y
+    sta wbelow
+    lda colfrom-1,y
+    sta toprow
+    lda colto-1,y
+    sta botend
+    CODEBANK STRIPS_BANK
+    jsr strip_part
+    CODEBANK DRAW_BANK
+@no:
     rts
 
 .segment "STRIPS"               ; there is room
@@ -546,7 +610,7 @@ column:
     sta topy
     sta bopen
     sta topen
-    sta marks,y
+    sta colnew,y
     ldx home
     lda full,x
     eor #FULL
@@ -1336,9 +1400,6 @@ maybe_whole:
     lda #$FF
     sta wcol
     jsr new_strip
-    ldx col
-    lda #1
-    sta marks,x
     CODEBANK STRIPS_BANK
     jmp strip_if_whole
 single_wall:
@@ -1724,9 +1785,6 @@ new_strip:
     rts
 
 to_strip:
-    ldx col
-    lda #1
-    sta marks,x
     CODEBANK STRIPS_BANK
     jmp strip_wall
 
@@ -2014,6 +2072,8 @@ roofed_wall:
     sta tile
     lda wceil
     sta wabove
+    lda wown
+    sta wbelow
     CODEBANK STRIPS_BANK
     jsr strip_part
     CODEBANK DRAW_BANK
@@ -2077,6 +2137,7 @@ wall_parts:
     sta tile
     lda wown
     sta wabove
+    sta wbelow
     CODEBANK STRIPS_BANK
     jsr strip_part
     CODEBANK DRAW_BANK
@@ -2102,9 +2163,6 @@ below_strip:
     lda tile
     jsr const_rows
 @done:
-    ldx col
-    lda #1
-    sta marks,x
     sec
     rts
 

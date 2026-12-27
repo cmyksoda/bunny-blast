@@ -67,6 +67,18 @@ both:
     tax
 .endmacro
 
+; For the columns beside this one. X = col
+.macro REMEMBER
+    lda new
+    sta colnew,x
+    lda wdp+1
+    sta colhi,x
+    lda wdp
+    sta collo,x
+    lda uu
+    sta colplace,x
+.endmacro
+
 ; A whole one, then the floor before it and the ceiling
 strip_wall:
     FIND_STRIP
@@ -179,6 +191,15 @@ strip_part:
     lda part_hi-ROW0,y
     sta jv+1
     ldx col
+    tya
+    sta colfrom,x
+    lda rto
+    sta colto,x
+    lda wabove
+    sta colabove,x
+    lda wbelow
+    sta colbelow,x
+    REMEMBER
     jmp (jv)
 
 ; One row after the other, until rto. All of a tile is wall here, also of those that show more of a ceiling
@@ -203,7 +224,7 @@ strip_part:
     .if ROW0 + r < ROWMID
     ora wabove
     .else
-    ora wown
+    ora wbelow
     .endif
 :   eor flip
     sta 256*(ROW0 + r) + 32,x
@@ -266,6 +287,16 @@ strip_flats:
 ; The same where floors or ceilings change color on the way: their lines still wait.
 strip_lines:
     CODEBANK DRAW_BANK
+    ldx col
+    lda rend
+    sta colfrom,x
+    lda lim
+    sta colto,x
+    lda wceil
+    sta colabove,x
+    lda wfloor
+    sta colbelow,x
+    REMEMBER
     lda toprow
     pha
     lda rend

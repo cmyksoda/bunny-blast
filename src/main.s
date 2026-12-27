@@ -365,6 +365,10 @@ zone_lines:
 hurry:
     .res 9, 255
     .byte 12, 6, 0, 0, 0, 255
+; With fewer than this, time for a wall of its own at least
+rush:
+    .res 10, 255
+    .byte 10, 5, 0, 0, 255
 
 irq_wait:
     inc ticks
