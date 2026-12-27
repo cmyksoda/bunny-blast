@@ -4,7 +4,7 @@
 import os, re, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 poses = [int(a) for a in sys.argv[1:]] or [0, 2, 5, 6]
 want = [l.split(" ", 6) for l in open(f"{build}/expect.txt")]
 syms = [

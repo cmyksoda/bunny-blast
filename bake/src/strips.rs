@@ -1,221 +1,460 @@
 //! Walls looked up a whole column of tiles at a time, by rounded distance, slope, and place.
+//!
+//! A shape is one way a wall can pass through a column. The cartridge holds the shapes seen most; the
+//! others borrow the nearest one. Walls that fall to the left are mirror images of those that fall to
+//! the right, so only one side is kept, and just half of a cell for walls seen straight on.
 
-use crate::{geom::*, map::Map, rom::*, sim::*};
-use std::collections::HashMap;
+use crate::{decor, decor::DESIGNS, geom::*, paint, paint::Tile, rom::BANK, vq};
+use rayon::prelude::*;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write;
 
 /// Walls this tall, seen from this high over their floor, come from the tables.
 pub const TALL: i32 = 96;
 pub const EYE: i32 = 41;
-pub const DESIGNS: usize = 2;
 
-/// Distances to an octave, and rounding of slope, of width, and of the place in pixels
-const S: f64 = 16.0;
-const K: f64 = 0.6;
-const DU: f64 = 0.35;
-const U: f64 = 2.0;
+/// Steps of distance between the horizon and a ceiling that just fits the view; nearer walls, which
+/// take more room, get fewer. Then rounding of slope, of width, and of the place in pixels.
+const NEAR: f64 = 50.0;
+const FITS: f64 = 1.5;
+const NEARER: f64 = 0.8;
+const SLOPE: f64 = 0.8;
+const WIDTH: f64 = 0.5;
+const PLACE: f64 = 1.5;
 /// Places along a cell that are told apart. From 8 on, every eighth of the cell starts with one.
-const PLACES: [usize; 7] = [1, 2, 4, 8, 16, 24, 32];
-/// Distances in a page of the map to shapes
-const NEAR: usize = 85;
-/// The farthest one, as a power of two in cells
-const FARTHEST: f64 = 3.5;
+const PLACES: [usize; 8] = [1, 2, 4, 8, 16, 24, 32, 40];
+/// Leans the map to shapes has room for, two pages each
+pub const LEANS: usize = 48;
+/// Distances in a lean's pages
+pub const DISTANCES: usize = 128;
 
-/// How the view meets a wall: slope and width class
-type Lean = (i8, i8);
+/// Banks of tiles a zone has for walls. Those with odd numbers mirror the ones before them.
+pub const TILE_BANKS: usize = 32;
+/// Parts of a cell with palettes and tile banks of their own: beside the picture, its sides, its middle
+const PARTS: usize = 3;
+/// Before a shape's tables: places, bytes a place takes, its span * DESIGNS, where each part starts
+const HEAD: usize = 3 + PARTS;
+/// Palette of tiles that show more of the floor or ceiling than of the wall. No design uses that one.
+pub const BESIDE: u8 = 2;
+/// Turns it into 3, which one compare can tell from the others.
+pub const PALETTE_FLIP: u8 = 1 << 6;
+
+/// How a wall meets the view: slope and width class. Slopes are never negative.
+type Lean = (u8, i8);
 type Shape = (u8, Lean);
 
 fn bend(k: f64) -> f64 {
     (1.0 + k * k * 0.6).sqrt().ln() + k * 0.6
 }
+
 fn unbend(v: f64) -> f64 {
     let (mut lo, mut hi) = (0.0, 60.0);
     for _ in 0..40 {
         let mid: f64 = (lo + hi) / 2.0;
-        if bend(mid) < v {
-            lo = mid
-        } else {
-            hi = mid
-        }
+        *(if bend(mid) < v { &mut lo } else { &mut hi }) = mid;
     }
     lo
 }
 
-fn lean(angle: usize, col: usize) -> Lean {
+/// The lean of walls along y in a column of the view, and whether they fall to the other side
+fn lean(angle: usize, col: usize) -> (Lean, bool) {
     let k = col_dir(angle as u8, col).kx;
     let wide = ((1.0 - k * col_t(col)).powi(2) + k * k).sqrt();
-    let slope = (bend(k.abs()) / K).round().min(60.0) * k.signum();
-    (slope as i8, (wide.ln() / DU).round().clamp(-30.0, 60.0) as i8)
+    let slope = (bend(k.abs()) / SLOPE).round() as u8;
+    ((slope, (wide.ln() / WIDTH).round() as i8), k < 0.0)
 }
+
 fn slope(l: Lean) -> f64 {
-    unbend(l.0.unsigned_abs() as f64 * K) * l.0.signum() as f64
+    unbend(l.0 as f64 * SLOPE)
 }
 
-/// Class of a distance by scale
 fn near_class(s: usize) -> u8 {
-    ((-z_of_s(s as f64).log2() + FARTHEST) * S).round().clamp(0.0, NEAR as f64 - 1.0) as u8
-}
-fn distance(near: u8) -> f64 {
-    2f64.powf(FARTHEST - near as f64 / S)
+    let q = FITS / z_of_s(s as f64);
+    let steps = NEAR * if q < 1.0 { q } else { 1.0 + NEARER * q.ln() };
+    steps.round().clamp(1.0, DISTANCES as f64 - 1.0) as u8
 }
 
-fn places(s: &Shape) -> usize {
-    let wide = distance(s.0) * 0.5 * (s.1 .1 as f64 * DU).exp();
-    let want = 64.0 / wide / U;
-    *PLACES.iter().min_by(|a, b| (**a as f64 / want).ln().abs().total_cmp(&(**b as f64 / want).ln().abs())).unwrap()
+fn distance(near: u8) -> f64 {
+    let q = near as f64 / NEAR;
+    FITS / if q < 1.0 { q } else { ((q - 1.0) / NEARER).exp() }
 }
+
+/// How different two shapes look, in square pixels or so
+fn apart(a: Shape, b: Shape) -> f64 {
+    let spot = |s: Shape| [83.0 * s.0 as f64 / NEAR, 1.7 * slope(s.1), 4.0 * s.1 .1 as f64 * WIDTH];
+    spot(a).iter().zip(spot(b)).map(|(a, b)| (a - b).powi(2)).sum()
+}
+
+/// Height units a pixel takes along the wall
+fn width(s: Shape) -> f64 {
+    distance(s.0) * 64.0 / FX * (s.1 .1 as f64 * WIDTH).exp()
+}
+
+fn places(s: Shape) -> usize {
+    let want = 64.0 / width(s) / PLACE;
+    let far = |n: usize| (n as f64 / want).ln().abs();
+    *PLACES.iter().min_by(|a, b| far(**a).total_cmp(&far(**b))).unwrap()
+}
+
+/// Those in the tables
+fn stored(s: Shape) -> usize {
+    if s.1 .0 == 0 {
+        places(s).div_ceil(2)
+    } else {
+        places(s)
+    }
+}
+
+fn parts(s: Shape) -> usize {
+    if places(s) < 8 {
+        1
+    } else {
+        PARTS
+    }
+}
+
+/// Part of a cell by eighths
+const PART: [usize; 8] = [0, 1, 1, 2, 2, 1, 1, 0];
+
+type Span = (usize, usize, usize);
 
 /// First row of a shape's wall, and the one after its last
-fn rows(s: &Shape) -> (usize, usize) {
-    let px = FY / 64.0 / distance(s.0) * (1.0 + slope(s.1).abs() * 4.0 / FX);
-    let top = ((HORIZON as f64 - (TALL - EYE) as f64 * px) / 8.0).floor().max(0.0);
-    let bot = ((HORIZON as f64 + EYE as f64 * px) / 8.0).ceil().min(ROWS as f64);
-    (top as usize, bot as usize)
+fn rows(s: Shape) -> (usize, usize) {
+    let px = FY / 64.0 / distance(s.0) * (1.0 + slope(s.1) * 4.0 / FX);
+    let row = |y: f64| (HORIZON as f64 + y) / 8.0;
+    let top = row(-(TALL - EYE) as f64 * px).floor().max(0.0);
+    (top as usize, row(EYE as f64 * px).ceil().min(ROWS as f64) as usize)
 }
 
+/// One tile of a shape, and its palette
+fn tile(s: Shape, design: usize, row: usize, place: usize) -> (Tile, u8) {
+    const N: usize = 4;
+    let (z0, k, wide) = (distance(s.0), slope(s.1), width(s));
+    let middle = (place as f64 + 0.5) * 64.0 / places(s) as f64;
+    let mut mix = [([0.0f64; 4], 0.0f64); 64];
+    // What counts is whose own color shows more: white is in every palette.
+    let (mut own, mut beside) = ([0.0f64; 4], 0.0);
+    for i in 0..64 * N * N {
+        let (at, q) = (i / (N * N), i % (N * N));
+        let x = (at % 8) as f64 + ((q % N) as f64 + 0.5) / N as f64 - 4.0;
+        let y = (row * 8 + at / 8) as f64 + ((q / N) as f64 + 0.5) / N as f64 - HORIZON as f64;
+        let g = (1.0 + k * x / FX).max(0.05);
+        let z = z0 / g;
+        let px = FY / 64.0 / z;
+        let v = EYE as f64 - y / px;
+        let over = TALL as f64 - v;
+        let m = if v < 0.0 || over < 0.0 {
+            beside += 1.0;
+            paint::solid(2)
+        } else {
+            let (m, pal) = decor::wall(design, middle + wide * x / g, v, TALL as f64);
+            own[pal as usize] += if m[2] + m[3] > 0.0 { 1.0 } else { 0.1 };
+            if v.min(over) * px < 0.7 {
+                paint::solid(3)
+            } else {
+                m
+            }
+        };
+        for (sum, v) in mix[at].0.iter_mut().zip(m) {
+            *sum += v / (N * N) as f64;
+        }
+        mix[at].1 += paint::fog_at(z) / (N * N) as f64;
+    }
+    let mut out = [0; 64];
+    for (i, (m, fog)) in mix.iter().enumerate() {
+        out[i] = paint::pick(*m, *fog, i % 8, i / 8);
+    }
+    if beside > own.iter().sum::<f64>() {
+        return (out, BESIDE);
+    }
+    (out, (0..4).max_by(|&a, &b| own[a].total_cmp(&own[b])).unwrap() as u8)
+}
+
+fn mirror(t: &Tile) -> Tile {
+    std::array::from_fn(|i| t[i / 8 * 8 + 7 - i % 8])
+}
+
+/// Where a column's tiles, and their palettes and banks, are in the data
+#[derive(Clone, Copy)]
+pub struct Found {
+    pub span: (usize, usize),
+    tiles: usize,
+    looks: usize,
+    /// How far on the first and the other rows are, for this design
+    upper: usize,
+    pub flip: bool,
+}
+
+impl Found {
+    /// Places of a row's tile and look
+    pub fn row(&self, row: usize) -> (usize, usize) {
+        let i = row - self.span.0;
+        (self.tiles + i + if row < ROWS / 2 { self.upper } else { 0 }, self.looks + i)
+    }
+}
+
+#[derive(Default)]
 pub struct Strips {
-    /// By angle (half a turn) and column
+    /// By angle (half a turn) and column: lean * 2, and whether it falls the other way
     pub leans: Vec<u8>,
     pub near: Vec<u8>,
-    /// Pages of the map to shapes, by lean
-    pub map: Vec<u8>,
+    /// By lean and distance: where the shape's data is
+    pub shapes: Vec<Vec<usize>>,
+    /// A bank's worth of data at a time, no shape split
     pub data: Vec<u8>,
-    /// Row ranges
-    pub spans: Vec<(usize, usize)>,
+    /// By zone, the banks for walls that aren't mirrored
+    pub tiles: Vec<Vec<Tile>>,
+    /// First row, the one after the last, and parts; and which rows may show more floor or ceiling than wall
+    pub spans: Vec<Span>,
+    pub edges: Vec<Vec<bool>>,
+    /// Leans of walls seen straight on
+    pub straight: Vec<bool>,
     pub report: String,
 }
 
-/// In a shape's data: places, bytes a place takes, its span * DESIGNS, where the palettes and banks
-/// start for each of three parts of a cell
-const HEAD: usize = 6;
-
-pub fn build(map: &Map, views: impl Fn(&mut dyn FnMut(&Frame, Pose))) -> Strips {
-    let _ = map;
-    let mut list: Vec<Lean> = Vec::new();
-    let mut leans = vec![0u8; 128 * 32];
+/// `uses`: how often a scale, an angle (half a turn), and a column come together. `first_bank`: number
+/// of the first bank of wall tiles by zone.
+pub fn build(uses: &HashMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 4]) -> Strips {
+    // In order: sums of floats must come out the same in every run.
+    let uses: BTreeMap<_, _> = uses.iter().collect();
+    // The leans seen most; the others are rare enough to take the nearest one of those.
+    let mut often: BTreeMap<Lean, f32> = BTreeMap::new();
+    for ((_, a, c), n) in &uses {
+        *often.entry(lean(*a as usize, *c as usize).0).or_default() += **n;
+    }
+    let mut list: Vec<Lean> = often.keys().copied().collect();
+    list.sort_by(|a, b| often[b].total_cmp(&often[a]).then(a.cmp(b)));
+    let all = list.len();
+    list.truncate(LEANS);
+    let mut leans = vec![0u8; 128 * COLS];
     for a in 0..128 {
         for c in VIEW {
-            let l = lean(a, c);
-            let n = list.iter().position(|o| *o == l).unwrap_or(list.len());
-            if n == list.len() {
-                list.push(l);
-            }
-            leans[a * 32 + c] = n as u8;
+            let (l, other) = lean(a, c);
+            let far = |o: Lean| apart((0, l), (0, o));
+            let alike = (0..list.len()).filter(|n| (list[*n].0 == 0) == (l.0 == 0));
+            let n = alike.min_by(|a, b| far(list[*a]).total_cmp(&far(list[*b]))).expect("a lean of both kinds");
+            leans[a * COLS + c] = (n as u8) << 1 | (other && l.0 > 0) as u8;
         }
     }
     let near: Vec<u8> = (0..256).map(near_class).collect();
-    let mut uses: HashMap<(u8, u8), u32> = HashMap::new();
-    let (mut all, mut walls) = (0, 0);
-    views(&mut |f: &Frame, p: Pose| {
-        for c in VIEW {
-            all += 1;
-            if let Some((s, y_face)) = f.strip[c] {
-                walls += 1;
-                let turn = p.theta as usize + if y_face { 192 } else { 0 } & 127;
-                *uses.entry((near[s as usize], leans[(turn & 127) * 32 + c])).or_default() += 1;
-            }
-        }
-    });
-    let shape = |k: &(u8, u8)| (k.0, list[k.1 as usize]);
-    let size = |s: &Shape| {
-        let (a, b) = rows(s);
-        let up = 10 - a.min(10);
-        HEAD + 3 * DESIGNS * (b - a) + places(s) * (up * DESIGNS + b - a - up)
-    };
-    let mut order: Vec<_> = uses.iter().map(|(k, n)| (*n as f64 / size(&shape(k)) as f64, *k)).collect();
-    order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let banks = B_STRIPS_END - B_STRIPS;
-    let mut used = vec![0usize; banks];
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    let mut data = vec![0u8; banks * BANK];
-    let mut kept: Vec<((u8, u8), usize)> = Vec::new();
-    let mut direct = 0;
-    for (_, k) in &order {
-        let s = shape(k);
-        let Some(bank) = (0..banks).find(|b| used[*b] + size(&s) <= BANK) else { continue };
-        let at = bank * BANK + used[bank];
-        used[bank] += size(&s);
-        direct += uses[k];
-        kept.push((*k, at));
-        let span = rows(&s);
-        let n = spans.iter().position(|o| *o == span).unwrap_or(spans.len());
-        if n == spans.len() {
-            spans.push(span);
-        }
-        let (tall, up) = (span.1 - span.0, 10 - span.0.min(10));
-        let stride = up * DESIGNS + tall - up;
-        let looks = HEAD + places(&s) * stride;
-        data[at..at + 3].copy_from_slice(&[places(&s) as u8, stride as u8, (n * DESIGNS) as u8]);
-        let _ = looks;
-        for part in 0..3 {
-            data[at + 3 + part] = (part * tall * DESIGNS) as u8;
-        }
-        // Stand-ins: tiles by place, so the picture shows what was looked up
-        for v in &mut data[at + HEAD..at + HEAD + 3 * DESIGNS * tall] {
-            *v = (crate::rom::C_WALL as u8 + W_BOARDS) | 1 << 6;
-        }
-        for u in 0..places(&s) {
-            let from = at + HEAD + 3 * DESIGNS * tall + u * stride;
-            for v in &mut data[from..from + stride] {
-                *v = (u * 8 / places(&s) % 8 + 1) as u8;
-            }
-        }
+    let mut seen: BTreeMap<Shape, f32> = BTreeMap::new();
+    for ((s, a, c), n) in &uses {
+        let l = leans[*a as usize * COLS + *c as usize] >> 1;
+        *seen.entry((near[*s as usize], list[l as usize])).or_default() += **n;
     }
-    let spot = |s: &Shape| [38.0 * s.0 as f64 / S, 1.7 * slope(s.1), 4.0 * s.1 .1 as f64 * DU];
-    let mut pages = vec![0u8; list.len() * 256];
-    for (l, page) in pages.chunks_mut(256).enumerate() {
-        for d in 0..NEAR {
-            let want = spot(&(d as u8, list[l]));
-            let far = |k: &(u8, u8)| -> f64 { spot(&shape(k)).iter().zip(want).map(|(a, b)| (a - b).powi(2)).sum() };
-            let at = kept.iter().min_by(|a, b| far(&a.0).total_cmp(&far(&b.0))).unwrap().1;
-            page[d] = (at % BANK) as u8;
-            page[NEAR + d] = (at % BANK >> 8) as u8 + 0xA0;
-            page[NEAR * 2 + d] = (B_STRIPS + at / BANK) as u8 | 0x80;
-        }
-    }
-    let report = format!(
-        "strips: {} leans, {} of {} shapes kept, {:.0}% of the columns that use them find their own; {:.0}% of all columns; {} spans",
-        list.len(),
-        kept.len(),
-        uses.len(),
-        100.0 * direct as f64 / walls as f64,
-        100.0 * walls as f64 / all as f64,
-        spans.len()
-    );
-    Strips { leans, near, map: pages, data, spans, report }
-}
 
-/// The code that copies a column, for each span and design
-pub fn code(s: &Strips) -> String {
-    use std::fmt::Write;
-    let mut out = String::from("; Generated by bake. Do not edit.\n");
-    let mut names = Vec::new();
-    for (n, &(a, b)) in s.spans.iter().enumerate() {
-        let (tall, up) = (b - a, 10 - a.min(10));
-        for d in 0..DESIGNS {
-            let name = format!("strip_{n}_{d}");
-            let _ = writeln!(out, "{name}:");
-            for i in 0..tall {
-                let row = ROW0 * 256 + (a + i) * 256;
-                // A place holds the first design's upper rows, the lower ones, then the other's upper ones.
-                let tile = HEAD + 3 * DESIGNS * tall + if d > 0 && i < up { tall + i } else { i };
-                let look = HEAD + d * tall + i;
-                let _ = writeln!(
-                    out,
-                    "\tldy #{tile}\n\tlda (tp),y\n\tsta ${row:04X},x\n\tldy #{look}\n\tlda (ap),y\n\tsta ${:04X},x",
-                    row + 32
-                );
-            }
-            let _ = writeln!(out, "\tjmp strip_flats");
-            names.push((name, a, b));
+    // The most used shapes for their size
+    let size = |s: Shape| {
+        let (a, b) = rows(s);
+        HEAD + parts(s) * DESIGNS * (b - a) + stored(s) * (b - a + (DESIGNS - 1) * (ROWS / 2 - a))
+    };
+    let mut order: Vec<(f32, Shape)> = seen.iter().map(|(s, n)| (n / size(*s) as f32, *s)).collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut used = vec![0usize; banks];
+    let mut kept: Vec<(Shape, usize)> = Vec::new();
+    for (_, s) in order {
+        if let Some(b) = (0..banks).find(|b| used[*b] + size(s) <= BANK) {
+            kept.push((s, b * BANK + used[b]));
+            used[b] += size(s);
         }
     }
-    for (label, f) in [
-        ("strip_lo", &(|n: &(String, usize, usize)| format!("<{}", n.0)) as &dyn Fn(&(String, usize, usize)) -> String),
-        ("strip_hi", &|n| format!(">{}", n.0)),
-        ("strip_top", &|n| format!("{}", ROW0 + n.1)),
-        ("strip_end", &|n| format!("{}", ROW0 + n.2)),
-    ] {
-        let _ = writeln!(out, "{label}:\n\t.byte {}", names.iter().map(f).collect::<Vec<_>>().join(","));
+    let nearest = |s: Shape| {
+        let far = |o: Shape| apart(s, o);
+        // Straight ones only have half of a cell.
+        let alike = kept.iter().filter(|o| (o.0 .1 .0 == 0) == (s.1 .0 == 0));
+        *alike.min_by(|a, b| far(a.0).total_cmp(&far(b.0))).expect("a shape of both kinds")
+    };
+    let shapes: Vec<Vec<usize>> = list
+        .iter()
+        .map(|l| (0..DISTANCES).map(|d| nearest((d.max(1) as u8, *l)).1).collect())
+        .collect();
+    let mut weight: BTreeMap<Shape, f32> = BTreeMap::new();
+    let mut own = 0.0;
+    for (s, n) in &seen {
+        let k = nearest(*s).0;
+        *weight.entry(k).or_default() += n;
+        own += if k == *s { *n } else { 0.0 };
+    }
+
+    let mut out = Strips {
+        leans,
+        near,
+        shapes,
+        data: vec![0; banks * BANK],
+        tiles: Vec::new(),
+        spans: Vec::new(),
+        edges: Vec::new(),
+        straight: list.iter().map(|l| l.0 == 0).collect(),
+        report: format!(
+            "strips: {} of {all} leans, {} of {} shapes in {} KB, {:.0}% of wall columns find their own\n",
+            list.len(),
+            kept.len(),
+            seen.len(),
+            used.iter().sum::<usize>() / 1024,
+            100.0 * own / seen.values().sum::<f32>()
+        ),
+    };
+    for (s, at) in &kept {
+        let (top, end) = rows(*s);
+        let span = (top, end, parts(*s));
+        let n = out.spans.iter().position(|o| *o == span).unwrap_or(out.spans.len());
+        if n == out.spans.len() {
+            out.spans.push(span);
+            out.edges.push(vec![false; end - top]);
+        }
+        let tall = end - top;
+        out.data[*at] = places(*s) as u8;
+        out.data[at + 1] = (tall + (DESIGNS - 1) * (ROWS / 2 - top)) as u8;
+        out.data[at + 2] = (n * DESIGNS) as u8;
+        for part in 0..PARTS {
+            out.data[at + 3 + part] = (part.min(parts(*s) - 1) * DESIGNS * tall) as u8;
+        }
+    }
+    for zone in 0..4 {
+        out.zone(zone, &kept, &weight, first_bank[zone]);
     }
     out
+}
+
+/// Tiles that must share a bank: a row of a shape in one part of a cell
+struct Group {
+    at: usize,
+    shape: Shape,
+    /// None below the horizon, where all designs are alike
+    design: Option<usize>,
+    row: usize,
+    part: usize,
+    tiles: Vec<(usize, Tile)>,
+    pal: u8,
+}
+
+impl Strips {
+    fn zone(&mut self, zone: usize, kept: &[(Shape, usize)], weight: &BTreeMap<Shape, f32>, first_bank: u8) {
+        let groups: Vec<Group> = kept
+            .par_iter()
+            .flat_map_iter(|&(shape, at)| {
+                let span = rows(shape);
+                let mut list = Vec::new();
+                for row in (span.0..span.1).filter(|r| r / (ROWS / 4) == zone) {
+                    let designs = if row < ROWS / 2 { DESIGNS } else { 1 };
+                    for d in 0..designs {
+                        for part in 0..parts(shape) {
+                            let mut pals = [0; 4];
+                            let tiles: Vec<(usize, Tile)> = (0..stored(shape))
+                                .filter(|p| parts(shape) == 1 || PART[p * 8 / places(shape)] == part)
+                                .map(|p| {
+                                    let (t, pal) = tile(shape, d, row, p);
+                                    pals[pal as usize] += 1;
+                                    (p, t)
+                                })
+                                .collect();
+                            let pal = (0..4).max_by_key(|p| pals[*p as usize]).unwrap();
+                            let design = (designs > 1).then_some(d);
+                            if !tiles.is_empty() {
+                                list.push(Group { at, shape, design, row, part, tiles, pal });
+                            }
+                        }
+                    }
+                }
+                list
+            })
+            .collect();
+        let lists: Vec<Vec<Tile>> = groups.iter().map(|g| g.tiles.iter().map(|t| t.1).collect()).collect();
+        let w: Vec<f32> = groups.iter().map(|g| weight[&g.shape].max(0.01) / stored(g.shape) as f32).collect();
+        let (bank, index, tiles, error) = vq::banks_cached(&lists, &w, TILE_BANKS / 2);
+        let _ = writeln!(self.report, "strips {zone}: {} groups, error {error:.2}", groups.len());
+        for ((g, bank), index) in groups.iter().zip(bank).zip(index) {
+            let span = rows(g.shape);
+            let (tall, up, i) = (span.1 - span.0, ROWS / 2 - span.0, g.row - span.0);
+            let head = g.at + HEAD;
+            for d in 0..DESIGNS {
+                if g.design.is_some_and(|o| o != d) {
+                    continue;
+                }
+                // Below the horizon the first design was painted; the other one has its own color there.
+                let pal = if g.design.is_none() && g.pal != BESIDE { decor::own(d) } else { g.pal };
+                self.data[head + (g.part * DESIGNS + d) * tall + i] =
+                    (pal << 6 ^ PALETTE_FLIP) | (first_bank + bank * 2);
+                self.edges[self.data[g.at + 2] as usize / DESIGNS][i] |= pal == BESIDE;
+            }
+            let looks = parts(g.shape) * DESIGNS * tall;
+            let later = if g.design == Some(1) { tall } else { 0 };
+            for ((place, _), n) in g.tiles.iter().zip(index) {
+                self.data[head + looks + place * (tall + (DESIGNS - 1) * up) + later + i] = n;
+            }
+        }
+        self.tiles.push(tiles.concat());
+    }
+
+    /// The column of a wall at scale `s`, `u` along its cell
+    pub fn find(&self, s: u8, angle: u8, col: usize, u: u8, design: usize) -> Found {
+        let lean = self.leans[(angle & 127) as usize * COLS + col];
+        let other = if self.straight[lean as usize >> 1] { u > 127 } else { lean & 1 != 0 };
+        let u = if other { !u } else { u } as usize;
+        let at = self.shapes[lean as usize >> 1][self.near[s as usize] as usize];
+        let head = &self.data[at..at + HEAD];
+        let (top, end, _) = self.spans[head[2] as usize / DESIGNS];
+        let tall = end - top;
+        let place = u * head[0] as usize >> 8;
+        debug_assert!(!self.straight[lean as usize >> 1] || place < (head[0] as usize).div_ceil(2));
+        Found {
+            span: (top, end),
+            tiles: at + head[3 + PARTS - 1] as usize + DESIGNS * tall + HEAD + place * head[1] as usize,
+            looks: at + HEAD + head[3 + PART[u / 32]] as usize + design * tall,
+            upper: if design > 0 { tall } else { 0 },
+            flip: other,
+        }
+    }
+
+    /// The code that copies a column, for each span and design. Banks are mirrored by `flip`, which also
+    /// turns the palettes back.
+    pub fn code(&self, row0: usize) -> String {
+        let mut out = String::from("; Generated by bake. Do not edit.\n");
+        let mut names = Vec::new();
+        for d in 0..DESIGNS {
+            let _ = writeln!(out, ".segment \"COPIES{d}\"");
+            for (n, &(a, b, parts)) in self.spans.iter().enumerate() {
+                let tall = b - a;
+                let _ = writeln!(out, "strip_{n}_{d}:");
+                for i in 0..tall {
+                    let row = (row0 + a + i) * 256;
+                    let upper = a + i < ROWS / 2;
+                    let look = HEAD + d * tall + i;
+                    let tile = HEAD + parts * DESIGNS * tall + i + if d > 0 && upper { tall } else { 0 };
+                    let _ = write!(
+                        out,
+                        "\tldy #{tile}\n\tlda (tp),y\n\tsta ${row:04X},x\n\tldy #{look}\n\tlda (ap),y\n"
+                    );
+                    if self.edges[n][i] {
+                        let pal = if upper { "wceil" } else { "wfloor" };
+                        let _ = write!(out, "\tcmp #$C0\n\tbcc :+\n\tand #$3F\n\tora {pal}\n:\n");
+                    }
+                    let _ = writeln!(out, "\teor flip\n\tsta ${:04X},x", row + 32);
+                }
+                let _ = writeln!(out, "\tjmp strip_flats");
+                names.push((n, format!("strip_{n}_{d}"), row0 + a, row0 + b));
+            }
+        }
+        // By span, then design
+        names.sort_by_key(|n: &(usize, String, usize, usize)| n.0);
+        let mut out = out + ".segment \"STRIPS\"\n";
+        let mut table = |label: &str, f: &dyn Fn(&(usize, String, usize, usize)) -> String| {
+            let _ = writeln!(out, "{label}:\n\t.byte {}", names.iter().map(f).collect::<Vec<_>>().join(","));
+        };
+        table("strip_lo", &|n| format!("<{}", n.1));
+        table("strip_hi", &|n| format!(">{}", n.1));
+        table("strip_top", &|n| n.2.to_string());
+        table("strip_end", &|n| n.3.to_string());
+        out
+    }
+}
+
+/// Mirror images of a bank's tiles, for the bank after it
+pub fn mirrored(tiles: &[Tile]) -> Vec<Tile> {
+    tiles.iter().map(mirror).collect()
+}
+
+/// Where the part a place is in starts, as a place in the head
+pub fn part_of(place: usize) -> u8 {
+    (3 + PART[place / 32]) as u8
 }

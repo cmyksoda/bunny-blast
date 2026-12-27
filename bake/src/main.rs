@@ -1,4 +1,5 @@
 mod art;
+mod decor;
 mod emit;
 mod geom;
 mod map;
@@ -43,7 +44,7 @@ fn sheet(rom: &rom::Rom, map: &map::Map, path: &str, poses: &[Pose], across: usi
     let (sw, sh) = (w * across, h * poses.len().div_ceil(across));
     let mut buf = vec![40u8; sw * sh * 3];
     for (i, p) in poses.iter().enumerate() {
-        let f = sim::render(&rom.t, map, *p);
+        let f = sim::render(&rom.t, map, *p, Some(&rom.strips));
         for at in 0..COLS * ROWS {
             let (r, c) = (at / COLS, at % COLS);
             let (nt, bank) = rom.tile(f.look[at]);
@@ -157,13 +158,15 @@ fn main() {
             x: map.start.0,
             y: map.start.1,
             theta: map.start.2,
-            eye: map.sector(map.sector_at(map.start.0, map.start.1)).floor + 41,
+            eye: map.sector(map.sector_at(map.start.0, map.start.1)).floor + strips::EYE,
         }];
         while poses.len() < n {
             let (x, y) = (rnd(24 * 256) as i32, rnd(24 * 256) as i32);
             let s = map.sector(map.sector_at(x, y));
             if !s.solid && s.lift == 0 {
-                poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + 38 + rnd(7) as i32 });
+                // On steps the eye is on its way to the usual height.
+                let off = if rnd(4) == 0 { rnd(16) as i32 - 8 } else { 0 };
+                poses.push(Pose { x, y, theta: rnd(256) as u8, eye: s.floor + strips::EYE + off });
             }
         }
         poses
@@ -176,7 +179,7 @@ fn main() {
                 .chunks_exact(3)
                 .map(|at| {
                     let (x, y) = ((num(&at[0]) * 256.0) as i32, (num(&at[1]) * 256.0) as i32);
-                    let eye = map.sector(map.sector_at(x, y)).floor + 41;
+                    let eye = map.sector(map.sector_at(x, y)).floor + strips::EYE;
                     Pose { x, y, theta: num(&at[2]) as u8, eye }
                 })
                 .collect();
@@ -201,9 +204,9 @@ fn main() {
                             x: x * 256 + fx,
                             y: y * 256 + fy,
                             theta: (t * 8 + fx % 8) as u8,
-                            eye: s.floor + 38 + t % 7,
+                            eye: s.floor + strips::EYE - if t % 4 == 0 { t / 4 } else { 0 },
                         };
-                        let f = sim::render(&rom.t, &map, pose);
+                        let f = sim::render(&rom.t, &map, pose, Some(&rom.strips));
                         let n = (0..COLS * ROWS)
                             .filter(|i| geom::VIEW.contains(&(i % COLS)) && !f.drawn[*i])
                             .count();
@@ -228,7 +231,7 @@ fn main() {
         "depth" => {
             let mut off = Vec::new();
             for pose in views(400) {
-                let ends = sim::render(&rom.t, &map, pose).ends;
+                let ends = sim::render(&rom.t, &map, pose, Some(&rom.strips)).ends;
                 for c in geom::VIEW.filter(|c| ends[*c] > 0) {
                     let dir = geom::col_dir(pose.theta, c);
                     let at = |z: f64| {
@@ -264,7 +267,7 @@ fn main() {
             let poses = all[..120].iter().chain(all[120..].iter().filter(cut).take(60));
             let mut text = String::new();
             for q in poses {
-                let f = sim::render(&rom.t, &map, *q);
+                let f = sim::render(&rom.t, &map, *q, Some(&rom.strips));
                 let tiles = f.look.map(|l| rom.tile(l));
                 let hex = |d: &[u8]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
                 text += &format!(
@@ -284,7 +287,7 @@ fn main() {
             let text = std::fs::read_to_string(out).unwrap();
             for line in text.lines() {
                 let n: Vec<i32> = line.split(' ').take(4).map(|v| v.parse().unwrap()).collect();
-                let f = sim::render(&rom.t, &map, Pose { x: n[0], y: n[1], theta: n[2] as u8, eye: n[3] });
+                let f = sim::render(&rom.t, &map, Pose { x: n[0], y: n[1], theta: n[2] as u8, eye: n[3] }, Some(&rom.strips));
                 let mut c = [0; 6];
                 for col in geom::VIEW {
                     let mut last = 255;
@@ -294,7 +297,7 @@ fn main() {
                             sim::Look::Flat { .. } => c[0] += 1,
                             sim::Look::Plain { .. } => c[1] += 1,
                             sim::Look::Wall { .. } | sim::Look::Haze => c[2] += 1,
-                            sim::Look::Heart { .. } => c[5] += 1,
+                            sim::Look::Strip { .. } => c[5] += 1,
                             sim::Look::Edge { set: s, .. } => {
                                 c[3] += 1;
                                 set = s;

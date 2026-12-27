@@ -313,11 +313,11 @@ heights:
     lda ch,y
     sec
     sbc fh,y
-    cmp #96
+    cmp #STRIP_TALL
     bne :+
     lda eye
     sbc fh,y
-    cmp #41
+    cmp #STRIP_EYE
     bne :+
     inx
 :   txa
@@ -1089,7 +1089,7 @@ lintel_bottom:
 @out:
     rts
 
-; What hangs down from the ceiling into `new`, to `stepy`: a lintel, or a door with hearts on it.
+; What hangs down from the ceiling into `new`, to `stepy`: a lintel or a door
 lintel:
     ldx new
     lda rpal,x
@@ -1100,46 +1100,11 @@ lintel:
     lda #LINTEL*DISTS
     jsr line
     jsr rows_above
-    bcs @leave
+    bcs :+
     jsr step_tile
     ldx rfrom
-    ldy new
-    pha
-    lda rpat,y
-    bne @step
-    ldy cur
-    lda ch,y
-    ldy new
-    sec
-    sbc ch,y
-    cmp #TALL
-    bcs @door
-@step:
-    pla
     jsr const_rows
-@leave:
-    jmp leave_top
-@door:
-    jsr find_heart
-    lda exv
-    clc
-    adc #W_SEAMS - W_STRIPES
-    sta exv
-    pla
-    eor wstate
-    ldx rfrom
-    jsr const_rows
-    lda hsize
-    bmi @leave
-    ldy hdx
-    iny
-    beq @leave
-    ldx cur
-    lda ch,x
-    sec
-    sbc #BORDER
-    jsr border
-    jmp leave_top
+:   jmp leave_top
 
 last_haze:
     ldy col
@@ -1221,32 +1186,6 @@ last_haze:
     lda rowof,y
 .endmacro
 
-; jv = this face's part of the wall tables. Y = its class, which stays.
-.macro WALL_TABLES
-    lda sidepage,y
-    sta jv+1
-    lda sidelo,y
-    sta jv
-.endmacro
-
-; Size of the hearts here and where the nearest one is, from the boards' bank. hsize negative: too
-; far away for any
-.macro FIND_HEART
-    ldy s
-    lda heartof,y
-    sta hsize
-    bmi :+
-    lda jv+1
-    ora #$10
-    sta jv+1
-    lda uu
-    and #127
-    tay
-    lda (jv),y
-    sta hdx
-:
-.endmacro
-
 ; `uu` = where along the face this column is
 .macro FIND_U
     lda umode
@@ -1269,25 +1208,12 @@ last_haze:
 :
 .endmacro
 
-; Y = class of the face's scale across the screen
-.macro FIND_SIDE
-    lda s
-    clc
-    adc la
-    bcs :+
-    lda #0
-:   lsr
-    lsr
-    tay
-.endmacro
-
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
 ; its lines are drawn at once, since both sides are known.
 last_wall:
     ldy col
     lda s
     sta zbuf,y
-    FIND_U
     lda umode
     bmi @partly                 ; slanted ones are on their own
     lda topy
@@ -1306,69 +1232,12 @@ last_wall:
     sta wmode
     lda #$FF
     sta wcol
-    sta wfull
-    jmp new_strip
+    jsr new_strip
+    jmp to_strip
 @partly:
     ldx new
     lda rpal,x
     sta wpal
-    FIND_SIDE
-    WALL_TABLES
-    lda rpat,x
-    sta style
-    beq @boards
-    lda stripesbank,y
-    sta $5114
-    lda uu
-    and #127
-    tay
-    lda (jv),y
-    sta wstate
-    and #7
-    ldx col
-    sta marks,x
-    lda jv+1
-    ora #$10
-    sta jv+1
-    lda (jv),y
-    clc
-    adc edist
-    adc #MOLDING_STRIPES*DISTS
-    sta moldset
-    adc #(RAIL_STRIPES-MOLDING_STRIPES)*DISTS
-    sta railset
-    lda #BASE_PLAIN*DISTS
-    adc edist
-    sta baseset
-    jmp @sets
-@boards:
-    lda boardsbank,y
-    sta $5114
-    lda uu
-    and #63
-    tay
-    lda (jv),y
-    sta wstate
-    tya
-    ora #64
-    tay
-    lda (jv),y
-    ldx col
-    sta marks,x
-    clc
-    adc edist
-    adc #BASE_BOARDS*DISTS
-    sta baseset
-    adc #(RAIL_BOARDS-BASE_BOARDS)*DISTS
-    sta railset
-    lda #MOLDING_PLAIN*DISTS
-    adc edist
-    sta moldset
-    FIND_HEART
-@sets:
-    lda #STEPS_BANK
-    sta $5114
-
     ldx cur
     lda lf,x
     beq @nofloor
@@ -1395,8 +1264,10 @@ last_wall:
 :   lda ny
     sta ey
     RISE_AT
-    ldx baseset
-    stx eset
+    lda #BASE*DISTS
+    adc edist
+    sta eset
+    tax
     lda ny                      ; its trim is all above the line
     adc lastadd,y
     sta t0
@@ -1457,8 +1328,10 @@ last_wall:
 :   lda ny
     sta ey
     RISE_AT
-    ldx moldset
-    stx eset
+    lda #MOLDING*DISTS
+    adc edist
+    sta eset
+    tax
     lda ny                      ; all of this trim is below the line
     adc firstadd,y
     sta t0
@@ -1548,11 +1421,13 @@ open_wall:
     sta wcol
     lda wfull
     beq :+
+    lda mixed
+    bne :+
     jmp to_strip
 :   lda edist
     cmp wdist
     bne @measure
-    jmp shared_wall
+    jmp exact_wall
 @other:
     stx wlog
     lda new
@@ -1571,15 +1446,18 @@ open_wall:
     lda full,x
     sta wfull
     beq @measure
-    jmp new_strip
+    jsr new_strip
+    lda #$FF
+    sta wdist
+    lda mixed
+    bne @measure
+    jmp to_strip
 @measure:
     lda edist
     sta wdist
     ldx new
     lda rpal,x
     sta wpal
-    lda rpat,x
-    sta style
     lda s
     lsr
     lsr
@@ -1589,14 +1467,22 @@ open_wall:
     ora leanof,y
     tay
     lda gradeof,y
-    ora wpal
     sta wgrade
     lda #$FF                    ; no line of it seen yet
     sta wrise
     sta wrise+1
     sta wrise+2
-    jmp shared_wall
+    jmp exact_wall
+
+; What columns of a wall from the tables share: `wdp`, `wstyle`, `wfloor`, and `wceil`
 new_strip:
+    ldx cur
+    lda fpal,x
+    eor #PALETTE_FLIP
+    sta wfloor
+    lda cpal,x
+    eor #PALETTE_FLIP
+    sta wceil
     ldx new
     lda rpat,x
     sta wstyle
@@ -1621,94 +1507,23 @@ new_strip:
     lda wdp
     and #$E0
     sta wdp
+    rts
+
 to_strip:
+    FIND_U
+strip_at:                       ; the same with `uu` known
+    ldx col
+    lda #1
+    sta marks,x
     CODEBANK STRIPS_BANK
     jmp strip_wall
+
 ; The same, with all that known already
-shared_wall:
-    lda wfull
-    bne to_strip
-    FIND_SIDE
-    WALL_TABLES
+exact_wall:
     ldx s
     lda levelof,x
+    ora wgrade
     sta tile
-    lda wgrade
-    sta exup
-    sta exlow
-    lda style
-    beq @boards
-    lda stripesbank,y
-    sta $5114
-    lda uu
-    and #127
-    tay
-    lda (jv),y
-    sta wstate
-    ldx tile
-    stx tilelow
-    and #15
-    eor tile
-    sta tile
-    lda wstate
-    and #7
-    ldx col
-    sta marks,x
-    lda wstate
-    cmp #16
-    bcc :+
-    lda exup
-    adc #W_NARROW - W_STRIPES - 1
-    sta exup
-:   lda jv+1
-    ora #$10
-    sta jv+1
-    lda (jv),y
-    clc
-    adc wdist
-    adc #MOLDING_STRIPES*DISTS
-    sta moldset
-    adc #(RAIL_STRIPES-MOLDING_STRIPES)*DISTS
-    sta railset
-    lda #BASE_PLAIN*DISTS
-    adc wdist
-    sta baseset
-    jmp @lines
-@boards:
-    lda exup
-    sec
-    sbc #W_STRIPES - W_BOARDS
-    sta exlow
-    adc #W_SEAMS - W_BOARDS - 1
-    sta exup
-    lda boardsbank,y
-    sta $5114
-    lda uu
-    and #63
-    tay
-    lda (jv),y
-    eor tile
-    sta tile
-    sta tilelow
-    tya
-    ora #64
-    tay
-    lda (jv),y
-    ldx col
-    sta marks,x
-    clc
-    adc wdist
-    adc #BASE_BOARDS*DISTS
-    sta baseset
-    adc #(RAIL_BOARDS-BASE_BOARDS)*DISTS
-    sta railset
-    lda #MOLDING_PLAIN*DISTS
-    adc wdist
-    sta moldset
-    FIND_HEART
-@lines:
-    lda #STEPS_BANK
-    sta $5114
 
     ldx cur
     lda lf,x
@@ -1744,7 +1559,9 @@ shared_wall:
     stx botend
     lda wrise
     sta erise
-    lda baseset
+    lda #BASE*DISTS
+    clc
+    adc wdist
     sta eset
     lda wpal
     sta epa
@@ -1796,7 +1613,9 @@ shared_wall:
     bcs @noceil
     lda wrise+1
     sta erise
-    lda moldset
+    lda #MOLDING*DISTS
+    clc
+    adc wdist
     sta eset
     lda spal
     sta epa
@@ -1839,7 +1658,9 @@ shared_wall:
     jsr new_line
 :   lda wrise+2
     sta erise
-    lda railset
+    lda #RAIL_LINE*DISTS
+    clc
+    adc wdist
     sta eset
     lda ey
     clc
@@ -1887,7 +1708,7 @@ new_line:
     rts
 ; All sets of one of those reach equally far.
 linesets:
-    .byte BASE_PLAIN*DISTS, MOLDING_PLAIN*DISTS, RAIL_BOARDS*DISTS
+    .byte BASE*DISTS, MOLDING*DISTS, RAIL_LINE*DISTS
 
 ; The column to the right of `col`, between two that show the same wall
 between:
@@ -1926,7 +1747,16 @@ between:
     sta botend
     lda #ROW0
     sta toprow
-    ldy my
+    ldy col
+    sta exact,y
+    lda s
+    sta zbuf,y
+    sta done,y
+    lda wfull
+    bne :+
+    jsr exact_wall
+    jmp @drawn
+:    ldy my
     lda wmode
     bne @minor
     ; on the main axis: fraction + m * (distance to the first gridline + lines beyond it)
@@ -1987,18 +1817,13 @@ between:
 @flip:
     eor uflip
     sta uu
-    ldy col
-    lda s
-    sta zbuf,y
-    sta done,y
-    sta exact,y
-    jsr shared_wall
+    jsr strip_at
+@drawn:
     dec left
     dec col
     rts
 
-; The open rows show the wall: two bands with a rail between them, maybe hearts at the top. Leaves
-; carry set.
+; The open rows show the wall: a plain one with a rail across. Leaves carry set.
 wall:
     lda s
     lsr
@@ -2009,37 +1834,9 @@ wall:
     ora leanof,y
     tay
     lda gradeof,y
-    ora wpal
-    sta exup
-    sta exlow
     ldy s
-    lda levelof,y
+    ora levelof,y
     sta tile
-    sta tilelow
-    ldx style
-    bne @stripes
-    eor wstate                  ; both have the plain tile's bit
-    sta tile
-    sta tilelow
-    lda exup
-    sec
-    sbc #W_STRIPES - W_BOARDS
-    sta exlow
-    adc #W_SEAMS - W_BOARDS - 1
-    sta exup
-    jmp @rail
-@stripes:
-    lda wstate
-    and #15
-    eor tile
-    sta tile
-    lda wstate
-    cmp #16
-    bcc @rail
-    lda exup
-    adc #W_NARROW - W_STRIPES - 1
-    sta exup
-@rail:
     ldx cur
     lda eye
     clc
@@ -2066,8 +1863,10 @@ wall:
 :   sta ny
     sta ey
     RISE_AT
-    ldx railset
-    stx eset
+    lda #RAIL_LINE*DISTS
+    adc edist
+    sta eset
+    tax
     FIRST_ROW
     sta elo
     ldy erise
@@ -2085,9 +1884,10 @@ wall_bands:
     cpx botend
     bcs @tight
     stx lim
-    lda exlow
+    lda #C_WALL
+    ora wpal
     sta exv
-    lda tilelow
+    lda tile
     jsr const_rows
     jmp @line
 @tight:
@@ -2109,27 +1909,12 @@ wall_bands:
 wall_top:
     lda botend
 :   sta rend
-    lda exup
+    lda #C_WALL
+    ora wpal
     sta exv
     ldx toprow
-    stx rfrom
     lda tile
     jsr const_rows
-    lda style
-    bne @done
-    lda hsize
-    bmi @done
-    ldy hdx
-    iny
-    beq @done
-    lda wpal
-    sta spal
-    ldx cur
-    lda ch,x
-    sec
-    sbc #BORDER
-    jsr border
-@done:
     sec
     rts
 
@@ -2399,23 +2184,6 @@ edge_rows:
 
 ; ---------------------------------------------------------------- walls
 
-; State and hearts of a door
-find_heart:
-    FIND_U
-    FIND_SIDE
-    WALL_TABLES
-    lda boardsbank,y
-    sta $5114
-    lda uu
-    and #63
-    tay
-    lda (jv),y
-    sta wstate
-    FIND_HEART
-    lda #STEPS_BANK
-    sta $5114
-    rts
-
 ; The plain face of a step or lintel: A = tile, exv = its bank and palette
 step_tile:
     lda s
@@ -2427,110 +2195,13 @@ step_tile:
     ora leanof,y
     tay
     lda gradeof,y
+    ldy s
+    ora levelof,y
+    pha
+    lda #C_WALL
     ora spal
     sta exv
-    ldy s
-    lda levelof,y
-    rts
-
-; A heart whose middle is A high, over rows rfrom..rend-1, if there is one in this column
-border:
-    jsr project
-    sta hy
-    ; how far this heart is from the line at the column's middle
-    lsr
-    lsr
-    tay
-    lda (kp),y
-    tay
-    lda shiftpage,y
-    sta jv+1
-    lda shiftlo,y
-    sta jv
-    lda #LOGS_BANK
-    sta $5114
-    ldy hdx
-    lda (jv),y
-    clc
-    adc hy
-    ldy #STEPS_BANK
-    sty $5114
-    cmp #8
-    bcc :+
-    cmp #77                     ; lower ones would be cut in half
-    bcc :++
-:   rts
-:   sta hy
-    ldx col
-    sta marks,x
-    lda hsize
-    asl
-    ldy la
-    cpy #SQUEEZED
-    bcs :+
-    ora #1
-:   tax
-    lda heartbank,x
-    sta $5115
-    lda heartchr,x
-    ora spal
-    sta echr
-    ldy hdx
-    lda heartpage,x
-    clc
-    adc dxpage,y
-    sta ep+1
-    lda dxat,y
-    sta t0
-    ldy hsize
-    lda hy
-    adc heartlast,y
-    tax
-    lda rowof,x
-    adc #1
-    cmp rend
-    bcc :+
-    lda rend
-:   cmp #ROWMID                 ; only the tiles above the horizon include hearts
-    bcc :+
-    lda #ROWMID
-:   sta lim
-    lda hy
-    clc
-    adc heartfirst,y
-    tax
-    lda rowof,x
-    cmp rfrom
-    bcs :+
-    lda rfrom
-:   tax
-    cpx lim
-    bcs @out
-    lda t0
-    adc hy                      ; carry is clear
-    clc
-    adc rowneg-ROW0,x
-    tay
-@row:
-    lda (ep),y
-    beq @next                   ; nothing of the heart here
-    stx rp+1
-    sty idx
-    ldy col
-    sta (rp),y
-    ldy colx
-    lda echr
-    sta (rp),y
-    ldy idx
-@next:
-    inx
-    cpx lim
-    bcs @out
-    tya
-    sbc #7                      ; carry is clear
-    tay
-    bcs @row
-@out:
+    pla
     rts
 
 .segment "DRAW"

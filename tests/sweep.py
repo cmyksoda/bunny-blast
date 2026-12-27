@@ -7,7 +7,7 @@ import math, os, re, subprocess, sys
 import level
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 crowd = "crowd" in sys.argv
 turns = next((int(a) for a in sys.argv[1:] if a.isdigit()), 16)
 spots = [

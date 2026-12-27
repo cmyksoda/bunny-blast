@@ -3,56 +3,72 @@
 .segment "STRIPS"
     .include "strips.inc"
 
-; The wall `wdp` belongs to at scale `s`, then the floor below and the ceiling above.
+; The wall whose leans are at `wdp`, at scale `s`, then the floor before it and the ceiling.
 strip_wall:
     lda #$80 | B_LEANS
     sta $5114
     ldy col
     lda (wdp),y
+    lsr
     tax
-    lda shapebank,x
+    lda uu
+    bcs @other                  ; it falls the other way, so everything is mirrored
+    ldy straight,x
+    bpl @same
+    tay                         ; seen straight on, its right half is
+    bmi @other
+@same:
+    ldy #PALETTE_FLIP
+    bne :+
+@other:
+    eor #$FF
+    ldy #PALETTE_FLIP | 1
+:   sty flip
+    sta place
+    lda leanbank,x
     sta $5114
-    lda shapepage,x
+    lda leanpage,x
     sta slo+1
     sta shi+1
+    ora #$10
     sta sbank+1
     ldx s
     ldy nearof,x
     lda (slo),y
-    sta ep
+    sta shape
     lda (shi),y
-    sta ep+1
+    sta shape+1
     lda (sbank),y
     sta $5115
     ; palettes and banks of this part of the cell
-    ldx uu
+    ldx place
     ldy partof,x
     clc
-    lda (ep),y
-    adc ep
+    lda (shape),y
+    adc shape
     sta ap
-    lda ep+1
+    lda shape+1
     adc #0
     sta ap+1
     ; tiles of this place in it
     stx $5205
     ldy #0
-    lda (ep),y
+    lda (shape),y
     sta $5206
     ldx $5206
     iny
-    lda (ep),y
+    lda (shape),y
     stx $5205
     sta $5206
     lda $5205
     clc
-    adc ep
+    adc shape
     sta tp
     lda $5206
-    adc ep+1
+    adc shape+1
     sta tp+1
     iny
-    lda (ep),y
+    lda (shape),y
     ora wstyle
     tax
     lda strip_top,x
@@ -63,10 +79,19 @@ strip_wall:
     sta jv
     lda strip_hi,x
     sta jv+1
+    ldx wstyle
+    lda copybank,x
     ldx col
-    jmp (jv)
+    jmp copy_strip
+copybank:                       ; the code that copies them, for each design
+    .byte $80 | 82, $80 | 85
 
 .segment "CODE"
+copy_strip:
+    sta cbank
+    sta $5116
+    jmp (jv)
+
 ; Shows other banks, so it can't live with the rest.
 strip_flats:
     CODEBANK DRAW_BANK

@@ -22,8 +22,6 @@
     .incbin "screens.bin"
 .segment "MEETS"
     .incbin "meets.bin"
-.segment "LEANS"
-    .incbin "leans.bin"
 .segment "SHAPES"
     .incbin "shapes.bin"
 .segment "STRIPDATA"
@@ -132,10 +130,9 @@ reset:
     bne @thp
     lda #0
     sta slo
-    lda #85
-    sta shi
-    asl
     sta sbank
+    lda #DISTANCES
+    sta shi
 
 start_over:
     sei

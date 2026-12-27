@@ -1,6 +1,8 @@
 //! Level data: sectors, the cell grid, and the slanted lines that cut cells in two, read from a
 //! text file.
 
+use crate::decor;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat {
     pub pat: u8,
@@ -128,7 +130,7 @@ pub struct Map {
     pub things: Vec<(u8, i32, i32)>,
 }
 
-const PATTERNS: [&str; 2] = ["boards", "stripes"];
+const WALLS: [&str; decor::DESIGNS] = ["bunny", "icecream"];
 const FLOORS: [&str; 1] = ["tiles"];
 const CEILINGS: [&str; 1] = ["lamps"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
@@ -198,7 +200,8 @@ impl Map {
             let num = |i: usize| f[i].parse::<f64>().expect("number");
             match f.first() {
                 Some(&"solid") => {
-                    let m = mat(&PATTERNS, f[2]);
+                    let pat = index(&WALLS, f[2]);
+                    let m = Mat { pat, pal: decor::own(pat as usize) };
                     map.sectors[f[1].as_bytes()[0] as usize] = Sector { riser: m, ..blank };
                 }
                 Some(&"open") => {
@@ -207,7 +210,7 @@ impl Map {
                         ceil: num(3) as i32,
                         floor_mat: mat(&FLOORS, f[4]),
                         ceil_mat: mat(&CEILINGS, f[5]),
-                        riser: mat(&PATTERNS, f[6]),
+                        riser: Mat { pat: 0, pal: index(&COLORS, f[6]) },
                         solid: false,
                         lift: f.get(7).map_or(0, |v| v.parse().expect("number")),
                     }

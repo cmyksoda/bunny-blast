@@ -1684,9 +1684,15 @@ find_things:
     sta sprs
     clc
     adc zstep-1,x
-    cmp #S_FAR
+    bcs :+
+    cpx #3                      ; the coarsest step takes away: too far for a byte
+    beq @unseen
+    bne :++
+:   cpx #1                      ; the finest one adds: too close
+    beq @unseen
+:   cmp #S_FAR
     bcc @unseen
-    cmp #199
+    cmp #S_BIAS + 120
     bcs @unseen
     sta sprscale
     jmp @sideways
@@ -1796,10 +1802,10 @@ draw_thing:
 :   sta sprattr
     ldy #0
     lda sprs
-    cmp #85
+    cmp #S_BIAS + 6
     bcs :+
     iny
-    cmp #48
+    cmp #S_BIAS - 31
     bcs :+
     iny
 :   lda heart_pat,y
@@ -1894,7 +1900,7 @@ draw_thing:
     ldx savend
     rts
 
-imp_scale:  .byte 92, 69, 47, 12
+imp_scale:  .byte S_BIAS + 13, S_BIAS - 10, S_BIAS - 32, S_BIAS - 67
 imp_half:   .byte 24, 17, 13, 9, 6
 imp_a:      .byte SPR_IMP48A, SPR_IMP32A, SPR_IMP24A, SPR_IMP16A, SPR_IMP8A
 imp_b:      .byte SPR_IMP48B, SPR_IMP32B, SPR_IMP24B, SPR_IMP16B, SPR_IMP8B

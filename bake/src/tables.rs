@@ -1,6 +1,6 @@
 //! Every number the renderer looks up, apart from the tiles: the console gets exactly these.
 
-use crate::{geom::*, paint, paint::*};
+use crate::{geom::*, paint::*};
 
 /// Keeps the stored log of a ray's direction negative, so that adding it to a scale must carry.
 pub const LD_BIAS: i32 = 19;
@@ -28,15 +28,8 @@ pub const STEP_ROWS: usize = 40;
 
 /// Added to the log direction along the floor's axes to keep it positive
 const LU_BIAS: f64 = 236.0;
-/// Height of a wall's rail over its floor, and of the hearts' middle under its ceiling
-pub const RAIL: i32 = 30;
-pub const BORDER: i32 = 14;
-/// Heart positions in a tile start this far left of it.
-pub const HEART_LEFT: i32 = 14;
-/// Hearts further apart than this aren't in the tile; the code for "none".
-pub const NO_HEART: u8 = 255;
-/// No border drawn at this scale
-pub const NO_BORDER: u8 = 255;
+/// Height of a wall's rail over its floor
+pub const RAIL: i32 = 32;
 
 pub struct Tables {
     /// 256 pages of 256
@@ -53,10 +46,9 @@ pub struct Tables {
     /// Half an edge's rise, as something to add to a y before looking up its first or last row
     pub first_add: Vec<u8>,
     pub last_add: Vec<u8>,
-    /// By scale: edge distance class, haze level, heart size
+    /// By scale: edge distance class, haze level
     pub edge_dist: Vec<u8>,
     pub level: Vec<u8>,
-    pub heart_size: Vec<u8>,
     /// Slope class -> row of `grade` * 16; then by scale / 16
     pub lean: Vec<u8>,
     pub grade: Vec<u8>,
@@ -70,13 +62,6 @@ pub struct Tables {
     pub height_class: [Vec<u8>; 2],
     /// Pattern state by [ceiling][spread][mirrored][position]
     pub states: Vec<u8>,
-    /// Wall states by [sideways scale][position]
-    pub boards: Vec<u8>,
-    pub stripes: Vec<u8>,
-    pub stripe_edges: Vec<u8>,
-    pub hearts: Vec<u8>,
-    /// How far a heart's middle is from the edge's height at the column's middle, by [rise][position]
-    pub heart_shift: Vec<u8>,
 }
 
 pub fn argmin(n: usize, f: impl Fn(usize) -> f64) -> usize {
@@ -102,88 +87,6 @@ pub fn kappa_class(k: f64) -> usize {
 
 fn kappa_value(class: usize) -> f64 {
     kappa(class % KAPPAS) * if class >= KAPPAS { -1.0 } else { 1.0 }
-}
-
-/// Pixels across the screen per height unit along a wall, by sideways scale class
-fn across(class: usize) -> f64 {
-    2f64.powf((class as f64 * 4.0 + 1.5 - (S_BIAS - LD_BIAS as f64 + S_OCT * (FY / FX).log2())) / S_OCT)
-}
-pub const ACROSS: usize = 64;
-
-/// Place of a boards gap or a border between stripes: its left pixel in the tile, nearest first
-fn boards_state(px: f64, u: usize) -> u8 {
-    let every = 16.0 * px;
-    let x = 4.0 - (u as f64 + 0.5) / 4.0 * px;
-    // The gap itself is a pixel wide.
-    let at = |x: f64| (x - 0.5).round() as i32;
-    let near = [x, x + every].into_iter().min_by(|a, b| (a - 4.0).abs().total_cmp(&(b - 4.0).abs())).unwrap();
-    let state = if every >= 7.5 {
-        match at(near) {
-            n @ 0..=7 => n as u8 + 1,
-            -1 => 9,
-            _ => 0,
-        }
-    } else if every >= 5.0 {
-        10 + ((x.rem_euclid(every) / every * 3.0).round() as u8) % 3
-    } else if every >= 3.4 {
-        13 + ((x.rem_euclid(every) / every * 2.0).round() as u8) % 2
-    } else {
-        15
-    };
-    let edge = match at(near) {
-        n @ 0..=7 if every >= 5.0 => n as u8 / 2 + 1,
-        _ => 0,
-    };
-    state | edge << 4
-}
-
-/// State of a striped tile and its simpler version for edges
-fn stripes_state(px: f64, u: usize) -> (u8, u8) {
-    let half = 16.0 * px;
-    // where a white stripe begins
-    let x = 4.0 - (u as f64 + 0.5) / 4.0 * px;
-    let white = |v: f64| (v - x).rem_euclid(2.0 * half) < half;
-    let nearest = |list: std::ops::Range<usize>| {
-        list.min_by_key(|&s| {
-            (0..32)
-                .filter(|i| {
-                    let v = (*i as f64 + 0.5) / 4.0;
-                    paint::stripes(s).is_white(v) != white(v)
-                })
-                .count()
-        })
-        .unwrap()
-    };
-    let state = match half {
-        h if h >= 7.0 => nearest(0..16),
-        h if h >= 5.0 => nearest(16..22),
-        h if h >= 3.5 => nearest(22..26),
-        h if h >= 2.4 => nearest(26..29),
-        _ => 29,
-    };
-    let edge = if half >= 5.0 {
-        let s = nearest(0..16);
-        // Edges only know every other place.
-        s / 8 * 4 + s % 8 / 2
-    } else {
-        9
-    };
-    (state as u8, edge as u8)
-}
-
-/// Where the nearest heart's seam is, counted from HEART_LEFT pixels left of the tile
-fn heart_place(px: f64, u: usize) -> u8 {
-    let every = 32.0 * px;
-    if every < 9.0 {
-        return NO_HEART;
-    }
-    let x = 4.0 + (16.0 - (u as f64 + 0.5) / 4.0) * px;
-    let code = (x - 0.5).round() as i32 + HEART_LEFT;
-    if (0..=2 * HEART_LEFT + 8).contains(&code) {
-        code as u8
-    } else {
-        NO_HEART
-    }
 }
 
 impl Tables {
@@ -248,9 +151,6 @@ impl Tables {
                 }
             }
         }
-        let by_place = |places: usize, f: &dyn Fn(f64, usize) -> u8| {
-            (0..ACROSS * places).map(|i| f(across(i / places), i % places)).collect::<Vec<u8>>()
-        };
         Tables {
             theta,
             steps,
@@ -271,14 +171,6 @@ impl Tables {
                     0
                 } else {
                     ((fog_at(z) * 15.0).round() as u8 + 1).min(15)
-                }
-            }),
-            heart_size: by_scale(&|s| {
-                let wide = px_per_unit(s) * HEART_WIDE;
-                if wide < 5.4 {
-                    NO_BORDER
-                } else {
-                    argmin(HEARTS.len(), |i| (HEARTS[i] / wide).ln().abs()) as u8
                 }
             }),
             lean: (0..KAPPAS * 2)
@@ -306,18 +198,6 @@ impl Tables {
             heights,
             height_class,
             states,
-            boards: by_place(64, &boards_state),
-            stripes: by_place(128, &|px, u| stripes_state(px, u).0),
-            stripe_edges: by_place(128, &|px, u| stripes_state(px, u).1),
-            hearts: by_place(128, &heart_place),
-            heart_shift: (0..35 * 64usize)
-                .map(|i| {
-                    let way = (i as i32 / 64 - LEVEL as i32).signum() as f64;
-                    let rise = RISES[(i / 64).abs_diff(LEVEL)] * way;
-                    let dx = (i % 64) as f64 - HEART_LEFT as f64 - 4.0;
-                    (rise / 8.0 * dx).round().clamp(-100.0, 100.0) as i8 as u8
-                })
-                .collect(),
         }
     }
 

@@ -6,7 +6,7 @@ import os, re, subprocess, sys
 import level
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 BUDGET = int(os.environ.get("BUDGET", 72000))
 x0, y0, x1, y1 = [int(a) for a in sys.argv[1:5]] or [0, 0, 23, 23]
 spots = [

@@ -4,7 +4,7 @@
 import os, re, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 out, args = sys.argv[1], [float(a) for a in sys.argv[2:]]
 poses = [
     (int(args[i] * 256), int(args[i + 1] * 256), int(args[i + 2]), int(args[i + 3]))

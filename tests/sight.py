@@ -4,7 +4,7 @@
 import math, os, random, re, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())

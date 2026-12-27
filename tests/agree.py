@@ -5,7 +5,7 @@ Colors are matched up first, since each emulator has its own palette. Needs node
 import collections, json, os, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 EVERY = 7
 # video frames, buttons: title, the first room, through the door, an imp loved, then a long walk around
 script = [

@@ -7,7 +7,7 @@ then any values to set ("60 - 12.5 9.5 192 grumpy=1"). FPS=60 films every video 
 import os, re, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 rate = int(os.environ.get("FPS", 20))
 out, script = sys.argv[1], [a.split() for a in sys.argv[2:]]
 sym = {

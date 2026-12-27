@@ -103,12 +103,8 @@ rfrom:    .res 1        ; rows to fill
 rend:     .res 1
 exv:      .res 1
 ; the wall being drawn
-style:    .res 1        ; 0: boards, 1: stripes
 wpal:     .res 1
-wstate:   .res 1        ; what shows in this column
-baseset:  .res 1        ; sets of its lines
-moldset:  .res 1
-railset:  .res 1
+tile:     .res 1
 ; what columns of the same wall share
 again:    .res 1        ; bit 7 clear: this column shows the wall of the one two back
 wcol:     .res 1        ; last column that did
@@ -118,9 +114,13 @@ wnew:     .res 1
 wcur:     .res 1
 woct:     .res 1
 wmode:    .res 1
-wfull:    .res 1        ; nonzero: it comes from the tables, these ones
+wfull:    .res 1        ; nonzero: walls around here come from the tables, these ones
 wdp:      .res 2
 wstyle:   .res 1
+wfloor:   .res 1        ; palettes beside it, the way the tables keep them
+wceil:    .res 1
+flip:     .res 1        ; turns those back, and picks the mirrored tiles
+place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
 wgrade:   .res 1
 wrise:    .res 3        ; its base, molding, and rail: rise, and what a height needs for rows
@@ -129,13 +129,6 @@ wlast:    .res 3
 fmin:     .res 1        ; how far into its cell the camera is on the ray's lesser axis
 majback:  .res 1
 minback:  .res 1
-tile:     .res 1        ; above the rail and below it
-tilelow:  .res 1
-exup:     .res 1
-exlow:    .res 1
-hsize:    .res 1        ; hearts: size, place, and height of the middle on screen
-hdx:      .res 1
-hy:       .res 1
 ; floors and ceilings
 ku:       .res 1        ; log distance along both axes, before the row's share
 kv:       .res 1
@@ -152,8 +145,9 @@ jv:       .res 2
 slo:      .res 2        ; where a shape's data is, by distance; fixed low bytes
 shi:      .res 2
 sbank:    .res 2
-tp       = rp           ; its tiles, and their palettes and banks
-ap       = sp_
+shape:    .res 2        ; its data, the tiles of one place, and their palettes and banks
+tp:       .res 2
+ap:       .res 2
 p_oct:    .res 2
 p_m:      .res 2
 p_lx:     .res 2
@@ -210,6 +204,6 @@ done:     .res 32       ; nonzero: this odd column is drawn already
 exact:    .res 32       ; nonzero: nothing borrowed in this column
 pose:     .res 6        ; camera of the last picture: px to eye
 posed:    .res 1        ; nonzero while nothing else in view has moved since
-marks:    .res 32       ; nonzero: something in this column's wall that shouldn't be there twice
+marks:    .res 32       ; nonzero: this column's wall shouldn't be there twice
 nsec:     .res 1
 frames:   .res 2

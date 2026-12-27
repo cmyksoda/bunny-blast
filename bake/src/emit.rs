@@ -8,8 +8,7 @@ use std::path::Path;
 const COMPOSE: usize = 0x6000;
 
 const THINGS: usize = 20;
-/// Where the hearts' shifts sit behind the scales, and the rest behind the edge steps, in pages
-const SHIFT_PAGE: usize = 13;
+/// Where the rest sits behind the edge steps, in pages
 const LOGT_PAGE: usize = 22;
 
 const ENDINGS: [(&str, &[(usize, &str)]); 2] = [
@@ -363,7 +362,7 @@ fn game_tables(dir: &Path) {
         &mut t,
         "zscale",
         &(0..128)
-            .map(|z| (s_of_z((z as f64 + 0.5) / per_cell) + S_OCT).round().clamp(0.0, 210.0) as u8)
+            .map(|z| (s_of_z((z as f64 + 0.5) / per_cell) + S_OCT).round().clamp(0.0, S_BIAS + 131.0) as u8)
             .collect::<Vec<_>>(),
     );
     // Sideways screen distance for scale + log of twice the turned offset
@@ -437,7 +436,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     let mut beside = |bank: usize, page: usize, data: &[u8]| {
         prg[(bank * 32 + page) * 256..][..data.len()].copy_from_slice(data);
     };
-    beside(B_LOGS, SHIFT_PAGE, &rom.t.heart_shift);
     // Shown at $8000 most of the time, together with the edges' steps
     let inv = |m: usize| if m == 0 { 0 } else { (65536 / m).min(65535) };
     beside(B_STEPS, LOGT_PAGE, &rom.t.log_t);
@@ -448,22 +446,17 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     beside(B_STEPS, LOGT_PAGE + 7, &rom.t.height_class[0]);
     beside(B_STEPS, LOGT_PAGE + 8, &rom.t.height_class[1]);
     put("data.bin", &prg);
-    let mut leans = rom.strips.leans.clone();
-    leans.resize(BANK, 0);
-    put("leans.bin", &leans);
-    let mut shapes = rom.strips.map.clone();
-    assert!(shapes.len() <= (B_STRIPS - B_SHAPES) * BANK, "{} leans are too many", shapes.len() / 256);
-    shapes.resize((B_STRIPS - B_SHAPES) * BANK, 0);
-    put("shapes.bin", &shapes);
-    put("strips.bin", &rom.strips.data);
-    let mut code = strips::code(&rom.strips);
+    // The rest of the big tables, behind and between the code
+    let banks = |r: std::ops::Range<usize>| &rom.prg[r.start * BANK..r.end * BANK];
+    put("shapes.bin", banks(B_SHAPES..B_FLAT));
+    put("strips.bin", banks(B_FLAT + 2 * ANGLES..126));
+    let mut code = rom.strips.code(ROW0);
     bytes(&mut code, "nearof", &rom.strips.near);
-    let list = 0..shapes.len() / 256;
-    bytes(&mut code, "shapebank", &list.clone().map(|l| (0x80 + B_SHAPES + l / 32) as u8).collect::<Vec<_>>());
-    bytes(&mut code, "shapepage", &list.map(|l| (0x80 + l % 32) as u8).collect::<Vec<_>>());
-    // Beside a cell's middle half, in it, or at its very middle
-    let part = |u: usize| [0, 1, 1, 2, 2, 1, 1, 0][u / 32] + 3;
-    bytes(&mut code, "partof", &(0..256).map(part).collect::<Vec<_>>());
+    let leans = 0..rom.strips.shapes.len();
+    bytes(&mut code, "leanbank", &leans.clone().map(|l| (0x80 + B_SHAPES + l / 16) as u8).collect::<Vec<_>>());
+    bytes(&mut code, "leanpage", &leans.clone().map(|l| (0x80 + l % 16) as u8).collect::<Vec<_>>());
+    bytes(&mut code, "straight", &leans.map(|l| (rom.strips.straight[l] as u8) << 7).collect::<Vec<_>>());
+    bytes(&mut code, "partof", &(0..256).map(strips::part_of).collect::<Vec<_>>());
     put("strips.inc", code.as_bytes());
     put("fills.s", fills().as_bytes());
     put("flats.s", flats(rom).as_bytes());
@@ -489,9 +482,8 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     let split = |y: usize| (ROW0 + (y + 4) / 8) as u8;
     bytes(&mut t, "splitof", &(0..=160).map(split).collect::<Vec<_>>());
     bytes(&mut t, "distof", &rom.t.edge_dist);
-    bytes(&mut t, "levelof", &rom.t.level.iter().map(|l| l << 4 | sim::ALL_MID).collect::<Vec<_>>());
-    bytes(&mut t, "heartof", &rom.t.heart_size);
-    bytes(&mut t, "gradeof", &rom.t.grade.iter().map(|g| g + (C_WALL as u8 + sim::W_STRIPES)).collect::<Vec<_>>());
+    bytes(&mut t, "levelof", &rom.t.level);
+    bytes(&mut t, "gradeof", &rom.t.grade.iter().map(|g| g << 4).collect::<Vec<_>>());
     bytes(&mut t, "leanof", &rom.t.lean);
     let classes = 0..rom.t.lean.len();
     bytes(&mut t, "steplo", &classes.clone().map(|c| (c % 6 * STEP_ROWS) as u8).collect::<Vec<_>>());
@@ -509,7 +501,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     bytes(&mut t, "toend", &rows(&|r| r * 10 + 9));
     bytes(&mut t, "upper", &rows(&|r| r * 10 - ROW0 as i32 - 1));
     bytes(&mut t, "lower", &rows(&|r| (r - 10) * 10 - ROW0 as i32 - 11));
-    let sets: Vec<_> = (0..COMBOS * sim::DISTS).map(|s| reach(s / sim::DISTS, s % sim::DISTS)).collect();
+    let sets: Vec<_> = (0..SETS).map(|s| reach(s / sim::DISTS, s % sim::DISTS)).collect();
     bytes(&mut t, "reachup", &sets.iter().map(|r| r.0 as u8).collect::<Vec<_>>());
     bytes(&mut t, "reachdown", &sets.iter().map(|r| r.1 as u8).collect::<Vec<_>>());
     for (half, name) in [(0, "high"), (1, "low")] {
@@ -517,26 +509,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         bytes(&mut t, &format!("{name}bank"), &list.iter().map(|s| s.bank | 0x80).collect::<Vec<_>>());
         bytes(&mut t, &format!("{name}page"), &list.iter().map(|s| s.page + 0xA0 - half as u8).collect::<Vec<_>>());
         bytes(&mut t, &format!("{name}chr"), &list.iter().map(|s| s.chr).collect::<Vec<_>>());
-    }
-    // Hearts: rows above and below the middle, page and bank by size and squeeze
-    bytes(&mut t, "heartfirst", &sim::HEART_ROWS.map(|r| 24 - r as u8));
-    bytes(&mut t, "heartlast", &sim::HEART_ROWS.map(|r| 24 + r as u8));
-    let hearts = HEARTS.len() * SQUEEZE.len();
-    let page = |s: usize| s % HEARTS_A_BANK * HEART_PAGES;
-    let heart_prg = |s: usize| 0x80 | (B_HEARTS + s / HEARTS_A_BANK) as u8;
-    bytes(&mut t, "heartpage", &(0..hearts).map(|s| 0xA0 + page(s) as u8).collect::<Vec<_>>());
-    bytes(&mut t, "heartbank", &(0..hearts).map(heart_prg).collect::<Vec<_>>());
-    let places = (0..=2 * HEART_LEFT + 8).map(|dx| heart_place(dx as u8, 0));
-    bytes(&mut t, "dxpage", &places.clone().map(|p| p.0 as u8).collect::<Vec<_>>());
-    bytes(&mut t, "dxat", &places.map(|p| p.1 as u8).collect::<Vec<_>>());
-    bytes(&mut t, "shiftpage", &(0..35).map(|r| (0x80 + SHIFT_PAGE + r / 4) as u8).collect::<Vec<_>>());
-    bytes(&mut t, "shiftlo", &(0..35).map(|r| (r % 4 * 64) as u8).collect::<Vec<_>>());
-    bytes(&mut t, "heartchr", &(0..hearts).map(heart_bank).collect::<Vec<_>>());
-    // Wall tables by sideways scale: 128 entries each, 32 classes a bank
-    bytes(&mut t, "sidepage", &(0..ACROSS).map(|k| (0x80 + k % 32 / 2) as u8).collect::<Vec<_>>());
-    bytes(&mut t, "sidelo", &(0..ACROSS).map(|k| (k % 2 * 128) as u8).collect::<Vec<_>>());
-    for (name, bank) in [("boardsbank", B_BOARDS), ("stripesbank", B_STRIPES)] {
-        bytes(&mut t, name, &(0..ACROSS).map(|k| (0x80 | (bank + k / 32)) as u8).collect::<Vec<_>>());
     }
     put("draw.inc", t.as_bytes());
 
@@ -599,15 +571,11 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("B_THETA", B_THETA),
         ("B_STEPS", B_STEPS),
         ("B_LOGS", B_LOGS),
-        ("B_BOARDS", B_BOARDS),
-        ("B_STRIPES", B_STRIPES),
         ("B_STATES", B_STATES),
-        ("B_HEARTS", B_HEARTS),
         ("B_FLAT", B_FLAT),
         ("B_LEANS", B_LEANS),
         ("ANGLES", ANGLES),
         ("FAR_LOGS", FAR_LOGS),
-        ("SHIFT_PAGE", SHIFT_PAGE),
         ("logt", 0x8000 + LOGT_PAGE * 256),
         ("expf", 0x8100 + LOGT_PAGE * 256),
         ("expc", 0x8300 + LOGT_PAGE * 256),
@@ -624,25 +592,20 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("COL_FIRST", VIEW.start),
         ("COL_LAST", VIEW.end - 1),
         ("S_FAR", S_FAR),
+        ("S_BIAS", S_BIAS as usize),
+        ("DISTANCES", strips::DISTANCES),
+        ("STRIP_TALL", strips::TALL as usize),
+        ("STRIP_EYE", strips::EYE as usize),
+        ("PALETTE_FLIP", strips::PALETTE_FLIP as usize),
         ("THIN", sim::THIN as usize),
-        ("TALL", sim::TALL as usize),
         ("RAIL", RAIL as usize),
-        ("BORDER", BORDER as usize),
-        ("SQUEEZED", sim::SQUEEZED as usize),
         ("FAR_DIST", sim::FAR_DIST),
         ("NOSING", sim::NOSING),
         ("LINTEL", sim::LINTEL),
         ("CEILING", sim::CEILING),
-        ("BASE_PLAIN", sim::BASE_PLAIN),
-        ("BASE_BOARDS", sim::BASE_BOARDS),
-        ("MOLDING_PLAIN", sim::MOLDING_PLAIN),
-        ("MOLDING_STRIPES", sim::MOLDING_STRIPES),
-        ("RAIL_BOARDS", sim::RAIL_BOARDS),
-        ("RAIL_STRIPES", sim::RAIL_STRIPES),
-        ("W_BOARDS", sim::W_BOARDS as usize),
-        ("W_STRIPES", sim::W_STRIPES as usize),
-        ("W_NARROW", sim::W_NARROW as usize),
-        ("W_SEAMS", sim::W_SEAMS as usize),
+        ("BASE", sim::BASE),
+        ("MOLDING", sim::MOLDING),
+        ("RAIL_LINE", sim::RAIL_LINE),
         ("C_MISC", C_MISC),
         ("C_WALL", C_WALL),
         ("C_SPRITES", C_SPRITES),

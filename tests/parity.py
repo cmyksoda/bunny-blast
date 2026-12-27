@@ -5,12 +5,12 @@ every view first gets all the borrowed columns it can have, then has two picture
 import os, re, subprocess, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-build = f"{root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 subprocess.run(
     [
         f"{root}/project-data/target/release/bake",
         "expect",
-        f"{root}/levels/star-cafe.txt",
+        os.environ.get("LEVEL") or f"{root}/levels/star-cafe.txt",
         f"{build}/expect.txt",
     ],
     check=True,
