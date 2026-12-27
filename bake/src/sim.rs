@@ -33,7 +33,6 @@ pub const LINTEL: usize = 2;
 pub const CEILING: usize = 3;
 pub const BASE: usize = 4;
 pub const MOLDING: usize = 5;
-pub const RAIL_LINE: usize = 6;
 pub const DISTS: usize = 7;
 /// Edges at least this distant only come with gentle rises, up to this many pixels a tile.
 pub const FAR_DIST: usize = 3;
@@ -289,8 +288,8 @@ impl Column<'_> {
             self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
         }
         if let (true, false, true, Some(turn)) = (b.solid && !far, self.mixed, self.full(&a), f.turn) {
-            self.frame.strip[self.c] = Some((f.s, turn));
             if let Some(strips) = self.strips {
+                self.frame.strip[self.c] = Some((f.s, turn));
                 self.strip(strips, &a, f, turn, b.riser.pat as usize);
                 return true;
             }
@@ -343,11 +342,14 @@ impl Column<'_> {
             }
         }
         if last {
+            if b.solid && !far {
+                self.frame.strip[self.c] = f.turn.map(|t| (f.s, t));
+            }
             self.frame.ends[self.c] = if far { 0 } else { f.s };
             if far {
                 self.rows(Look::Haze, self.top_row, self.bot_row, 0);
             } else if self.top_row <= self.bot_row {
-                self.wall(&a, f, riser);
+                self.wall(f, b.riser.pat as usize, riser);
             }
             return true;
         }
@@ -373,13 +375,7 @@ impl Column<'_> {
         let (floor, ceil) = (a.floor_mat.pal << 6, a.ceil_mat.pal << 6);
         let (from, to) = (found.span.0 as i32, found.span.1 as i32);
         for row in from..to {
-            let (tile, bank) = found.row(row as usize);
-            let pal = match (strips.data[bank] ^ strips::PALETTE_FLIP) >> 6 {
-                strips::BESIDE if row < ROWS as i32 / 2 => ceil,
-                strips::BESIDE => floor,
-                own => own << 6,
-            };
-            self.put(row, Look::Strip { tile: tile as u32, bank: bank as u32, flip: found.flip }, pal);
+            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { ceil } else { floor });
         }
         let first = std::mem::replace(&mut self.top_row, to);
         self.resolve_bot(floor);
@@ -394,14 +390,26 @@ impl Column<'_> {
         self.top_row = self.bot_row + 1;
     }
 
-    /// The open rows between floor and ceiling show a wall with a rail across it.
-    fn wall(&mut self, a: &Sector, f: Face, pal: u8) {
+    /// `beside`: palette of what shows more than the wall in some of its tiles
+    fn strip_row(&mut self, strips: &Strips, found: &strips::Found, row: i32, beside: u8) {
+        let (tile, bank) = found.row(row as usize);
+        let pal = match (strips.data[bank] ^ strips::PALETTE_FLIP) >> 6 {
+            strips::BESIDE => beside,
+            own => own << 6,
+        };
+        self.put(row, Look::Strip { tile: tile as u32, bank: bank as u32, flip: found.flip }, pal);
+    }
+
+    /// The open rows between floor and ceiling show a wall. The tables hang from the eye, not from the
+    /// floor: seen from another height, a wall just stands deeper or higher in them. Where they end, it is
+    /// plain.
+    fn wall(&mut self, f: Face, design: usize, pal: u8) {
         self.rows(self.step_look(f), self.top_row, self.bot_row, pal);
-        let y = self.project(a.floor + RAIL, f.s);
-        if y < 160 {
-            let e = self.line(RAIL_LINE, y, f, pal);
-            for row in e.lo.max(self.top_row)..=e.hi.min(self.bot_row) {
-                self.edge_row(e, row, pal, pal);
+        if let (Some(turn), Some(strips)) = (f.turn, self.strips) {
+            let found = strips.find(f.s, turn, self.c, f.u, design);
+            let (from, to) = (found.span.0 as i32, found.span.1 as i32 - 1);
+            for row in from.max(self.top_row)..=to.min(self.bot_row) {
+                self.strip_row(strips, &found, row, pal);
             }
         }
         self.top_row = self.bot_row + 1;

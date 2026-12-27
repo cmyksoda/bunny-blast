@@ -1203,6 +1203,7 @@ last_wall:
     ldy col
     lda s
     sta zbuf,y
+    FIND_U
     lda umode
     bmi @partly                 ; slanted ones are on their own
     lda topy
@@ -1224,6 +1225,11 @@ last_wall:
     jsr new_strip
     jmp to_strip
 @partly:
+    lda umode
+    sta wmode
+    bmi :+
+    jsr new_strip
+:
     ldx new
     lda rpal,x
     sta wpal
@@ -1431,11 +1437,11 @@ open_wall:
     sta wcell
     lda col
     sta wcol
+    jsr new_strip
     ldx cur
     lda full,x
     sta wfull
     beq @measure
-    jsr new_strip
     lda #$FF
     sta wdist
     lda mixed
@@ -1463,7 +1469,7 @@ open_wall:
     sta wrise+2
     jmp exact_wall
 
-; What columns of a wall from the tables share: `wdp`, `wstyle`, `wfloor`, and `wceil`
+; What the tables need to know about a wall: `wdp`, `wstyle`, `wfloor`, `wceil`, and `wown`
 new_strip:
     ldx cur
     lda fpal,x
@@ -1475,6 +1481,9 @@ new_strip:
     ldx new
     lda rpat,x
     sta wstyle
+    lda rpal,x
+    eor #PALETTE_FLIP
+    sta wown
     lda octn                    ; which way the wall runs
     cmp #8
     lda #0
@@ -1499,8 +1508,6 @@ new_strip:
     rts
 
 to_strip:
-    FIND_U
-strip_at:                       ; the same with `uu` known
     ldx col
     lda #1
     sta marks,x
@@ -1509,11 +1516,6 @@ strip_at:                       ; the same with `uu` known
 
 ; The same, with all that known already
 exact_wall:
-    ldx s
-    lda levelof,x
-    ora wgrade
-    sta tile
-
     ldx cur
     lda lf,x
     beq @nofloor
@@ -1614,56 +1616,12 @@ exact_wall:
 @noceil:
     lda toprow
     cmp botend
-    bcc :+
-    rts
-
-:   ldx cur
-    lda eye
-    clc
-    sbc fh,x
-    bcc @above
-    sbc #RAIL - 1
-    beq @above
-    bcc @above
-    tay
-    lda logt,y
-    clc
-    adc s
-    LOOKUP expf
-    jmp @found
-@above:
-    lda fh,x
-    clc
-    adc #RAIL
-    jsr project
-@found:
-    cmp #160
-    bcc :+
-    jmp wall_top                ; below the screen
-:   sta ey
-    ldx #2
-    lda wrise+2
-    bpl :+
-    jsr new_line
-:   lda wrise+2
-    sta erise
-    lda #RAIL_LINE*DISTS
-    clc
-    adc wdist
-    sta eset
-    lda ey
-    clc
-    adc wfirst+2
-    tay
-    lda rowof,y
-    sta elo
-    lda ey
-    clc
-    adc wlast+2
-    tay
-    ldx rowof,y
-    inx
-    jmp wall_bands
+    bcs :+
+    ldx s
+    lda levelof,x
+    ora wgrade
+    jmp wall_parts
+:   rts
 
 ; Line X of this wall is on the screen for the first time, at `ey`: its rise, and what to add to a
 ; height for its first and last row
@@ -1697,7 +1655,7 @@ new_line:
     rts
 ; All sets of one of those reach equally far.
 linesets:
-    .byte BASE*DISTS, MOLDING*DISTS, RAIL_LINE*DISTS
+    .byte BASE*DISTS, MOLDING*DISTS
 
 ; The column to the right of `col`, between two that show the same wall
 between:
@@ -1741,11 +1699,7 @@ between:
     lda s
     sta zbuf,y
     sta done,y
-    lda wfull
-    bne :+
-    jsr exact_wall
-    jmp @drawn
-:    ldy my
+    ldy my
     lda wmode
     bne @minor
     ; on the main axis: fraction + m * (distance to the first gridline + lines beyond it)
@@ -1806,13 +1760,17 @@ between:
 @flip:
     eor uflip
     sta uu
-    jsr strip_at
-@drawn:
+    jsr @draw
     dec left
     dec col
     rts
+@draw:
+    lda wfull
+    beq :+
+    jmp to_strip
+:   jmp exact_wall
 
-; The open rows show the wall: a plain one with a rail across. Leaves carry set.
+; The open rows show the wall. Leaves carry set.
 wall:
     lda s
     lsr
@@ -1825,82 +1783,46 @@ wall:
     lda gradeof,y
     ldy s
     ora levelof,y
+; The same with its plain tile in A. That one shows where the tables end: higher up than they know, or
+; lower, and on slanted walls.
+wall_parts:
     sta tile
-    ldx cur
-    lda eye
-    clc
-    sbc fh,x
-    bcc @above
-    sbc #RAIL - 1
-    beq @above
-    bcc @above
-    tay
-    lda logt,y
-    clc
-    adc s
-    LOOKUP expf
-    jmp @found
-@above:
-    lda fh,x
-    clc
-    adc #RAIL
-    jsr project
-@found:
-    cmp #160
-    bcc :+
-    jmp wall_top                ; below the screen
-:   sta ny
-    sta ey
-    RISE_AT
-    lda #RAIL_LINE*DISTS
-    adc edist
-    sta eset
-    tax
-    FIRST_ROW
-    sta elo
-    ldy erise
-    clc
-    LAST_ROW
-    tax
-    inx
-; Its bands and rail. X = the row after the rail, elo = its first one.
-wall_bands:
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   lda botend
-    sta rend
-    cpx botend
-    bcs @tight
-    stx lim
+    lda wmode
+    bmi @plain
+    CODEBANK STRIPS_BANK
+    jsr strip_part
+    CODEBANK DRAW_BANK
+    lda #STEPS_BANK
+    sta $5114
     lda #C_WALL
     ora wpal
     sta exv
+    lda rfrom
+    cmp toprow
+    beq :+
+    sta rend
+    ldx toprow
     lda tile
     jsr const_rows
-    jmp @line
-@tight:
-    sta lim
-@line:
-    ldx elo
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   cpx lim
-    bcs :+
-    lda wpal
-    sta epa
-    sta epb
-    jsr edge_rows
-:   lda elo
-    cmp botend
-    bcc :+
-wall_top:
+:   ldx rto
+    cpx botend
+    bcs @done
     lda botend
-:   sta rend
+    sta rend
+    lda tile
+    jsr const_rows
+@done:
+    ldx col
+    lda #1
+    sta marks,x
+    sec
+    rts
+@plain:
     lda #C_WALL
     ora wpal
     sta exv
+    lda botend
+    sta rend
     ldx toprow
     lda tile
     jsr const_rows

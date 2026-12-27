@@ -127,14 +127,13 @@ pub enum Trim {
     /// The bottom of a lintel or a door
     Lintel,
     Ceiling,
-    /// A wall's baseboard, molding and rail
+    /// A wall's baseboard and molding
     Base,
     Molding,
-    Rail,
 }
 
-pub const TRIMS: [Trim; 7] =
-    [Trim::Floor, Trim::Nosing, Trim::Lintel, Trim::Ceiling, Trim::Base, Trim::Molding, Trim::Rail];
+pub const TRIMS: [Trim; 6] =
+    [Trim::Floor, Trim::Nosing, Trim::Lintel, Trim::Ceiling, Trim::Base, Trim::Molding];
 
 /// Dark and white pixels of a trim
 fn thickness(trim: Trim, dist: usize) -> (f64, f64) {
@@ -154,7 +153,6 @@ pub fn reach(kind: usize, dist: usize) -> (i32, i32) {
     match trim {
         Trim::Floor | Trim::Lintel | Trim::Base => (both, 0),
         Trim::Nosing | Trim::Ceiling | Trim::Molding => (0, both),
-        Trim::Rail => (white as i32, dark as i32),
     }
 }
 
@@ -170,21 +168,18 @@ pub fn edge(kind: usize, dist: usize, rise: usize, y: i32) -> Tile {
     // Mid belongs to a palette; the side drawn in the other one's has to do without.
     let (own, foreign) = (solid(2), blend(0, 1, 0.5));
     let own_above = y >= 4;
-    // Both sides of a rail are the same wall.
-    let shared = trim == Trim::Rail;
     paint(
         |_, _| fog,
         |x, sy| {
             let d = (sy - (y as f64 - 4.0) - lean * x) / run;
-            let above = if own_above || shared { own } else { foreign };
-            let below = if !own_above || shared { own } else { foreign };
+            let above = if own_above { own } else { foreign };
+            let below = if !own_above { own } else { foreign };
             let (dark_at, white_at) = match trim {
                 Trim::Floor => (-dark..0.0, 0.0..0.0),
                 Trim::Ceiling => (0.0..dark, 0.0..0.0),
                 Trim::Nosing => (white..white + dark, 0.0..white),
                 Trim::Molding => (0.0..dark, dark..dark + white),
                 Trim::Lintel | Trim::Base => (-dark..0.0, -dark - white..-dark),
-                Trim::Rail => (0.0..dark, -white..0.0),
             };
             if dark_at.contains(&d) {
                 solid(3)

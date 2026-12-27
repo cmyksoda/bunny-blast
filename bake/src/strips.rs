@@ -464,6 +464,16 @@ impl Strips {
         table("strip_hi", &|n| format!(">{}", n.1));
         table("strip_top", &|n| n.2.to_string());
         table("strip_end", &|n| n.3.to_string());
+        // For walls that only show in part: place of the first tile and of the first palette, and how much
+        // further on the rows over the horizon are
+        let each = |f: &dyn Fn(Span, usize) -> usize| {
+            let list = self.spans.iter().flat_map(|s| (0..DESIGNS).map(|d| f(*s, d).to_string()));
+            list.collect::<Vec<_>>().join(",")
+        };
+        let first = each(&|(top, end, parts), _| HEAD + parts * DESIGNS * (end - top));
+        let look = each(&|(top, end, _), d| d * (end - top));
+        let upper = each(&|(top, end, _), d| if d > 0 { end - top } else { 0 });
+        let _ = writeln!(out, "strip_first:\n\t.byte {first}\nstrip_look:\n\t.byte {look}\nstrip_upper:\n\t.byte {upper}");
         out
     }
 }

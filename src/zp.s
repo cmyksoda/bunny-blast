@@ -98,6 +98,9 @@ idx:      .res 1
 lim:      .res 1
 rfrom:    .res 1        ; rows to fill
 rend:     .res 1
+rto:      .res 1
+ti:       .res 1        ; places of a row's tile and of its palette and bank
+li:       .res 1
 exv:      .res 1
 ; the wall being drawn
 wpal:     .res 1
@@ -116,13 +119,14 @@ wdp:      .res 2
 wstyle:   .res 1
 wfloor:   .res 1        ; palettes beside it, the way the tables keep them
 wceil:    .res 1
+wown:     .res 1        ; and its own
 flip:     .res 1        ; turns those back, and picks the mirrored tiles
 place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
 wgrade:   .res 1
-wrise:    .res 3        ; its base, molding, and rail: rise, and what a height needs for rows
-wfirst:   .res 3
-wlast:    .res 3
+wrise:    .res 2        ; its base and molding: rise, and what a height needs for rows
+wfirst:   .res 2
+wlast:    .res 2
 fmin:     .res 1        ; how far into its cell the camera is on the ray's lesser axis
 majback:  .res 1
 minback:  .res 1

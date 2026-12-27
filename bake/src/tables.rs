@@ -28,9 +28,6 @@ pub const STEP_ROWS: usize = 40;
 
 /// Added to the log direction along the floor's axes to keep it positive
 const LU_BIAS: f64 = 236.0;
-/// Height of a wall's rail over its floor
-pub const RAIL: i32 = 32;
-
 pub struct Tables {
     /// 256 pages of 256
     pub theta: Vec<u8>,
