@@ -21,7 +21,7 @@ sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
-names = "px py theta eye frame_begin frame_done nmi irq frozen start_over nmi_end split_end wait_end upload_end posed ticks ready odd_column".split()
+names = "px py theta eye frame_begin frame_done nmi irq frozen start_over nmi_end split_end wait_end upload_end posed ticks ready odd_column drift beat".split()
 lua = "SYM = {" + ",".join(f"{n}={sym[n]}" for n in names) + "}\n"
 lua += f"STILL = {str('still' in sys.argv).lower()}\n"
 lua += "POSES = {" + ",".join("{%s}" % ",".join(w[:4]) for w in want) + "}\n"

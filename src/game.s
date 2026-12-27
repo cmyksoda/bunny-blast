@@ -1223,11 +1223,11 @@ think:
     stx round
     ldx #THINGS-1
 @next:
-    lda close,x
-    beq @idle
     lda state,x
     cmp #HAPPY
-    beq @glad
+    beq @glad                   ; also when nobody is near: the end waits for the last one
+    ldy close,x
+    beq @idle
     cmp #GRUMPY
     beq @near
     txa                         ; what only waits for the player gets every other picture
@@ -1245,6 +1245,7 @@ think:
     lda #0
     sta kind,x
     sta close,x
+    sta state,x
     dec grumpy
     bne @idle
     lda #1

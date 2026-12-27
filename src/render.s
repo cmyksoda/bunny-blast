@@ -199,17 +199,20 @@ odd_column:
     lda ready                   ; the last picture still waits its turn: plenty of time
     ora frozen
     bne @full
-    lda nfound                  ; sprites come last, and a crowd of them needs a while
-    cmp #CROWD
     lda ticks
-    adc #0
 @past:
     cmp #TICKS*3-1
     bcc :+
     sbc #TICKS                  ; too late for this video frame, so there is another one to fill
     bcs @past
 :   tax
-    lda left
+    lda nfound                  ; sprites come last, and a crowd of them needs a while
+    cmp #CROWD
+    bcc :+
+    cpx #TICKS*3-2
+    bcs :+
+    inx
+:   lda left
     cmp hurry,x
     .ifndef PATIENT             ; to measure what whole pictures take
     bcs late_column

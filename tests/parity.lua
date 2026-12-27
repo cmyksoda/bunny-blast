@@ -12,6 +12,7 @@ on("frame_begin", function()
     emu.write(SYM.posed, 0, mem)
   end
   take = take + 1
+  emu.write(SYM.drift, 0, mem) emu.write(SYM.beat, 0, mem)   -- the water holds still
   local p = POSES[i]
   if not p then emu.stop(0) return end
   emu.write(SYM.px, p[1] & 255, mem) emu.write(SYM.px + 1, p[1] >> 8, mem)
