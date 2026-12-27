@@ -17,9 +17,9 @@ pub struct Pose {
 pub enum Look {
     Haze,
     /// `place`: height class * 32 + column; `at`: states of both line families, a << 4 | b
-    Flat { ceil: bool, angle: u8, row: u8, place: u8, at: u8 },
+    Flat { ceil: bool, water: bool, angle: u8, row: u8, place: u8, at: u8 },
     /// Near the horizon: row and log height
-    Plain { ceil: bool, row: u8, lh: u8 },
+    Plain { ceil: bool, water: bool, row: u8, lh: u8 },
     /// `tile`: haze grade << 4 | level
     Wall { tile: u8 },
     /// `y`: the line's height from the tile's top
@@ -189,12 +189,13 @@ impl Column<'_> {
     fn flat(&mut self, ceil: bool, lh: u8, row: i32, pal: u8) {
         self.frame.lh[row as usize * COLS + self.c] = lh;
         let r = if ceil { 9 - row } else { row - 10 } as usize;
+        // Only the usual height has tiles for it.
+        let water = self.wet && !ceil && self.t.height_class[lh as usize] as usize == USUAL * 32;
         if r < PLAIN_ROWS {
-            return self.put(row, Look::Plain { ceil, row: r as u8, lh }, pal);
+            return self.put(row, Look::Plain { ceil, water, row: r as u8, lh }, pal);
         }
         let angle = ((self.pose.theta as usize + 32) & 63) * ANGLES / 64;
-        let class = if self.wet && !ceil { WATERS * 32 } else { self.t.height_class[lh as usize] as usize };
-        let place = class + self.c;
+        let place = self.t.height_class[lh as usize] as usize + self.c;
         let spreads = self.t.spreads(angle, r, place);
         let (px, py) = (self.pose.x as u8, self.pose.y as u8);
         let (cu, cv) = match self.quarter() {
@@ -216,7 +217,7 @@ impl Column<'_> {
             self.t.states[(spread * 2 + mirrored as usize) * 256 + at]
         };
         let at = state(spreads[0], false, u) << 4 | state(spreads[1], back, v);
-        self.put(row, Look::Flat { ceil, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
+        self.put(row, Look::Flat { ceil, water, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
     }
 
     /// Floor from the open bottom up to a new edge at `y`, which starts to wait for what is above it

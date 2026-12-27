@@ -26,7 +26,6 @@ ASLEEP     = 0
 GRUMPY     = 1
 HAPPY      = 2                  ; counting down to leaving
 CLOSE      = 9                  ; cells
-WAVES      = 3                  ; how far the water moves at once, in half units
 
 .zeropage
 fspd:     .res 1                ; forward and sideways speed, signed
@@ -510,19 +509,7 @@ game_tick:
     beq :+
     rts
 :   inc beat
-    lda beat                    ; five steps a second, also in front of somebody who stands still
-    and #3
-    bne :+
-    lda drift
-    clc
-    adc #WAVES
-    and #127
-    sta drift
-    lda wet
-    beq :+
-    lda #0
-    sta posed
-:   jsr read_pad
+    jsr read_pad
     lda over
     beq @playing
     dec overt

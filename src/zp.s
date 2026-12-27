@@ -194,10 +194,6 @@ cid:      .res 64
 lf:       .res 48       ; log height of the eye above each floor, 0 = not below the eye
 lc:       .res 48
 lines:    .res 4        ; where they are
-drift:    .res 1        ; how far the water has moved, in half units of its pattern's 128
-wetu:     .res 1        ; the camera's place in that
-wetv:     .res 2
-wet:      .res 1        ; nonzero: there is some in view
 leanlo:   .res 2        ; `wdp` of walls along the map's axes
 leanhi:   .res 2
 rushed:   .res 1        ; 1: there isn't time for a ray in every odd column
@@ -206,6 +202,7 @@ shown:    .res 1        ; its first line in the tile map
 bobbed:   .res 1        ; the scroll of the next picture
 mixed:    .res 1        ; nonzero: a floor or ceiling of another height was in the way
 full:     .res 48       ; FULL or ROOFED
+fflat:    .res 48       ; palette of a floor, and TWIN if it is water
 lxp:      .res 24       ; scale at each gridline, by direction
 lxm:      .res 24
 lyp:      .res 24

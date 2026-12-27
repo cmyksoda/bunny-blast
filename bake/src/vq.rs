@@ -29,7 +29,7 @@ pub fn features(t: &Tile, out: &mut Vec<f32>) {
     }
 }
 
-fn dist(a: &[f32], b: &[f32]) -> f32 {
+pub fn dist(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum()
 }
 

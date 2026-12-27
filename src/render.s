@@ -124,7 +124,6 @@ render_frame:
     stx posed
     inx
     stx colnew+COL_LAST+1       ; nothing to borrow there
-    stx wet
     ; Every other column first, and those between two that show the same wall
     lda #COLUMNS_ODD
     sta left
@@ -372,16 +371,12 @@ late_column:
     lda #ROWEND
     sta botend
     lda floorceil-1,y
-    cmp #WET
-    bne :+
-    jsr wet_rows
-    jmp @ceiling
-:   cmp #ALONE
+    cmp #ALONE
     bne :+
     jsr lone_rows
     jmp @ceiling
 :   pha
-    and #$C0
+    and #$C0 | TWIN
     sta cflip
     txa                         ; the ceiling is done as far as this floor goes,
     eor #$FF
@@ -565,6 +560,19 @@ heights:
     ldx #FULL | ROOFED
 :   txa
     sta full,y
+    lda eye                     ; water has tiles for the usual height
+    sec
+    sbc fh,y
+    eor #STRIP_EYE
+    beq :+
+    lda #0
+    beq :++
+:   lda rpat,y
+    and #WATERY
+    beq :+
+    lda #TWIN
+:   ora fpal,y
+    sta fflat,y
     dey
     bpl @next
     rts
@@ -708,36 +716,6 @@ floor_axes:
     sta camq
     eor #127
     sta camq+1
-    ; The same in the water, whose pattern drifts along x and y
-    lda theta
-    clc
-    adc #32
-    sta t0
-    bmi :+                      ; u = -x or -y
-    lda drift
-    clc
-    bcc :++
-:   lda drift
-    eor #127
-    sec
-:   adc pu
-    and #127
-    sta wetu
-    lda t0
-    asl
-    eor t0
-    bmi :+                      ; v = -x or -y
-    lda drift
-    clc
-    bcc :++
-:   lda drift
-    eor #127
-    sec
-:   adc camq
-    and #127
-    sta wetv
-    eor #127
-    sta wetv+1
     rts
 
 .segment "CODE"
@@ -1099,50 +1077,6 @@ home_ray:
 ; In `floorceil`, whose palette takes up bits 6 and 7
 ALONE = 1                       ; the ceiling doesn't mirror the floor
 LINED = 2                       ; its last mirrored row may show a line
-WET   = 4                       ; water, and alone
-
-; `floor_rows` for water
-wet_rows:
-    lda pu
-    pha
-    lda pw
-    pha
-    lda wetu
-    sta pu
-    ldy #0
-    bit octv
-    bpl :+
-    iny
-:   lda wetv,y
-    sta pw
-    lda #WATERS*32
-    ora col
-    sta fplace
-    sta wet
-    lda vbank
-    sta $5115
-    lda botend
-    cmp #ROWEND
-    bne @early
-    jsr keep_floor
-    lda #WET
-    sta floorceil,y
-    ldy lh
-    lda fbank
-    jsr full_flat
-    jmp @dry
-@early:
-    sbc #ROWMID                 ; carry is clear
-    sta flast
-    ldy lh
-    lda fbank
-    jsr early_flat
-@dry:
-    pla
-    sta pw
-    pla
-    sta pu
-    rts
 
 ; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
 ; can't live in the drawing bank.
@@ -1152,8 +1086,8 @@ wet_rows:
 ; its line may round to another row than this floor's.
 floor_rows:
     ldy cur
-    lda rpat,y
-    bmi wet_rows
+    lda fflat,y
+    sta spal
     lda toprow
     .byte $2C                   ; skips the next instruction
 lone_rows:                      ; without the ceiling
@@ -1611,6 +1545,7 @@ last_haze:
 .endmacro
 
 STYLED = $40                    ; in an open sector's `rpat`
+WATERY = $80
 SMOOTH = 8                      ; steps in scale that two columns of a slant may be apart, 12%
 
 ; Z set and A = 0: this wall was hit in the cell the last one was hit in, or next to it.
@@ -1739,6 +1674,7 @@ partly_known:
     lda wpal
     sta epa
     lda spal
+    and #$C0
     sta epb
     jsr edge_rows
 
@@ -2112,6 +2048,7 @@ exact_wall:
     lda wpal
     sta epa
     lda spal
+    and #$C0
     sta epb
     jsr edge_rows
 @nofloor:
@@ -2559,6 +2496,7 @@ leave_bot:
     lda elo
     sta blo
     lda spal
+    and #$C0
     sta bpal
     lda ny
     sta boty

@@ -54,15 +54,32 @@ pub fn centered(v: f64, p: f64) -> f64 {
     (v + p / 2.0).rem_euclid(p) - p / 2.0
 }
 
-/// Resolves a supersampled mix plus haze into one color role.
+fn bayer(x: usize, y: usize) -> f64 {
+    (BAYER[y & 7][x & 7] as f64 + 0.5) / 64.0
+}
+
+/// The one role a sample has: halftones are settled by the pixel it is in.
+pub fn tone(mix: Mix, x: usize, y: usize) -> Mix {
+    let th = bayer(x + 2, y + 1);
+    let mut acc = 0.0;
+    for i in [3, 2, 0] {
+        acc += mix[i];
+        if th < acc {
+            return solid(i);
+        }
+    }
+    solid(1)
+}
+
+/// Resolves a pixel's roles, by how much of it has which one, plus haze. Lines stay nearly solid: only where
+/// one lies right between two pixels, both take turns.
 pub fn pick(mix: Mix, fog: f64, x: usize, y: usize) -> u8 {
-    if (BAYER[y & 7][x & 7] as f64 + 0.5) / 64.0 < fog {
+    if bayer(x, y) < fog {
         return 0;
     }
-    // Sharpening keeps shapes crisp and leaves dither for true halftones.
-    let w = mix.map(|m| m * m * m);
-    let total: f64 = w.iter().sum();
-    let th = (BAYER[(y + 1) & 7][(x + 2) & 7] as f64 + 0.5) / 64.0 * total;
+    let all: f64 = mix.iter().sum();
+    let w = mix.map(|m| (m / all).powi(7));
+    let th = bayer(x + 2, y + 1) * w.iter().sum::<f64>();
     let mut acc = 0.0;
     for i in [3, 2, 0, 1] {
         acc += w[i];
@@ -84,9 +101,9 @@ fn paint(fog: impl Fn(f64, f64) -> f64, sample: impl Fn(f64, f64) -> Mix) -> Til
                 for i in 0..N {
                     let sx = x as f64 + (i as f64 + 0.5) / N as f64 - 4.0;
                     let sy = y as f64 + (j as f64 + 0.5) / N as f64 - 4.0;
-                    let m = sample(sx, sy);
+                    let m = tone(sample(sx, sy), x, y);
                     for k in 0..4 {
-                        mix[k] += m[k] / (N * N) as f64;
+                        mix[k] += m[k];
                     }
                 }
             }
@@ -237,6 +254,9 @@ fn floor_at(u: f64, v: f64) -> Mix {
     }
 }
 
+/// Water where nothing shines on it
+const DEEP: Mix = [0.0, 0.0, 0.65, 0.35];
+
 /// Deep water with a net of light on it, brightest where its threads cross. They lie on the lines the
 /// states know.
 fn water_at(u: f64, v: f64) -> Mix {
@@ -248,7 +268,7 @@ fn water_at(u: f64, v: f64) -> Mix {
     } else if a.min(b) < 3.0 {
         solid(2)
     } else {
-        blend(2, 3, 0.45)
+        DEEP
     }
 }
 
@@ -338,11 +358,15 @@ impl Spot {
 }
 
 /// A floor or ceiling by the horizon, too far away for its pattern
-pub fn plain(ceil: bool, row: usize, height: f64) -> Tile {
+pub fn plain(ceil: bool, water: bool, row: usize, height: f64) -> Tile {
     let z = |y: f64| {
         height * FY / 64.0 / (row as f64 * 8.0 + 4.0 + if ceil { -y } else { y }).max(0.5)
     };
-    // half of a floor's squares are half white
-    let mix = if ceil { solid(2) } else { blend(2, 1, 0.25) };
+    let mix = match (ceil, water) {
+        (true, _) => solid(2),
+        (_, true) => DEEP,
+        // half of a floor's squares are half white
+        _ => blend(2, 1, 0.25),
+    };
     paint(|_, y| fog_at(z(y)), |_, _| mix)
 }

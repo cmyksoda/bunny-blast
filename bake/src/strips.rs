@@ -28,8 +28,6 @@ pub const LEANS: usize = 48;
 /// Distances in a lean's pages
 pub const DISTANCES: usize = 128;
 
-/// Banks of tiles a zone has for walls. Those with odd numbers mirror the ones before them.
-pub const TILE_BANKS: usize = 32;
 /// Parts of a cell with palettes and tile banks of their own: beside the picture, its sides, its middle
 const PARTS: usize = 3;
 /// Before a shape's tables: where its pictures begin and how wide they are, places a cell, the shared place,
@@ -188,6 +186,7 @@ fn paint_tile(z0: f64, k: f64, wide: f64, middle: f64, design: usize, row: usize
     let beside = (0..samples).filter(|i| !on_wall(at(*i).1)).count() * 2 > samples;
     // Only one side has its own color in this tile. What is on the other one takes the haze's.
     let foreign = |m: Mix| [m[0] + m[2], m[1], 0.0, m[3]];
+    let pixel = decor::Pixel(wide.abs(), z0 * 64.0 / FY);
     let mut mix = [([0.0f64; 4], 0.0f64); 64];
     for i in 0..samples {
         let (u, v, z, px) = at(i);
@@ -195,14 +194,18 @@ fn paint_tile(z0: f64, k: f64, wide: f64, middle: f64, design: usize, row: usize
             paint::solid(if beside { 2 } else { 0 })
         } else if v.min(TALL as f64 - v) * px < 0.7 {
             paint::solid(3)
-        } else if beside {
-            foreign(decor::wall(design, u, v, TALL as f64))
         } else {
-            decor::wall(design, u, v, TALL as f64)
+            let m = decor::wall(design, u, v, TALL as f64, pixel);
+            if beside {
+                foreign(m)
+            } else {
+                m
+            }
         };
-        let sum = &mut mix[i / (N * N)];
-        for (sum, v) in sum.0.iter_mut().zip(m) {
-            *sum += v / (N * N) as f64;
+        let n = i / (N * N);
+        let sum = &mut mix[n];
+        for (sum, v) in sum.0.iter_mut().zip(paint::tone(m, n % 8, n / 8)) {
+            *sum += v;
         }
         sum.1 += paint::fog_at(z) / (N * N) as f64;
     }
@@ -255,9 +258,9 @@ pub struct Strips {
     pub report: String,
 }
 
-/// `uses`: how often a scale, an angle (half a turn), and a column come together. `first_bank`: number
-/// of the first bank of wall tiles by zone.
-pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 4]) -> Strips {
+/// `uses`: how often a scale, an angle (half a turn), and a column come together. `pairs`: numbers of the
+/// banks for wall tiles by zone, each followed by one for their mirror images
+pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, pairs: &[Vec<usize>; 4]) -> Strips {
     // The leans seen most; the others are rare enough to take the nearest one of those.
     let mut often: BTreeMap<Lean, f32> = BTreeMap::new();
     for ((_, a, c), n) in uses {
@@ -354,7 +357,7 @@ pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 
         }
     }
     for zone in 0..4 {
-        out.zone(zone, &kept, &weight, first_bank[zone]);
+        out.zone(zone, &kept, &weight, &pairs[zone]);
     }
     out
 }
@@ -372,7 +375,7 @@ struct Group {
 }
 
 impl Strips {
-    fn zone(&mut self, zone: usize, kept: &[(Shape, usize)], weight: &BTreeMap<Shape, f32>, first_bank: u8) {
+    fn zone(&mut self, zone: usize, kept: &[(Shape, usize)], weight: &BTreeMap<Shape, f32>, pairs: &[usize]) {
         let groups: Vec<Group> = kept
             .par_iter()
             .flat_map_iter(|&(shape, at)| {
@@ -404,7 +407,7 @@ impl Strips {
             .collect();
         let lists: Vec<Vec<Tile>> = groups.iter().map(|g| g.tiles.iter().map(|t| t.1).collect()).collect();
         let w: Vec<f32> = groups.iter().map(|g| weight[&g.shape].max(0.01) / stored(g.shape) as f32).collect();
-        let (bank, index, tiles, error) = vq::banks_cached(&lists, &w, TILE_BANKS / 2);
+        let (bank, index, tiles, error) = vq::banks_cached(&lists, &w, pairs.len());
         let _ = writeln!(self.report, "strips {zone}: {} groups, error {error:.2}", groups.len());
         for ((g, bank), index) in groups.iter().zip(bank).zip(index) {
             let span = rows(g.shape);
@@ -417,7 +420,7 @@ impl Strips {
                 // Below the horizon the first design was painted; the other one has its own color there.
                 let pal = if g.design.is_none() && g.pal != BESIDE { decor::own(d) } else { g.pal };
                 self.data[head + (g.part * DESIGNS + d) * tall + i] =
-                    (pal << 6 ^ PALETTE_FLIP) | (first_bank + bank * 2);
+                    (pal << 6 ^ PALETTE_FLIP) | pairs[bank as usize] as u8;
                 self.edges[self.data[g.at + 5] as usize / DESIGNS][i] |= pal == BESIDE;
             }
             let looks = parts(g.shape) * DESIGNS * tall;

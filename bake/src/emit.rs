@@ -122,7 +122,7 @@ fn flats(rom: &Rom) -> String {
                         match value {
                             0 => (0xA0 + spreads[0]) as u8,
                             1 => (0xA0 + SPREADS + spreads[1]) as u8,
-                            _ => rom.flat_bank[flat_index(angle, r, place)],
+                            _ => rom.flat_bank[flat_index(ceil, angle, r, place)],
                         }
                     })
                     .collect();
@@ -587,7 +587,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("DISTANCES", strips::DISTANCES),
         ("STRIP_TALL", strips::TALL as usize),
         ("STRIP_EYE", strips::EYE as usize),
-        ("WATERS", WATERS),
+        ("TWIN", TWIN),
         ("OWN0", (decor::own(0) << 6 ^ strips::PALETTE_FLIP) as usize),
         ("OWN1", (decor::own(1) << 6 ^ strips::PALETTE_FLIP) as usize),
         ("PALETTE_FLIP", strips::PALETTE_FLIP as usize),

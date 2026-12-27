@@ -264,11 +264,9 @@ strip_flats:
     cpx #ROWEND
     bcs :+
     ldy cur
-    lda rpat,y
-    bmi strip_lines             ; water isn't like the ceiling
     lda lf,y
     sta lh
-    lda fpal,y
+    lda fflat,y
     sta spal
     eor cpal,y
     sta cflip
