@@ -28,22 +28,22 @@ slant 17 8 18 10 . #
 # thing: imp, heart or star, then where
 thing imp 12.5 2.5
 thing imp 19.6 8.5
-thing imp 21.6 14.0
-thing imp 12.0 21.6
-thing imp 7.5 14.2
-thing imp 1.9 17.9
+thing imp 15.0 13.8
+thing imp 20.6 14.2
+thing imp 19.6 18.0
+thing imp 7.4 14.0
+thing imp 1.9 18.9
 thing imp 9.6 7.2
 thing imp 2.0 10.6
-thing imp 16.9 17.9
 thing heart 20.6 11.3
-thing heart 22.1 22.0
-thing heart 1.8 21.9
+thing heart 21.3 19.2
+thing heart 1.7 13.7
 thing heart 5.9 8.9
 thing star 8.0 1.8
 thing star 16.6 5.6
-thing star 1.7 13.7
+thing star 14.7 19.3
 thing star 9.8 10.8
-thing star 12.0 14.0
+thing star 11.5 15.9
 map
 ########################
 #..............#########
@@ -58,14 +58,14 @@ CmmCCmmCCmmC#####.....##
 CmmmmmmmmmmC######....##
 CmmmmmmmmmmC######....##
 CCCCCaCCCCCCCCCCCCC..CCC
-#TTtssssss#,,,,,,,,,,,,C
-#TTtssssss#,,,,,,,,,,,,C
-#TTtssssss#,,wwwwwwww,,C
-#TTtssssss#,,wwwwwwww,,C
-#TTtsssssss,,wwwwwwww,,C
-#TTtsssssss,,wwwwwwww,,C
-#TTtssssss#,,wwwwwwww,,C
-#TTtssssss#,,wwwwwwww,,C
-#TTtssssss#,,,,,,,,,,,,C
-#TTtssssss#,,,,,,,,,,,,C
-###########CCCCCCCCCCCCC
+#ssssssss#CCCC,,,,,,,,CC
+#ssssssss#CCCC,,,,,,,,CC
+#ssssssss,,,,,,,,,,,,,CC
+#ssssssss,,,,,,,,wwwwwCC
+#tttttsss#CCCC,,,wwwwwCC
+#TTTttsss#CCCC,,,wwwwwCC
+#TTTttsss#CCCC,,,wwwwwCC
+##########CCCCCCCCCCCCCC
+##########CCCCCCCCCCCCCC
+##########CCCCCCCCCCCCCC
+##########CCCCCCCCCCCCCC

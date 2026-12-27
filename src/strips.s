@@ -136,13 +136,15 @@ strip_part:
 :   sta tlow                    ; below the horizon
     lda tp+1
     sta tlow+1
+    ldy rfrom
+    cpy #ROWMID
+    bcs :+
     lda tp
-    clc
-    adc strip_upper,x
+    adc strip_upper,x           ; carry is clear
     sta tp
     bcc :+
     inc tp+1
-:   ldy rfrom
+:
     lda part_lo-ROW0,y
     sta jv
     lda part_hi-ROW0,y
