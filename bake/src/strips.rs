@@ -4,7 +4,7 @@
 //! others borrow the nearest one. Walls that fall to the left are mirror images of those that fall to
 //! the right, so only one side is kept, and just half of a cell for walls seen straight on.
 
-use crate::{decor, decor::DESIGNS, geom::*, paint, paint::Tile, rom::BANK, vq};
+use crate::{decor, decor::DESIGNS, geom::*, paint, paint::Mix, paint::Tile, rom::BANK, vq};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -15,15 +15,14 @@ pub const EYE: i32 = TALL / 2;
 
 /// Steps of distance between the horizon and a ceiling that just fits the view; nearer walls, which
 /// take more room, get fewer. Then rounding of slope, of width, and of the place in pixels.
-const NEAR: f64 = 50.0;
+const NEAR: f64 = 70.0;
 const FITS: f64 = 1.5;
-const NEARER: f64 = 0.8;
-const SLOPE: f64 = 0.8;
+const NEARER: f64 = 0.5;
+const SLOPE: f64 = 1.1;
 const WIDTH: f64 = 0.5;
-const PLACE: f64 = 1.5;
-/// Most places along a cell that are told apart, for slanted walls and for those seen straight on, which
-/// only take half the room
-const PLACES: [f64; 2] = [40.0, 88.0];
+const PLACE: f64 = 0.75;
+/// Most places along a cell; walls seen straight on, which only take half the room, get twice as many
+const MOST: f64 = 80.0;
 /// Leans the map to shapes has room for, two pages each
 pub const LEANS: usize = 48;
 /// Distances in a lean's pages
@@ -33,9 +32,10 @@ pub const DISTANCES: usize = 128;
 pub const TILE_BANKS: usize = 32;
 /// Parts of a cell with palettes and tile banks of their own: beside the picture, its sides, its middle
 const PARTS: usize = 3;
-/// Before a shape's tables: places, bytes a place takes, its span * DESIGNS. The first byte of a place
-/// tells where its part's palettes and banks start.
-const HEAD: usize = 3;
+/// Before a shape's tables: where its pictures begin and how wide they are, places a cell, the shared place,
+/// bytes a place takes, its span * DESIGNS. The first byte of a place tells where its part's palettes and
+/// banks start.
+const HEAD: usize = 6;
 /// Palette of tiles that show more of the floor or ceiling than of the wall. No design uses that one.
 pub const BESIDE: u8 = 2;
 /// Turns it into 3, which one compare can tell from the others.
@@ -92,25 +92,48 @@ fn width(s: Shape) -> f64 {
     distance(s.0) * 64.0 / FX * (s.1 .1 as f64 * WIDTH).exp()
 }
 
-/// A whole number of them to a column's width, so that neighbors always fit together, even where a place is
-/// several pixels wide
-fn places(s: Shape) -> usize {
-    let column = 64.0 / width(s) / 8.0;
-    let most = PLACES[(s.1 .0 == 0) as usize] / column;
-    ((column * (8.0 / PLACE).round().min(most.floor()).max(1.0)).round() as usize).max(1)
+/// Where a shape's pictures are, as places in 1/256 of a cell from its left end, and how many of its tables'
+/// places a whole cell of them would have. Everything beside them shares one place, the last.
+#[derive(Clone, Copy)]
+struct Places {
+    from: usize,
+    wide: usize,
+    cell: usize,
+    /// Those in the tables, without the shared one
+    kept: usize,
+}
+
+/// A whole number of places to a column's width, so that neighbors always fit together, even where a place
+/// is several pixels wide
+fn places(s: Shape) -> Places {
+    // What a column shows to either side of its middle
+    let reach = 4.0 * width(s) / (1.0 - slope(s.1) * 4.0 / FX).max(0.2);
+    let from = ((32.0 - decor::HALF - reach) * 4.0).floor().max(0.0) as usize;
+    let straight = s.1 .0 == 0;
+    let columns = 64.0 / width(s) / 8.0;
+    let most = MOST / columns * if straight { 2.0 } else { 1.0 };
+    let cell = ((columns * (8.0 / PLACE).round().min(most.floor()).max(1.0)).round() as usize).clamp(1, 255);
+    let wide = (256 - 2 * from).min(255);
+    let half = if straight { 128 - from } else { wide };
+    Places { from, wide, cell, kept: ((half - 1) * cell >> 8) + 1 }
 }
 
 /// Those in the tables
 fn stored(s: Shape) -> usize {
-    if s.1 .0 == 0 {
-        places(s).div_ceil(2)
-    } else {
-        places(s)
+    places(s).kept + 1
+}
+
+/// The middle of a place, in height units along the cell
+fn middle(s: Shape, place: usize) -> f64 {
+    let p = places(s);
+    if place == p.kept {
+        return if p.from > 0 { 0.0 } else { middle(s, p.kept - 1) };
     }
+    (p.from as f64 + (place as f64 + 0.5) * 256.0 / p.cell as f64) / 4.0
 }
 
 fn parts(s: Shape) -> usize {
-    if places(s) < 8 {
+    if stored(s) < 8 {
         1
     } else {
         PARTS
@@ -119,10 +142,10 @@ fn parts(s: Shape) -> usize {
 
 /// The part of a cell a place is in
 fn part(s: Shape, place: usize) -> usize {
-    match (place * 2 + 1).abs_diff(places(s)) as f64 / places(s) as f64 {
+    match (middle(s, place) - 32.0).abs() {
         _ if parts(s) == 1 => 0,
-        off if off < 0.25 => 2,
-        off if off < 0.75 => 1,
+        off if off < 10.0 => 2,
+        _ if place < places(s).kept => 1,
         _ => 0,
     }
 }
@@ -144,46 +167,50 @@ fn stride(top: usize, end: usize) -> usize {
 
 /// One tile of a shape, and its palette
 fn tile(s: Shape, design: usize, row: usize, place: usize) -> (Tile, u8) {
+    paint_tile(distance(s.0), slope(s.1), width(s), middle(s, place), design, row)
+}
+
+/// A tile of a wall: its distance and slope in the column's middle, height units a pixel takes along it, and
+/// the place along its cell
+fn paint_tile(z0: f64, k: f64, wide: f64, middle: f64, design: usize, row: usize) -> (Tile, u8) {
     const N: usize = 4;
-    let (z0, k, wide) = (distance(s.0), slope(s.1), width(s));
-    let middle = (place as f64 + 0.5) * 64.0 / places(s) as f64;
-    let mut mix = [([0.0f64; 4], 0.0f64); 64];
-    // What counts is whose own color shows more: white is in every palette.
-    let (mut own, mut beside) = ([0.0f64; 4], 0.0);
-    for i in 0..64 * N * N {
+    // Where a sample is on the wall, how far away, and pixels a unit takes there
+    let at = |i: usize| {
         let (at, q) = (i / (N * N), i % (N * N));
         let x = (at % 8) as f64 + ((q % N) as f64 + 0.5) / N as f64 - 4.0;
         let y = (row * 8 + at / 8) as f64 + ((q / N) as f64 + 0.5) / N as f64 - HORIZON as f64;
         let g = (1.0 + k * x / FX).max(0.05);
-        let z = z0 / g;
-        let px = FY / 64.0 / z;
-        let v = EYE as f64 - y / px;
-        let over = TALL as f64 - v;
-        let m = if v < 0.0 || over < 0.0 {
-            beside += 1.0;
-            paint::solid(2)
+        let px = FY / 64.0 / z0 * g;
+        (middle + wide * x / g, EYE as f64 - y / px, z0 / g, px)
+    };
+    let samples = 64 * N * N;
+    let on_wall = |v: f64| (0.0..=TALL as f64).contains(&v);
+    let beside = (0..samples).filter(|i| !on_wall(at(*i).1)).count() * 2 > samples;
+    // Only one side has its own color in this tile. What is on the other one takes the haze's.
+    let foreign = |m: Mix| [m[0] + m[2], m[1], 0.0, m[3]];
+    let mut mix = [([0.0f64; 4], 0.0f64); 64];
+    for i in 0..samples {
+        let (u, v, z, px) = at(i);
+        let m = if !on_wall(v) {
+            paint::solid(if beside { 2 } else { 0 })
+        } else if v.min(TALL as f64 - v) * px < 0.7 {
+            paint::solid(3)
+        } else if beside {
+            foreign(decor::wall(design, u, v, TALL as f64))
         } else {
-            let (m, pal) = decor::wall(design, middle + wide * x / g, v, TALL as f64);
-            own[pal as usize] += if m[2] + m[3] > 0.0 { 1.0 } else { 0.1 };
-            if v.min(over) * px < 0.7 {
-                paint::solid(3)
-            } else {
-                m
-            }
+            decor::wall(design, u, v, TALL as f64)
         };
-        for (sum, v) in mix[at].0.iter_mut().zip(m) {
+        let sum = &mut mix[i / (N * N)];
+        for (sum, v) in sum.0.iter_mut().zip(m) {
             *sum += v / (N * N) as f64;
         }
-        mix[at].1 += paint::fog_at(z) / (N * N) as f64;
+        sum.1 += paint::fog_at(z) / (N * N) as f64;
     }
     let mut out = [0; 64];
     for (i, (m, fog)) in mix.iter().enumerate() {
         out[i] = paint::pick(*m, *fog, i % 8, i / 8);
     }
-    if beside > own.iter().sum::<f64>() {
-        return (out, BESIDE);
-    }
-    (out, (0..4).max_by(|&a, &b| own[a].total_cmp(&own[b])).unwrap() as u8)
+    (out, if beside { BESIDE } else { decor::own(design) })
 }
 
 fn mirror(t: &Tile) -> Tile {
@@ -317,9 +344,9 @@ pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 
             out.edges.push(vec![false; end - top]);
         }
         let tall = end - top;
-        out.data[*at] = places(*s) as u8;
-        out.data[at + 1] = stride(top, end) as u8;
-        out.data[at + 2] = (n * DESIGNS) as u8;
+        let p = places(*s);
+        let head = [p.from, p.wide, p.cell, p.kept, stride(top, end), n * DESIGNS];
+        out.data[*at..][..HEAD].copy_from_slice(&head.map(|v| v as u8));
         for place in 0..stored(*s) {
             let looks = parts(*s) * DESIGNS * tall;
             out.data[at + HEAD + looks + place * stride(top, end)] =
@@ -391,7 +418,7 @@ impl Strips {
                 let pal = if g.design.is_none() && g.pal != BESIDE { decor::own(d) } else { g.pal };
                 self.data[head + (g.part * DESIGNS + d) * tall + i] =
                     (pal << 6 ^ PALETTE_FLIP) | (first_bank + bank * 2);
-                self.edges[self.data[g.at + 2] as usize / DESIGNS][i] |= pal == BESIDE;
+                self.edges[self.data[g.at + 5] as usize / DESIGNS][i] |= pal == BESIDE;
             }
             let looks = parts(g.shape) * DESIGNS * tall;
             let later = if g.design == Some(1) { tall } else { 0 };
@@ -409,9 +436,11 @@ impl Strips {
         let u = if other { !u } else { u } as usize;
         let at = self.shapes[lean as usize >> 1][self.near[s as usize] as usize];
         let head = &self.data[at..];
-        let (top, end, parts) = self.spans[head[2] as usize / DESIGNS];
+        let [from, wide, cell, shared, stride, span] = std::array::from_fn(|i| head[i] as usize);
+        let (top, end, parts) = self.spans[span / DESIGNS];
         let tall = end - top;
-        let tiles = HEAD + parts * DESIGNS * tall + (u * head[0] as usize >> 8) * head[1] as usize;
+        let place = if u >= from && u - from < wide { (u - from) * cell >> 8 } else { shared };
+        let tiles = HEAD + parts * DESIGNS * tall + place * stride;
         Found {
             span: (top, end),
             tiles: at + tiles + 1,

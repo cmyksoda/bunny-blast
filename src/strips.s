@@ -10,7 +10,7 @@
     sta $5114
     ldy col
     lda (wdp),y
-    .local other, same, both
+    .local other, same, both, beside, found
     lsr
     tax
     lda uu
@@ -45,14 +45,26 @@ both:
     sta shape+1
     lda (sbank),y
     sta $5115
-    ; tiles of this place
-    ldx place
-    stx $5205
+    ; tiles of this place: beside the pictures, all along the wall is the same one
     ldy #0
+    lda place
+    sec
+    sbc (shape),y
+    iny
+    cmp (shape),y
+    iny
+    bcs beside
+    sta $5205
     lda (shape),y
     sta $5206
     ldx $5206
+    bcc found
+beside:
     iny
+    lda (shape),y
+    tax
+found:
+    ldy #4
     lda (shape),y
     stx $5205
     sta $5206

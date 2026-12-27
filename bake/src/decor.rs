@@ -1,24 +1,26 @@
-//! What the walls show: a bunny's poster or an ice cream in a window, over a paneled base.
+//! What the walls show: a bunny's portrait or an ice cream in a window, between level bands.
 //!
 //! u runs along a cell and v up from the floor, both in height units. Left and right halves are alike,
-//! and what only one design has sits over the horizon: the tables count on both.
+//! and what only one design has sits over the horizon: the tables count on both. Away from the pictures
+//! a wall is the same all along, so the tables can spend their room on where the pictures are.
 
 use crate::paint::*;
 
 pub const DESIGNS: usize = 2;
 pub const BUNNY: usize = 0;
 const OWN: [u8; DESIGNS] = [1, 0];
-/// Palette of the poster's paper and the cone
-const BUTTER: u8 = 3;
 
 /// Palette of a wall's own colors
 pub fn own(design: usize) -> u8 {
     OWN[design]
 }
 
-/// How far a point is outside of a box, negative inside
-fn outside(u: f64, v: f64, left: f64, bottom: f64, top: f64) -> f64 {
-    ((u - 32.0).abs() - (32.0 - left)).max(bottom - v).max(v - top)
+/// Everything that isn't a level band is this close to a cell's middle.
+pub const HALF: f64 = 19.0;
+
+/// How far a point is outside of a box around the middle, negative inside
+fn outside(x: f64, v: f64, half: f64, bottom: f64, top: f64) -> f64 {
+    (x - half).max(bottom - v).max(v - top)
 }
 fn disc(x: f64, y: f64, r: f64) -> f64 {
     x.hypot(y) - r
@@ -36,111 +38,74 @@ fn heart(x: f64, y: f64) -> bool {
     }
 }
 
-/// Mix of roles and the palette at a point of a wall `tall` units high
-pub fn wall(design: usize, u: f64, v: f64, tall: f64) -> (Mix, u8) {
-    let pal = OWN[design];
-    let (white, mid, dark) = ((solid(1), pal), (solid(2), pal), (solid(3), pal));
-    let u = u.rem_euclid(64.0);
-    let x = (u - 32.0).abs();
+/// Mix of roles at a point of a wall `tall` units high
+pub fn wall(design: usize, u: f64, v: f64, tall: f64) -> Mix {
+    let (white, mid, dark) = (solid(1), solid(2), solid(3));
+    let x = (u.rem_euclid(64.0) - 32.0).abs();
 
-    // Icing drips from the top, most where the picture hangs.
-    let wave = (x * std::f64::consts::TAU / 16.0).cos().max(-0.35);
-    let drip = tall - 7.5 - 4.0 * wave - if x < 8.0 { 1.5 } else { 0.0 };
-    if v > drip || v < 5.0 {
+    // Icing along the top, with drips over the picture
+    let drips = if x < HALF { 1.6 - 1.6 * (x * std::f64::consts::TAU / HALF * 1.5).cos() } else { 0.0 };
+    let icing = tall - 7.0 + drips;
+    if v > icing || v < 8.0 {
         return white;
     }
-    if v > drip - 1.7 || v < 6.6 {
+    if v > icing - 1.7 || v < 9.7 {
         return dark;
     }
     // the rail
-    if (36.5..40.0).contains(&v) {
+    if (36.5..41.0).contains(&v) {
         return white;
     }
-    if (34.9..41.3).contains(&v) || x > 31.1 {
+    if (34.9..42.6).contains(&v) {
         return dark;
     }
     if v < 35.0 {
-        let d = outside(u, v, 6.0, 10.0, 31.0);
-        return match d {
-            d if d >= 0.9 => mid,
-            d if d > -0.9 => dark,
-            d if d > -2.8 && v > 28.0 => white,
-            _ if heart((u - 32.0) / 9.0, (v - 17.6) / 9.0) => dark,
-            _ => (blend(2, 3, 0.22), pal),
+        return match outside(x, v, HALF, 13.0, 31.5) {
+            d if d > 0.0 => mid,
+            d if d > -1.7 => dark,
+            _ if heart(x / 11.0, (v - 17.0) / 11.0) => white,
+            _ => blend(2, 3, 0.3),
         };
     }
-    let dots = |p: f64| centered(p, 8.0).abs();
-    let paper = if dots(u) + dots(v) < 1.7 { white } else { mid };
-    if design == BUNNY {
-        poster(u, x, v, paper, white, dark)
-    } else {
-        window(u, x, v, paper, white, dark)
+    match outside(x, v, HALF, 48.5, 84.5) {
+        d if d > 0.0 => mid,
+        d if d > -1.7 => dark,
+        d if d > -4.6 => white,
+        d if d > -6.0 => dark,
+        _ if design == BUNNY => bunny(x, v),
+        _ => ice_cream(x, v),
     }
 }
 
-type Look = (Mix, u8);
-
-/// The pictures are drawn a bit bigger than they fit between the horizon and the icing.
-const SMALLER: f64 = 1.13;
-
-fn poster(u: f64, x: f64, v: f64, paper: Look, white: Look, dark: Look) -> Look {
-    let inner = |i| (solid(i), BUTTER);
-    match outside(u, v, 11.0, 51.0, 86.5) {
-        d if d > 1.2 => return paper,
-        d if d > -0.6 => return dark,
-        d if d > -2.8 => return white,
-        d if d > -4.0 => return inner(3),
-        _ => {}
-    }
-    let (u, x, v) = (32.0 + (u - 32.0) * SMALLER, x * SMALLER, 41.0 + (v - 51.0) * SMALLER);
-    let ear = |a, b| oval(x - 6.0, v - 67.5, a, b);
-    let bunny = oval(x, v - 53.5, 13.0, 8.6).min(ear(3.7, 8.6));
-    if disc(x - 5.2, v - 54.5, 1.7) < 0.0 || heart((u - 32.0) / 4.5, (v - 49.4) / 4.0) {
-        inner(3)
-    } else if ear(1.5, 5.4) < 0.0 || oval(x - 8.6, v - 50.8, 2.0, 1.2) < 0.0 {
-        inner(2)
-    } else if bunny < -0.3 {
-        inner(1)
-    } else if bunny < 1.3 {
-        inner(3)
+/// Between 54.5 and 78.5, and 13 to each side
+fn bunny(x: f64, v: f64) -> Mix {
+    let ear = |a, b| oval(x - 4.8, v - 70.5, a, b);
+    let head = oval(x, v - 60.5, 11.0, 7.6).min(ear(3.4, 7.6));
+    if disc(x - 4.6, v - 61.0, 1.6) < 0.0 || oval(x, v - 58.0, 1.5, 1.0) < 0.0 {
+        solid(3)
+    } else if ear(1.3, 5.0) < 0.0 || oval(x - 7.7, v - 57.8, 1.9, 1.2) < 0.0 {
+        solid(0)
+    } else if head < 0.0 {
+        solid(1)
+    } else if head < 1.5 {
+        solid(3)
     } else {
-        inner(2)
+        solid(0)
     }
 }
 
-fn window(u: f64, x: f64, v: f64, paper: Look, white: Look, dark: Look) -> Look {
-    match outside(u, v, 9.0, 52.0, 86.5) {
-        d if d > 3.2 => return paper,
-        d if d > 1.7 => return dark,
-        d if d > -1.0 => return white,
-        d if d > -2.4 => return dark,
-        _ => {}
-    }
-    let (ice, cone) = (|i| (solid(i), dark.1), |i| (solid(i), BUTTER));
-    let (x, v) = (x * SMALLER, 41.4 + (v - 52.0) * SMALLER);
-    let drip = 1.6 * (x * 0.9).cos();
-    let low = disc(x, v - 60.0, 9.6).min(oval(x, v - 55.2, 11.2, 2.8));
-    let top = disc(x, v - 69.0, 7.6);
-    if disc(x, v - 76.6, 2.3) < 0.0 {
-        return ice(3);
-    }
-    if top < 1.0 && v > 62.6 + drip {
-        return match top {
-            t if t > -1.5 || v < 63.8 + drip => ice(3),
-            _ if disc(x - 3.2, v - 71.8, 1.4) < 0.0 => ice(1),
-            _ => ice(2),
+fn ice_cream(x: f64, v: f64) -> Mix {
+    let scoop = disc(x, v - 70.0, 7.4);
+    let half = (v - 54.0) * 0.6;
+    if v > 66.0 && scoop < 0.0 {
+        return match scoop {
+            d if d > -1.5 || v < 67.4 => solid(3),
+            _ if disc(x - 2.8, v - 73.0, 1.4) < 0.0 => solid(1),
+            _ => solid(2),
         };
     }
-    if low < 0.0 {
-        let sprinkle = centered(x + v * 0.6, 7.0).abs() < 1.5 && centered(v - x * 0.35, 6.0).abs() < 0.8;
-        return ice(if low > -1.5 { 3 } else if sprinkle { 2 } else { 1 });
+    if v <= 66.0 && x < half + 0.8 {
+        return if x > half - 0.9 { solid(3) } else { blend(1, 2, 0.5) };
     }
-    let half = (v - 41.8) * 0.68;
-    if v < 54.0 && x < half {
-        let waffle = |way: f64| centered(x * 1.3 + v * way, 5.2).abs() < 0.55;
-        let edge = half - x < 1.5 || v > 52.8;
-        return cone(if edge || waffle(1.0) || waffle(-1.0) { 3 } else { 2 });
-    }
-    // The glass has the haze's color, which every palette knows, so colors never clash in it.
-    (solid(0), 0)
+    solid(0)
 }

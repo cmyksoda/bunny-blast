@@ -13,7 +13,7 @@ pub const RISES: [f64; 18] = [
 pub const LEVEL: usize = 17;
 
 /// Cells away where the haze begins, and where nothing else is left
-pub const HAZE: (f64, f64) = (2.6, 11.0);
+pub const HAZE: (f64, f64) = (3.5, 11.0);
 
 /// Distance classes of edges, by their middle and by where the next one begins, in cells: they set the
 /// haze and how thick lines are.
@@ -237,13 +237,18 @@ fn floor_at(u: f64, v: f64) -> Mix {
     }
 }
 
-/// Deep water with a ripple in each cell, which crosses the lines the states know
+/// Deep water with a net of light on it, brightest where its threads cross. They lie on the lines the
+/// states know.
 fn water_at(u: f64, v: f64) -> Mix {
-    let r = centered(u - 32.0, PERIOD).hypot(centered(v - 32.0, PERIOD));
-    match r {
-        r if (13.5..18.5).contains(&r) => solid(1),
-        r if (10.0..22.0).contains(&r) => solid(2),
-        _ => blend(2, 3, 0.45),
+    let near = |p: f64| 16.0 - centered(p, 32.0).abs();
+    let (a, b) = (near(u), near(v));
+    let twinkle = (centered(u - 16.0, PERIOD).abs() < 16.0) == (centered(v - 16.0, PERIOD).abs() < 16.0);
+    if a + b < 5.5 && twinkle || a.min(b) < 0.8 {
+        solid(1)
+    } else if a.min(b) < 3.0 {
+        solid(2)
+    } else {
+        blend(2, 3, 0.45)
     }
 }
 
