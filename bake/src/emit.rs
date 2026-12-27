@@ -184,19 +184,19 @@ fn flat_code(rom: &Rom, ceil: bool) -> String {
         if early {
             out += "out0:\n\trts\n";
         }
-        // Positions never carry: both numbers stay under 128.
+        // The camera's place is in the pointers' low bytes, and no page is crossed: both stay under 128.
         let far = |axis: usize, r: usize| {
             let log = rom.t.row_log[r];
             let k = ["ku", "kv"][axis];
             if early {
                 let branch = ["bpl", "bvc"][axis];
                 format!(
-                    "\tldy {k}\n\tlda far+{log},y\n\tbit fvar\n\t{branch} :+\n\tlda far+{},y\n:\n",
+                    "\tldx {k}\n\tldy far+{log},x\n\tbit fvar\n\t{branch} :+\n\tldy far+{},x\n:\n",
                     log + 256
                 )
             } else {
                 let half = (&name[axis..=axis] == "1") as usize * 256;
-                format!("\tldy {k}\n\tlda far+{},y\n", log + half)
+                format!("\tldx {k}\n\tldy far+{},x\n", log + half)
             }
         };
         let done = |r: usize| match (early, r) {
@@ -226,7 +226,7 @@ fn flat_code(rom: &Rom, ceil: bool) -> String {
             );
             let _ = write!(
                 out,
-                "{}\tadc camv\n\tsta pw\n{}\tadc camu\n\ttay\n\tlda (pu),y\n\tldy #0\n\tora (pw),y\n\tsta ${nt:04X},x\n",
+                "{}\tlda (pw),y\n{}\tora (pu),y\n\tldx col\n\tsta ${nt:04X},x\n",
                 far(1, r),
                 far(0, r)
             );
@@ -393,7 +393,7 @@ fn cuts(map: &Map, id: &dyn Fn(u8) -> u8) -> (String, Vec<u8>) {
         at.extend(column(&mut |c| (c.lie(octant).at >> 8) as u8));
         sides.extend(column(&mut |c| id(c.lie(octant).sides[0])));
         sides.extend(column(&mut |c| id(c.lie(octant).sides[1])));
-        sides.extend(column(&mut |c| c.lie(octant).pace));
+        sides.extend(column(&mut |c| c.lie(octant).pace | (c.lie(octant).half as u8) << 7));
         sides.extend(column(&mut |c| (c.lie(octant).run < 0) as u8 * 128));
     }
     bytes(&mut t, "cut_at", &at);

@@ -34,6 +34,8 @@ pub struct Cut {
     pub normal: u8,
     /// Pattern half-lengths used up by one cell in x, and by one in y
     pub pace: [u8; 2],
+    /// Whether this cell begins in the middle of a pattern, for both
+    half: [bool; 2],
     /// Sectors on the side with smaller y and on the other
     pub sides: [u8; 2],
 }
@@ -45,6 +47,8 @@ pub struct Lie {
     pub at: i32,
     pub run: i32,
     pub pace: u8,
+    /// The pattern is half through at the near edge.
+    pub half: bool,
     /// Sectors before the line across, and past it
     pub sides: [u8; 2],
 }
@@ -72,11 +76,15 @@ impl Cut {
         let long = short * steep;
         assert!((long - long.round()).abs() < 0.01, "a slope of {slope} would break patterns");
         let pace = [short as u8, long.round() as u8];
+        let pace = if slope.abs() <= 1.0 { pace } else { [pace[1], pace[0]] };
+        assert!(p.iter().all(|v| v.fract() == 0.0), "slanted lines go from corner to corner");
+        let half = [(cx, p[0], pace[0]), (cy, p[1], pace[1])].map(|(c, from, pace)| (c - from as i32) * pace as i32 % 2 != 0);
         Cut {
             y: [y(0), y(1)],
             x: [x(0), x(1)],
             normal: (1f64.atan2(-slope) * 256.0 / std::f64::consts::TAU).round() as i32 as u8,
-            pace: if slope.abs() <= 1.0 { pace } else { [pace[1], pace[0]] },
+            pace,
+            half,
             sides,
         }
     }
@@ -85,10 +93,10 @@ impl Cut {
     pub fn lie(&self, octant: u8) -> Lie {
         let (neg_x, neg_y, y_major) = (octant & 1 != 0, octant & 2 != 0, octant & 4 != 0);
         let falling = self.y[1] > self.y[0];
-        let (mut at, pace, mut swap, back, mirror) = if y_major {
-            (self.x, self.pace[1], falling, neg_y, neg_x)
+        let (mut at, axis, mut swap, back, mirror) = if y_major {
+            (self.x, 1, falling, neg_y, neg_x)
         } else {
-            (self.y, self.pace[0], false, neg_x, neg_y)
+            (self.y, 0, false, neg_x, neg_y)
         };
         if back {
             at.reverse();
@@ -98,7 +106,9 @@ impl Cut {
             swap = !swap;
         }
         let [a, b] = self.sides;
-        Lie { at: at[0], run: at[1] - at[0], pace, sides: if swap { [b, a] } else { [a, b] } }
+        let pace = self.pace[axis];
+        let half = self.half[axis] != (back && pace % 2 != 0);
+        Lie { at: at[0], run: at[1] - at[0], pace, half, sides: if swap { [b, a] } else { [a, b] } }
     }
 
     /// No steeper than a diagonal

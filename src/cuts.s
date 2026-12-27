@@ -236,6 +236,7 @@ slant_face:
     lda theta
     sec
     sbc normals-CUT,y
+    sta wturn
     tax
     lda turn_bank,x
     sta $5114
@@ -255,7 +256,8 @@ slant_face:
     lda cut
     eor #CUT | 128
     tay
-    lda (sides),y               ; half-lengths a cell
+    lda (sides),y               ; half-lengths a cell, bit 7: this one starts with the second half
+    and #$7F
     sta $5205
     lda along
     sta $5206
@@ -264,6 +266,10 @@ slant_face:
     lda $5205
     ror
     eor uflip
+    sta uu
+    lda (sides),y
+    and #$80
+    eor uu
     ldy here
     cpy #CUT
     bcs :+

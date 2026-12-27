@@ -422,6 +422,7 @@ struct Hit {
     /// Distance from the cell's near edge along the ray's main axis, 0 to 255
     along: i32,
     pace: u8,
+    half: bool,
     /// The ray starts on the line's side with the smaller coordinate
     falling: bool,
     into: u8,
@@ -447,7 +448,7 @@ fn meet(lie: &Lie, near: i32, m: i32, from: i32) -> (u8, Option<Hit>) {
         return (beyond, None);
     }
     let inside = across < 256 || lie.stays();
-    (here, inside.then_some(Hit { along, pace: lie.pace, falling, into: beyond }))
+    (here, inside.then_some(Hit { along, pace: lie.pace, half: lie.half, falling, into: beyond }))
 }
 
 /// Without `strips`, their walls are drawn like all others.
@@ -602,11 +603,11 @@ fn cast(
         let back = fmaj - hit.along;
         let far = scale(n_maj - (back >= 0) as usize, (back & 255) as usize);
         let s = add_neg(far, th[if y_major { T_LY } else { T_LX } + c]).unwrap_or(0);
-        let u = (hit.along * hit.pace as i32 >> 1) as u8;
+        let u = (hit.along * hit.pace as i32 >> 1) as u8 ^ (hit.half as u8) << 7;
         let flip = (neg_x == neg_y) == y_major;
         let u = if flip != hit.falling { !u } else { u };
         let new = hit.into;
-        let face = Face { s, kappa: th2[T_KX + c] as usize, u, plane: None, turn: None };
+        let face = Face { s, kappa: th2[T_KX + c] as usize, u, plane: None, turn: Some(turned as u8 & 127) };
         let done = col.event(map, cur_cell.get(), new, face);
         cur_cell.set(new);
         done

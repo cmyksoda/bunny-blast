@@ -459,7 +459,7 @@ floor_axes:
     ldx fym
 @set:
     lsr
-    sta camu
+    sta pu
     txa
     lsr
     sta camq
@@ -527,7 +527,7 @@ new_octant:
     bcc :+
     inx                         ; v runs backward: count it the other way
 :   lda camq,x
-    sta camv
+    sta pw
     txa
     ora #$80 | B_STATES
     sta vbank
@@ -1205,7 +1205,7 @@ last_wall:
     sta zbuf,y
     FIND_U
     lda umode
-    bmi @partly                 ; slanted ones are on their own
+    bmi @behind                 ; slanted ones are on their own
     lda topy
     bne @behind
     lda boty
@@ -1227,9 +1227,7 @@ last_wall:
 @partly:
     lda umode
     sta wmode
-    bmi :+
     jsr new_strip
-:
     ldx new
     lda rpal,x
     sta wpal
@@ -1484,6 +1482,8 @@ new_strip:
     lda rpal,x
     eor #PALETTE_FLIP
     sta wown
+    lda wmode
+    bmi @slanted
     lda octn                    ; which way the wall runs
     cmp #8
     lda #0
@@ -1493,7 +1493,11 @@ new_strip:
     lda theta
     bcc :+
     adc #63
-:   and #127
+:   jmp @turned
+@slanted:
+    lda wturn
+@turned:
+    and #127
     lsr
     ror wdp                     ; angle * 32
     lsr
@@ -1784,11 +1788,9 @@ wall:
     ldy s
     ora levelof,y
 ; The same with its plain tile in A. That one shows where the tables end: higher up than they know, or
-; lower, and on slanted walls.
+; lower.
 wall_parts:
     sta tile
-    lda wmode
-    bmi @plain
     CODEBANK STRIPS_BANK
     jsr strip_part
     CODEBANK DRAW_BANK
@@ -1815,17 +1817,6 @@ wall_parts:
     ldx col
     lda #1
     sta marks,x
-    sec
-    rts
-@plain:
-    lda #C_WALL
-    ora wpal
-    sta exv
-    lda botend
-    sta rend
-    ldx toprow
-    lda tile
-    jsr const_rows
     sec
     rts
 
