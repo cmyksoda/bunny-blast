@@ -5,7 +5,7 @@ use crate::{geom::*, paint, paint::*};
 /// Keeps the stored log of a ray's direction negative, so that adding it to a scale must carry.
 pub const LD_BIAS: i32 = 19;
 /// Beyond this scale everything is haze.
-pub const S_FAR: usize = 5;
+pub const S_FAR: usize = 22;
 /// Logs of a distance along a floor's axis, in the rows that have a pattern
 pub const FAR_LOGS: usize = 576;
 /// Gridlines a ray looks up the scale for
@@ -229,6 +229,7 @@ impl Tables {
                 (s_of_z(dist).round().clamp(-(LD_BIAS as f64), 236.0) as i32 + LD_BIAS) as u8
             })
             .collect();
+        assert_eq!(S_FAR, s_of_z(HAZE.1).ceil() as usize, "the haze ends elsewhere");
         let half = |rise: usize| (RISES[rise.abs_diff(LEVEL)] / 2.0).ceil() as i32;
         let height = |lh: usize| 2f64.powf((lh as f64 + LH_BIAS) / S_OCT);
         let height_class = heights.map(|list| {
@@ -262,7 +263,7 @@ impl Tables {
             last_add: (0..35).map(|r| (23 + half(r)) as u8).collect(),
             edge_dist: by_scale(&|s| {
                 let z = z_of_s(s);
-                [1.0, 2.3, 3.2, 4.1, 5.1, 6.1].iter().filter(|far| z > **far).count() as u8
+                EDGE_BEGINS.iter().filter(|far| z > **far).count() as u8
             }),
             level: by_scale(&|s| {
                 let z = z_of_s(s);
@@ -287,7 +288,7 @@ impl Tables {
                 .map(|i| {
                     let k = (i >> 4 & 7) as f64 * 0.45 * if i >> 7 != 0 { -1.0 } else { 1.0 };
                     let z = z_of_s((i % 16) as f64 * 16.0 + 8.0);
-                    let change = -z * k * 8.0 / FX / 4.9;
+                    let change = -z * k * 8.0 / FX / (HAZE.1 - HAZE.0);
                     argmin(GRADES.len(), |g| (GRADES[g] - change).abs()) as u8
                 })
                 .collect(),

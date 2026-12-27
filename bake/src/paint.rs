@@ -12,8 +12,13 @@ pub const RISES: [f64; 18] = [
 ];
 pub const LEVEL: usize = 17;
 
-/// Distance classes of edges, by their middle in cells: they set the haze and how thick lines are.
-pub const EDGE_Z: [f64; 7] = [0.8, 1.7, 2.75, 3.65, 4.6, 5.6, 6.6];
+/// Cells away where the haze begins, and where nothing else is left
+pub const HAZE: (f64, f64) = (1.9, 5.5);
+
+/// Distance classes of edges, by their middle and by where the next one begins, in cells: they set the
+/// haze and how thick lines are.
+pub const EDGE_Z: [f64; 7] = [0.8, 1.45, 2.25, 2.95, 3.65, 4.35, 5.05];
+pub const EDGE_BEGINS: [f64; 6] = [1.0, 1.9, 2.6, 3.3, 4.0, 4.7];
 
 const BAYER: [[u8; 8]; 8] = [
     [0, 32, 8, 40, 2, 34, 10, 42],
@@ -28,7 +33,7 @@ const BAYER: [[u8; 8]; 8] = [
 
 /// How much haze covers something `z` cells away.
 pub fn fog_at(z: f64) -> f64 {
-    ((z - 2.3) / 4.9).clamp(0.0, 1.0)
+    ((z - HAZE.0) / (HAZE.1 - HAZE.0)).clamp(0.0, 1.0)
 }
 
 fn solid(i: usize) -> Mix {
