@@ -258,10 +258,35 @@ late_column:
     ldx lim
     lda floorceil-1,y
     cmp #ALONE
-    beq :+
+    beq @alone
+    pha
+    and #$C0
     sta cflip
-    jmp both_rows
-:   sta toprow                  ; so it stays alone
+    jsr both_rows
+    pla
+    and #LINED
+    beq @done
+    lda #ROW0 + ROWEND - 1      ; that one is borrowed again
+    sec
+    sbc lim
+    sta jv+1
+    lda #0
+    sta jv
+    ldy col
+    dey
+    lda (jv),y
+    iny
+    sta (jv),y
+    tya
+    clc
+    adc #31
+    tay
+    lda (jv),y
+    iny
+    sta (jv),y
+    rts
+@alone:
+    sta toprow                  ; so it stays alone
     jmp floor_rows
 @copy:
     jmp (jv)
@@ -827,7 +852,9 @@ home_ray:
     jmp flat_done
 .endmacro
 
-ALONE = 1                       ; in `floorceil`, that is no palette
+; In `floorceil`, whose palette takes up bits 6 and 7
+ALONE = 1                       ; the ceiling doesn't mirror the floor
+LINED = 2                       ; its last mirrored row may show a line
 
 ; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
 ; can't live in the drawing bank.
@@ -862,7 +889,10 @@ floor_rows:
     clc
     adc #ROW0 + ROWEND
     sta toprow
-    jmp mirrored_rows
+    jsr keep_floor
+    lda cflip
+    ora #LINED
+    bne mirrored_rows
 @alone:
     jsr keep_floor
     lda #ALONE
@@ -885,9 +915,9 @@ both_rows:
     sta fplace
     lda vbank
     sta $5115
-mirrored_rows:
     jsr keep_floor
     lda cflip
+mirrored_rows:
     sta floorceil,y
     ldy lh
     lda tbank
@@ -1288,10 +1318,20 @@ last_wall:
     ldx cur                     ; only where floors change color: still a wall like any other
     lda full,x
     beq partly_wall
-    lda mixed
-    bne partly_wall
     lda umode
     sta wmode
+    lda mixed
+    beq single_wall
+; It may still show all of it behind a pool, or over a step.
+maybe_whole:
+    lda #$FF
+    sta wcol
+    jsr new_strip
+    ldx col
+    lda #1
+    sta marks,x
+    CODEBANK STRIPS_BANK
+    jmp strip_if_whole
 single_wall:
     lda #$FF
     sta wcol
@@ -1302,6 +1342,7 @@ partly_wall:
     lda umode
     sta wmode
     jsr new_strip
+partly_known:
     ldx new
     lda rpal,x
     sta wpal
@@ -1442,21 +1483,21 @@ partly_wall:
 slanted_wall:
     ldx cur
     lda full,x
-    beq @partly
+    bne :++
+    jmp partly_wall
+@behind:
     lda mixed
     beq :+
-@partly:
-    jmp partly_wall
-@single:
-    jmp single_wall
+    jmp maybe_whole
+:   jmp single_wall
 :   lda wmode
     ldx umode
     stx wmode
     ldx topy
-    bne @single
+    bne @behind
     ldx boty
     cpx #160
-    bne @single
+    bne @behind
     ; The same slant as two columns back, hit nearby? Then the column between them is halfway.
     tax
     bpl @new
@@ -1573,8 +1614,6 @@ open_wall:
     sta wcol
     lda wfull
     beq :+
-    lda mixed
-    bne :+
     jmp to_strip
 :   lda edist
     cmp wdist
@@ -1599,10 +1638,6 @@ open_wall:
     lda full,x
     sta wfull
     beq @measure
-    lda #$FF
-    sta wdist
-    lda mixed
-    bne @measure
     jmp to_strip
 @measure:
     lda edist

@@ -419,7 +419,7 @@ new_game:
 
 LV      = $A000                 ; the level, in its own bank
 LV_COLS = LV + 1152
-LV_REST = LV_COLS + 9*64
+LV_REST = LV_COLS + 10*64
 
 load_level:
     lda #LEVEL_BANK
@@ -975,7 +975,12 @@ passable:
     cmp #STEP_UP+1
     bcs @no
 @down:
-    lda ch,y
+    lda dtop,y                  ; no ducking under a door
+    beq :+
+    lda dstate,y
+    cmp #2
+    bne @shut
+:   lda ch,y
     sec
     sbc fh,y
     cmp #HEADROOM
@@ -991,6 +996,7 @@ passable:
 @low:
     lda dtop,y
     beq @no
+@shut:
     lda dstate,y
     beq @open
     cmp #3
@@ -1080,7 +1086,7 @@ doors:
     bcs @lower
     lda ch,x
     clc
-    adc #8
+    adc #12
     cmp dtop,x
     bcc @set
     lda #60
@@ -1090,6 +1096,13 @@ doors:
     lda dtop,x
 @set:
     sta ch,x
+    cmp dtop,x                  ; carry: open, and its ceiling may go on on the other side
+    lda #LEVEL_BANK
+    sta $5115
+    lda LV_COLS+576,x
+    bcs :+
+    lda LV_COLS+448,x
+:   sta cid,x
     lda #0
     sta posed                   ; the view changes
     jmp @skip

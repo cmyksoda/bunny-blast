@@ -287,10 +287,14 @@ impl Column<'_> {
             let fresh = Run { plane, dist, kappa: f.kappa, grade, rise: [None; 3] };
             self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
         }
-        if let (true, false, true, Some(turn)) = (b.solid && !far, self.mixed, self.full(&a), f.turn) {
-            if let Some(strips) = self.strips {
+        if let (true, Some(turn), Some(strips)) = (b.solid && !far && self.full(&a), f.turn, self.strips) {
+            let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
+            // Behind a pool or over a step, all of it may still be in view.
+            let top = self.top.map_or(self.top_row, |e| e.hi + 1);
+            let end = self.bot.map_or(self.bot_row + 1, |e| e.lo);
+            if !self.mixed || found.span.0 as i32 >= top && found.span.1 as i32 <= end {
                 self.frame.strip[self.c] = Some((f.s, turn));
-                self.strip(strips, &a, f, turn, b.riser.pat as usize);
+                self.strip(strips, &a, f, found);
                 return true;
             }
         }
@@ -369,9 +373,8 @@ impl Column<'_> {
     }
 
     /// A wall from the tables, then the floor before it and the ceiling, with lines that still wait there
-    fn strip(&mut self, strips: &Strips, a: &Sector, f: Face, turn: u8, design: usize) {
+    fn strip(&mut self, strips: &Strips, a: &Sector, f: Face, found: strips::Found) {
         self.frame.ends[self.c] = f.s;
-        let found = strips.find(f.s, turn, self.c, f.u, design);
         let (floor, ceil) = (a.floor_mat.pal << 6, a.ceil_mat.pal << 6);
         let (from, to) = (found.span.0 as i32, found.span.1 as i32);
         for row in from..to {
@@ -655,7 +658,7 @@ fn cast(
         let flip = (neg_x == neg_y) == y_major;
         let u = if flip != hit.falling { !u } else { u };
         let (cur, new) = (cur_cell.get(), hit.into);
-        let open = col.bot_y == 160 && col.top_y == 0 && !col.mixed && strips.is_some();
+        let open = col.bot_y == 160 && col.top_y == 0 && strips.is_some();
         if open && col.full(map.sector(cur)) && map.sector(new).solid && s as usize >= S_FAR {
             slope.set(Some(Slope { turn: turned as u8 & 127, cur, new, oct, cell, s, u }));
         }

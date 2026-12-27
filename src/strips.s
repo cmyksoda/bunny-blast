@@ -70,6 +70,7 @@ both:
 ; A whole one, then the floor before it and the ceiling
 strip_wall:
     FIND_STRIP
+strip_whole:
     lda strip_top,x
     sta rend
     lda strip_end,x
@@ -84,6 +85,30 @@ strip_wall:
     jmp copy_strip
 copybank:                       ; the code that copies them, for each design
     .byte $80 | 82, $80 | 85
+
+; Is all of it in view, and clear of the lines that wait? Then the same.
+strip_if_whole:
+    FIND_STRIP
+    ldy blo
+    lda bopen
+    bne :+
+    ldy botend
+:   tya
+    cmp strip_end,x
+    bcc @partly
+    lda strip_top,x
+    ldy topen
+    bne :+
+    cmp toprow
+    bcc @partly
+@whole:
+    jmp strip_whole
+@partly:
+    jmp not_whole
+:   cmp thi
+    beq @partly
+    bcs @whole
+    bcc @partly
 
 ; What shows of one in rows toprow..botend-1. The tables hang from the eye, not from the floor: seen from
 ; another height, a wall just stands deeper or higher in them. rfrom and rto = its rows.
@@ -198,6 +223,12 @@ copy_strip:
     sta $5116
     jmp (jv)
 
+not_whole:
+    CODEBANK DRAW_BANK
+    lda #STEPS_BANK
+    sta $5114
+    jmp partly_known
+
 ; Shows other banks, so it can't live with the rest. The wall reaches as far up as down, and the ceiling
 ; mirrors the floor.
 strip_flats:
@@ -205,6 +236,7 @@ strip_flats:
     sta $5114
     lda bopen
     ora topen
+    ora mixed
     bne strip_lines
     ldx lim
     cpx #ROWEND

@@ -625,7 +625,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         .collect();
     let mut lv = cells.clone();
     lv.extend((0..576).map(|i| cells[i % 24 * 24 + i / 24]));
-    let mut cols = vec![0u8; 9 * 64];
+    let mut cols = vec![0u8; 10 * 64];
     // Two sectors share a floor when height and pattern match; no boundary is drawn between them.
     let same = |f: &dyn Fn(&Sector) -> (i32, Mat), c: u8| {
         open.iter().position(|&o| f(map.sector(o)) == f(map.sector(c))).unwrap_or(0) as u8
@@ -643,6 +643,8 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
                 same(&|s| (s.floor, s.floor_mat), c),
                 same(&|s| (s.ceil, s.ceil_mat), c),
                 s.lift as u8,
+                // An open door's ceiling can go on beyond it.
+                same(&|s| (s.ceil.max(s.lift), s.ceil_mat), c),
             ]
             .into_iter()
             .enumerate()
