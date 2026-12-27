@@ -161,6 +161,35 @@ def heart(s, x, y, r, color, low, light, line):
     )
 
 
+WAND_HEART = [
+    "...oooo...oooo...",
+    ".ooooooo.ooooooo.",
+    "ooooooooooooooooo",
+    "ooooooooooooooooo",
+    "ooooooooooooooooo",
+    "ooooooooooooooooo",
+    "ooooooooooooooooo",
+    ".ooooooooooooooo.",
+    ".ooooooooooooooo.",
+    "..ooooooooooooo..",
+    "...ooooooooooo...",
+    "....ooooooooo....",
+    ".....ooooooo.....",
+    "......ooooo......",
+    ".......ooo.......",
+    "........o........",
+]
+
+
+def wand_heart(s, x, y, color, low, light):
+    left, top = round(x - 8.5), round(y - 7.5)
+    whole = s.stamp(left, top, WAND_HEART)
+    inner = np.zeros_like(whole)
+    inner[:-2, :-2] = whole[2:, 2:]
+    shine = s.stamp(left + 3, top + 2, [".oo", "ooo", "oo."])
+    s.fill(whole, color, LINE, [(~inner & (s.x + s.y > x + y - 1), low), (shine, light)])
+
+
 def legs(s, c, tall):
     """`tall`: pixels of extra leg"""
     for side in (-1, 1):
@@ -308,12 +337,12 @@ def stick(s, top, bottom, half, color, shade):
 
 def needle_head(s, x):
     """The gold heart on Mio's needle, with her thread through its eye"""
-    heart(s, x, 39, 8, GOLD, GOLD_LOW, GOLD_LIGHT, LINE)
+    wand_heart(s, x, 39, GOLD, GOLD_LOW, GOLD_LIGHT)
     hole = [".oo.oo.", "ooooooo", "ooooooo", ".ooooo.", "..ooo..", "...o..."]
     left = round(x - 3.5)
     s.art(left, 35, hole, {"o": GOLD_LOW})
     s.art(left, 36, hole[:-1], {"o": "#fff3fb"})
-    thread = [(0, 39.5), (-6.5, 42), (-9.5, 50), (-9, 64), (-11, 73)]
+    thread = [(-3, 40), (-7, 43), (-9.5, 50), (-9, 64), (-11, 73)]
     s.fill(s.stroke([(x + a, y) for a, y in thread], [0.8]), RED)
     beads = (47.5, "#ff7cc6", "#ffd3ec"), (56.5, "#7fe3c0", "#dcfff0"), (65.5, "#b9a2f2", "#efe8ff")
     for y, bead, light in beads:
@@ -501,7 +530,7 @@ def jaxi(look="open", reach=False, only=None):
     # the wand from the game
     stick(s, (78.5, 50), (59, 86), 1.5, WHITE, lambda x: ((s.y - s.x * 0.2) % 6 < 2.7, "#ff7cc6"))
     s.fill(s.ellipse(84, 50.5, 3.4, 1.9, -20) | s.ellipse(74, 48.5, 3.4, 1.9, 30), WHITE, LINE)
-    heart(s, 81, 41.5, 8, "#ff66b8", "#d9489c", "#ffe0f2", LINE)
+    wand_heart(s, 81, 41.5, "#ff66b8", "#d9489c", "#ffe0f2")
     sleeve_arm(s, c, 1, (57.1, 67), (66, 71.5))
     return s
 
@@ -829,7 +858,7 @@ def jaxi_side(look="open", phase=1):
     near_arm(s, c)
     stick(s, (17, 48), (55, 78), 2.5, WHITE, lambda x: (s.x % 6 < 2.7, "#ff7cc6"))
     s.fill(s.ellipse(11.5, 50.5, 3.4, 1.9, 20) | s.ellipse(21.5, 48.5, 3.4, 1.9, -30), WHITE, LINE)
-    heart(s, 14.5, 41.5, 8, "#ff66b8", "#d9489c", "#ffe0f2", LINE)
+    wand_heart(s, 14.5, 41.5, "#ff66b8", "#d9489c", "#ffe0f2")
     fist(s)
     s.px = s.px[:, ::-1]
     return s

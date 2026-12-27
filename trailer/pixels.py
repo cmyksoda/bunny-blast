@@ -40,6 +40,14 @@ class Sprite:
             out |= (self.x - px) ** 2 + (self.y - py) ** 2 <= r * r
         return out
 
+    def stamp(self, x, y, rows):
+        """A mask typed in by hand"""
+        out = np.zeros((self.h, self.w), bool)
+        for j, row in enumerate(rows):
+            for i, c in enumerate(row):
+                out[self.oy + y + j, self.ox + x + i] = c != "."
+        return out
+
     def art(self, x, y, rows, colors):
         """Pixels typed in by hand; a dot leaves what is there"""
         for j, row in enumerate(rows):
