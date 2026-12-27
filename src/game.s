@@ -25,6 +25,7 @@ STAR       = 3
 ASLEEP     = 0
 GRUMPY     = 1
 HAPPY      = 2                  ; counting down to leaving
+CLOSE      = 9                  ; cells
 
 .zeropage
 fspd:     .res 1                ; forward and sideways speed, signed
@@ -76,6 +77,9 @@ state:    .res THINGS
 timer:    .res THINGS
 love:     .res THINGS           ; hits an imp still needs
 seen:     .res THINGS           ; was in view last picture
+close:    .res THINGS           ; near enough to matter
+beat:     .res 1                ; counts pictures,
+round:    .res 1                ; and the things whose distance was checked last
 FOUND_MAX  = 8
 found:    .res FOUND_MAX        ; things in view: number, scale, screen column
 fscale:   .res FOUND_MAX
@@ -394,11 +398,14 @@ new_game:
     lda #2
     sta love,x
     lda kind,x
+    sta close,x
     cmp #IMP
     bne :+
     inc grumpy
 :   dex
     bpl @thing
+    lda #0
+    sta round
     jsr floor_here
     lda fh,y
     sta pfloor
@@ -1177,12 +1184,43 @@ think:
 :   lda yay
     beq :+
     dec yay
-:   ldx #THINGS-1
+:   inc beat
+    ldx round
+    jsr measure
+    jsr measure
+    stx round
+    ldx #THINGS-1
 @next:
-    lda kind,x
-    bne :+
+    lda close,x
+    beq @idle
+    lda state,x
+    cmp #HAPPY
+    beq @glad
+    cmp #GRUMPY
+    beq @near
+    txa                         ; what only waits for the player gets every other picture
+    eor beat
+    lsr
+    bcc @near
+@idle:
+    dex
+    bpl @next
+    rts
+
+@glad:
+    dec timer,x
+    bne @idle
+    lda #0
+    sta kind,x
+    sta close,x
+    dec grumpy
+    bne @idle
+    lda #1
+    jsr finish
     jmp @skip
-:   jsr relative
+
+@near:
+    jsr relative
     ABS_CELLS relx
     sta t0
     ABS_CELLS rely
@@ -1201,6 +1239,7 @@ think:
     bmi @go
     lda #0
     sta kind,x
+    sta close,x
     lda #14
     sta yay
     cpy #HEART
@@ -1225,18 +1264,6 @@ think:
 
 @imp:
     lda state,x
-    cmp #HAPPY
-    bne @awake
-    dec timer,x
-    bne @go
-    lda #0
-    sta kind,x
-    dec grumpy
-    bne @go
-    lda #1
-    jsr finish
-    jmp @go
-@awake:
     cmp #ASLEEP
     bne @chase
     lda t0
@@ -1272,11 +1299,14 @@ think:
     lda xhi,x
     sbc tryx+1
     sta tryx+1
+    cmp xhi,x                   ; mostly it stays in its cell
+    beq @side
     lda yhi,x
     tay
     lda tryx+1
     jsr imp_fits
     bcs :+
+@side:
     lda tryx
     sta xlo,x
     lda tryx+1
@@ -1287,11 +1317,14 @@ think:
     sta tryy
     lda yhi,x
     sbc tryy+1
-    tay
     sta tryy+1
+    cmp yhi,x
+    beq @ahead
+    tay
     lda xhi,x
     jsr imp_fits
     bcs @skip
+@ahead:
     lda tryy
     sta ylo,x
     lda tryy+1
@@ -1323,6 +1356,36 @@ think:
     dex
     bmi :+
     jmp @next
+:   rts
+
+; Is thing X near the player? It takes a second to get around to all of them, so this reaches farther
+; than anything shows. Then on to the next one.
+measure:
+    lda kind,x
+    beq @far
+    lda xhi,x
+    sec
+    sbc px+1
+    clc
+    adc #CLOSE
+    cmp #2*CLOSE+1
+    bcs @far
+    lda yhi,x
+    sec
+    sbc py+1
+    clc
+    adc #CLOSE
+    cmp #2*CLOSE+1
+    bcs @far
+    lda #1
+    bne :+
+@far:
+    lda #0
+    sta seen,x
+:   sta close,x
+    dex
+    bpl :+
+    ldx #THINGS-1
 :   rts
 
 cap:
@@ -1606,10 +1669,11 @@ find_things:
     ldx #THINGS-1
 @thing:
     stx thing
+    lda close,x
+    beq @skip
     lda #0
     sta seen,x
-    lda kind,x
-    bne :+
+    beq :+
 @skip:
     dex
     bpl @thing
@@ -1649,6 +1713,13 @@ find_things:
 :   cmp #7
     bcs @skip
     sta rely+1
+    lda dxs                     ; behind, both ways
+    eor coss
+    bpl :+
+    lda dys
+    eor sins
+    bmi @skip
+:   lda rely+1
     ; to one byte each: 1/32 cells, or 1/64 and 1/128 up close
     ora relx+1
     ldy #3

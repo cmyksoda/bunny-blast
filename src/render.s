@@ -609,7 +609,8 @@ name:
     ldx homec
     bmi hs
     jmp ent
-hs: jsr home_ray
+hs: sty my
+    jsr home_ray
     bvc :+
     rts
 :   ldy #majneg*23 + minneg*216
@@ -1197,6 +1198,26 @@ last_haze:
 :
 .endmacro
 
+SMOOTH = 8                      ; steps in scale that two columns of a slant may be apart, 12%
+
+; Z set and A = 0: this wall was hit in the cell the last one was hit in, or next to it.
+.macro CELLS_AWAY
+    lda my
+    sec
+    sbc wcell
+    beq :++
+    cmp #1
+    beq :+
+    cmp #<-1
+    beq :+
+    cmp #24
+    beq :+
+    cmp #<-24
+    bne :++
+:   lda #0
+:
+.endmacro
+
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
 ; its lines are drawn at once, since both sides are known.
 last_wall:
@@ -1205,8 +1226,9 @@ last_wall:
     sta zbuf,y
     FIND_U
     lda umode
-    bmi @behind                 ; slanted ones are on their own
-    lda topy
+    bpl :+
+    jmp slanted_wall
+:   lda topy
     bne @behind
     lda boty
     cmp #160
@@ -1215,16 +1237,18 @@ last_wall:
 @behind:
     ldx cur                     ; only where floors change color: still a wall like any other
     lda full,x
-    beq @partly
+    beq partly_wall
     lda mixed
-    bne @partly
+    bne partly_wall
     lda umode
     sta wmode
+single_wall:
     lda #$FF
     sta wcol
     jsr new_strip
     jmp to_strip
-@partly:
+
+partly_wall:
     lda umode
     sta wmode
     jsr new_strip
@@ -1365,6 +1389,88 @@ last_wall:
     jmp wall
 :   rts
 
+slanted_wall:
+    ldx cur
+    lda full,x
+    beq @partly
+    lda mixed
+    beq :+
+@partly:
+    jmp partly_wall
+@single:
+    jmp single_wall
+:   lda wmode
+    ldx umode
+    stx wmode
+    ldx topy
+    bne @single
+    ldx boty
+    cpx #160
+    bne @single
+    ; The same slant as two columns back, hit nearby? Then the column between them is halfway.
+    tax
+    bpl @new
+    lda col
+    clc
+    adc #2
+    cmp wcol
+    bne @new
+    lda wturn
+    cmp wslant
+    bne @new
+    lda new
+    cmp wnew
+    bne @new
+    lda cur
+    cmp wcur
+    bne @new
+    lda octv
+    cmp woct
+    bne @new
+    lda s
+    sec
+    sbc wscale
+    clc
+    adc #SMOOTH
+    cmp #2*SMOOTH+1
+    bcs @new
+    CELLS_AWAY
+    bne @new
+    sta again
+    lda s
+    clc
+    adc wscale
+    ror
+    sta smid
+    lda wplace
+    sec
+    sbc uu
+    lsr
+    clc
+    adc uu
+    sta umid
+    jmp @keep
+@new:
+    lda wturn
+    sta wslant
+    lda new
+    sta wnew
+    lda cur
+    sta wcur
+    lda octv
+    sta woct
+    jsr new_strip
+@keep:
+    lda s
+    sta wscale
+    lda uu
+    sta wplace
+    lda my
+    sta wcell
+    lda col
+    sta wcol
+    jmp to_strip
+
 ; A wall with nothing in front of it. When the column two back shows the same one, much of what was
 ; worked out there still holds, and the column between them needs no ray.
 open_wall:
@@ -1392,24 +1498,11 @@ open_wall:
     cmp wmode
     bne @other
     ; Unless it was hit in the same cell or the next one, there could be a gap between them.
-    lda my
-    tay
-    sec
-    sbc wcell
-    sty wcell
-    beq @again
-    cmp #1
-    beq @again
-    cmp #<-1
-    beq @again
-    cmp #24
-    beq @again
-    cmp #<-24
-    bne @apart
-@again:
-    lda #0
+    CELLS_AWAY
+    bne :+
     sta again
-@apart:
+:   lda my
+    sta wcell
     lda col
     sta wcol
     lda wfull
@@ -1674,7 +1767,10 @@ between:
     sta lu
     lda (p_lv),y
     sta lv
-    lda (p_m),y
+    bit wmode
+    bpl :+
+    jmp @halfway
+:   lda (p_m),y
     sta m
     sta $5205
     lda octn
@@ -1765,9 +1861,26 @@ between:
     eor uflip
     sta uu
     jsr @draw
+@drawn:
     dec left
     dec col
     rts
+@halfway:                       ; along a slant
+    lda #STEPS_BANK
+    sta $5114
+    lda #ROWEND
+    sta botend
+    lda #ROW0
+    sta toprow
+    sta exact,y
+    sta done,y
+    lda umid
+    sta uu
+    lda smid
+    sta s
+    sta zbuf,y
+    jsr to_strip
+    jmp @drawn
 @draw:
     lda wfull
     beq :+

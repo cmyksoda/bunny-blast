@@ -114,6 +114,11 @@ wmode:    .res 1
 wfull:    .res 1        ; nonzero: walls around here come from the tables, these ones
 wdp:      .res 2
 wturn:    .res 1        ; for a slanted one, how the view is turned to it
+wslant:   .res 1        ; the last one's
+wscale:   .res 1        ; its scale and place along the cell,
+wplace:   .res 1
+smid:     .res 1        ; and what is halfway to this one's
+umid:     .res 1
 wstyle:   .res 1
 wfloor:   .res 1        ; palettes beside it, the way the tables keep them
 wceil:    .res 1
