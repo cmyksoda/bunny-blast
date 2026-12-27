@@ -40,6 +40,8 @@ SOUND_BANK   = $80 | 90
 ZONE_LINE    = 54               ; tile sets change on the next line, and again every 40 lines
 ZONES        = 4
 VIEW_END     = 208              ; first blank line under the status bar
+TICKS        = 5                ; a video frame: the four interrupts of its zones and the blank
+CROWD        = 3                ; things in view that need a tick's time more
 PPUCTRL_ON   = %10100000        ; NMI, 8x16 sprites
 PPUCTRL_OFF  = %00100000        ; with 8x8 ones the MMC5 forgets which tile banks came last
 PPUMASK_ON   = %00011110
@@ -191,6 +193,7 @@ nmi:
     lda #ZONE_LINE
     sta $5203
     inc vcount
+    inc ticks
     lda $2002
     and #$20
     beq @calm
@@ -244,6 +247,7 @@ irq:
     ldx irqstep
     inx
     stx irqstep
+    inc ticks
     lda zone_lines-1,x
     sta $5203
     txa
@@ -258,10 +262,17 @@ irq:
 split_end:
     rti
 
+; By ticks: with fewer columns than this left there is time for a whole one. The picture goes up at
+; the end of the third video frame, 8,400 cycles after tick 13.
+hurry:
+    .res 10, 255
+    .byte 10, 5, 0, 0, 255
+
 zone_lines:
     .byte ZONE_LINE + 40, ZONE_LINE + 80, VIEW_END
 
 irq_wait:
+    inc ticks
     pla
 wait_end:
     rti
@@ -312,6 +323,7 @@ irq_upload:
     sta lastup
     lda #0
     sta irqstep
+    sta ticks
     sta $5130
     sta $2005
     sta $2005

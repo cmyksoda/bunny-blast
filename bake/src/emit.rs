@@ -87,7 +87,24 @@ fn fills() -> String {
             let _ = writeln!(o, "\tsta ${:04X},x", nt(r));
         });
     }
-    out + ".segment \"CODE\"\n"
+    out + ".segment \"CODE\"\n" + &copies()
+}
+
+/// Copies the rows above a given one from the column to the left
+fn copies() -> String {
+    let mut out = String::new();
+    for r in (0..ROWS).rev() {
+        let _ = writeln!(out, "copy{}:", r + 1);
+        for at in [nt(r), ex(r)] {
+            let _ = writeln!(out, "\tlda ${:04X},x\n\tsta ${:04X},x", at - 1, at);
+        }
+    }
+    out += "copy0:\n\trts\n";
+    for (half, op) in [("lo", '<'), ("hi", '>')] {
+        let list: Vec<String> = (0..=ROWS).map(|r| format!("{op}copy{r}")).collect();
+        let _ = writeln!(out, "copies_{half}:\n\t.byte {}", list.join(","));
+    }
+    out
 }
 
 /// Floors and ceilings, drawn from the horizon outward. The code is the same in every view angle's

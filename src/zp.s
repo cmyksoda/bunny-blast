@@ -146,6 +146,11 @@ ready:    .res 1
 cbank:    .res 1        ; what $C000 shows, for the interrupt to restore
 irqstep:  .res 1        ; tile zones passed on this video frame
 vcount:   .res 1
+ticks:    .res 1        ; since the last picture went up: 5 a video frame
+left:     .res 1        ; columns still to draw
+nflat:    .res 1        ; how many of those can wait
+odd:      .res 1
+moving:   .res 1        ; nonzero while the player walks or turns
 lastup:   .res 1
 pad:      .res 1
 padold:   .res 1
@@ -168,5 +173,9 @@ lxp:      .res 24       ; scale at each gridline, by direction
 lxm:      .res 24
 lyp:      .res 24
 lym:      .res 24
+floortop: .res 32       ; first row of the nearest floor by column, its log height and palette
+floorlh:  .res 32
+floorpal: .res 32
+flats:    .res 16
 nsec:     .res 1
 frames:   .res 2

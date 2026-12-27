@@ -363,6 +363,8 @@ new_game:
     ldx #>bgpal
     jsr palettes
     jsr hide_sprites
+    lda #$FF
+    sta zbuf+COL_LAST+1         ; nothing beside the last column
     lda #50
     sta hearts
     lda #40
@@ -372,6 +374,7 @@ new_game:
     sta sspd
     sta turnv
     sta bobt
+    sta moving
     sta firet
     sta ouch
     sta yay
@@ -507,6 +510,10 @@ game_tick:
     sta pad
 @playing:
     jsr steer
+    lda fspd
+    ora sspd
+    ora turnv
+    sta moving
     jsr walk
     jsr stand
     jsr doors

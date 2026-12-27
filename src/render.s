@@ -64,14 +64,133 @@ render_frame:
     CODEBANK DRAW_BANK
     lda #$FF                    ; no ray direction yet
     sta octv
-    lda #COL_LAST
+    ; Every other column first
+    lda #COL_LAST-1
     sta col
-@next:
+@even:
     jsr column
+    dec col
     dec col
     lda col
     cmp #COL_FIRST
-    bcs @next
+    bcs @even
+    ; Then the ones between walls that aren't equally far away: lines are steep there, or end.
+    lda #COLUMNS_ODD
+    sta left
+    lda #0
+    sta nflat
+    ldx #COLUMNS_ODD-1
+@odd:
+    stx odd
+    ldy odds,x
+    lda zbuf+1,y
+    sec
+    sbc zbuf-1,y
+    bcs :+
+    eor #$FF
+    adc #1
+:   cmp #STEEP
+    bcs @steep
+    ldx nflat                   ; the others can wait
+    tya
+    sta flats,x
+    inc nflat
+    bne @next
+@steep:
+    sty col
+    jsr odd_column
+@next:
+    ldx odd
+    dex
+    bpl @odd
+    ldx #0
+@rest:
+    cpx nflat
+    beq @done
+    stx odd
+    lda flats,x
+    sta col
+    jsr odd_column
+    ldx odd
+    inx
+    bne @rest
+@done:
+    rts
+
+STEEP = 4                       ; difference in scale, about 6% of the distance
+; From the left and right edges inward. The last one is drawn first.
+odds:
+    .byte 3, 29, 5, 27, 7, 25, 9, 23, 11, 21, 13, 19, 15, 17
+COLUMNS_ODD = * - odds
+.assert COLUMNS_ODD * 2 = COL_LAST - COL_FIRST + 1, error
+
+; The column `col`, or in a busy view that is running late, the wall of the one to its left with a
+; floor of its own.
+odd_column:
+    dec left
+    lda ready                   ; the last picture still waits its turn: plenty of time
+    ora frozen
+    bne @full
+    lda moving                  ; nothing moves: no hurry
+    beq @full
+    lda nfound                  ; sprites come last, and a crowd of them needs a while
+    cmp #CROWD
+    lda ticks
+    adc #0
+@past:
+    cmp #TICKS*3-1
+    bcc :+
+    sbc #TICKS                  ; too late for this video frame, so there is another one to fill
+    bcs @past
+:   tax
+    lda left
+    cmp hurry,x
+    bcs late_column
+@full:
+    jmp column
+
+late_column:
+    ldy col
+    lda zbuf-1,y
+    sta zbuf,y
+    ldx floortop-1,y
+    stx lim
+    lda copies_lo-ROW0,x
+    sta jv
+    lda copies_hi-ROW0,x
+    sta jv+1
+    ldx col
+    jsr @copy
+    ldx lim
+    cpx #ROWEND
+    bcs @done
+    lda thbank
+    sta $5114
+    ldy col
+    tya
+    ora #32
+    sta colx
+    lda (p_lu),y
+    sta lu
+    lda (p_lv),y
+    sta lv
+    lda (p_oct),y
+    cmp octv
+    beq :+
+    jsr new_octant
+:   lda #STEPS_BANK
+    sta $5114
+    lda floorlh-1,y
+    sta lh
+    lda floorpal-1,y
+    sta spal
+    lda #ROWEND
+    sta botend
+    ldx lim
+    jmp floor_rows
+@copy:
+    jmp (jv)
+@done:
     rts
 
 ; Scale at the first 13 gridlines in each direction.
@@ -297,11 +416,30 @@ column:
     sta lv
     lda (p_oct),y
     cmp octv
-    beq @same                   ; most columns look the same way as the one before
+    beq :+                      ; most columns look the same way as the one before
+    jsr new_octant
+:   lda #STEPS_BANK
+    sta $5114
+    lda home
+    sta cur
+    lda #160
+    sta boty
+    lda #ROWEND
+    sta botend
+    sta floortop,y
+    lda #ROW0
+    sta toprow
+    lda #0
+    sta topy
+    sta bopen
+    sta topen
+    jmp (raycode)
+
+; A = the ray's octant and which way it goes along the floor's v. Keeps Y.
+new_octant:
     sta octv
     asl
     sta octn
-    tay
     ldx #0
     bcc :+
     inx                         ; v runs backward: count it the other way
@@ -312,26 +450,12 @@ column:
     txa
     ora #$80 | B_STATES
     sta vbank
-    lda octants,y
+    ldx octn
+    lda octants,x
     sta raycode
-    lda octants+1,y
+    lda octants+1,x
     sta raycode+1
-@same:
-    lda #STEPS_BANK
-    sta $5114
-    lda home
-    sta cur
-    lda #160
-    sta boty
-    lda #ROWEND
-    sta botend
-    lda #ROW0
-    sta toprow
-    lda #0
-    sta topy
-    sta bopen
-    sta topen
-    jmp (raycode)
+    rts
 
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
@@ -614,6 +738,14 @@ floor_rows:
     lda botend
     cmp #ROWEND
     bne @early
+    ldy col                     ; for a column that may have to borrow this one's wall
+    txa
+    sta floortop,y
+    lda spal
+    sta floorpal,y
+    lda lh
+    sta floorlh,y
+    tay
     lda fbank
     bne full_flat
 @early:
