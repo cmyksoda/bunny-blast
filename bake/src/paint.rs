@@ -236,38 +236,30 @@ fn floor_at(u: f64, v: f64) -> Mix {
     }
 }
 
-/// Ceilings of big panels, each with a lamp in its middle
+/// Ceilings with a big lamp over the middle of each cell. Its edges lie where a floor's squares meet, so
+/// one state fits both.
 fn ceiling_at(u: f64, v: f64) -> Mix {
-    let (a, b) = (centered(u, PERIOD).abs(), centered(v, PERIOD).abs());
-    match 32.0 - a.min(b) {
-        d if d < 9.5 => solid(1),
-        d if d < 11.0 => solid(3),
-        _ if a.min(b) < 0.8 => solid(3),
+    let out = centered(u - 32.0, PERIOD).abs().max(centered(v - 32.0, PERIOD).abs());
+    match out {
+        d if d < 15.2 => solid(1),
+        d if d < 16.8 => solid(3),
         _ => solid(2),
     }
 }
 
 /// Where along an axis the lines that cross it are
-const FLOOR_LINES: [f64; 2] = [16.0, 48.0];
-const CEILING_LINES: [f64; 3] = [0.0, 22.0, 42.0];
+const LINES: [f64; 2] = [16.0, 48.0];
 
 /// The place each state stands for: between lines, and at some distances from each of them. Far away,
 /// where several lines share a tile, just even steps.
-fn places(ceil: bool, len: f64) -> Vec<(f64, bool)> {
+fn places(len: f64) -> Vec<(f64, bool)> {
     let reach = 5.0 * len;
     if len > 2.3 {
         return (0..STATES).map(|i| (i as f64 * PERIOD / STATES as f64, true)).collect();
     }
-    let around = |at: f64, n: usize| {
-        (0..n).map(move |i| (at + reach * (2.0 * i as f64 / (n - 1) as f64 - 1.0), true))
-    };
-    let mut list: Vec<(f64, bool)> = if ceil {
-        let [border, near, far] = CEILING_LINES;
-        around(border, 4).chain(around(near, 5)).chain(around(far, 5)).collect()
-    } else {
-        FLOOR_LINES.iter().flat_map(|at| around(*at, 7)).collect()
-    };
-    list.extend(if ceil { [(11.0, false), (32.0, false)] } else { [(0.0, false), (32.0, false)] });
+    let around = |at: f64| (0..7).map(move |i| (at + reach * (i as f64 / 3.0 - 1.0), true));
+    let mut list: Vec<(f64, bool)> = LINES.iter().flat_map(|at| around(*at)).collect();
+    list.extend([(0.0, false), (32.0, false)]);
     list
 }
 
@@ -281,20 +273,14 @@ pub fn spread_class(len: f64) -> usize {
 }
 
 /// State of a line family for a place in the pattern
-pub fn state(ceil: bool, class: usize, units: f64) -> usize {
+pub fn state(class: usize, units: f64) -> usize {
     let len = spread(class);
-    let lines: &[f64] = if ceil { &CEILING_LINES } else { &FLOOR_LINES };
-    let away = lines.iter().map(|at| centered(units - at, PERIOD).abs()).fold(PERIOD, f64::min);
+    let away = LINES.iter().map(|at| centered(units - at, PERIOD).abs()).fold(PERIOD, f64::min);
     // Out of reach of all lines, only what is between them matters.
     let close = len > 2.3 || away < 5.6 * len;
-    let list = places(ceil, len);
-    let fits = |i: &usize| list[*i].1 == close;
-    let far = |i: usize| centered(units - list[i].0, PERIOD).abs().min(if ceil && !close {
-        centered(units + list[i].0, PERIOD).abs()
-    } else {
-        PERIOD
-    });
-    (0..STATES).filter(fits).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap()
+    let list = places(len);
+    let far = |i: usize| centered(units - list[i].0, PERIOD).abs();
+    (0..STATES).filter(|i| list[*i].1 == close).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap()
 }
 
 impl Spot {
@@ -312,7 +298,7 @@ impl Spot {
     pub fn tile(&self, lay: &Lay, a: usize, b: usize) -> Tile {
         // A state means a place in pixels, so it moves with this spot's own spread.
         let at = |state: usize, axis: usize| {
-            places(self.ceil, spread(spread_class(lay.len[axis])))[state].0
+            places(spread(spread_class(lay.len[axis])))[state].0
         };
         let (u0, v0) = (at(a, 0), at(b, 1));
         let z = |y: f64| {

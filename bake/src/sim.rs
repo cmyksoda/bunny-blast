@@ -191,8 +191,8 @@ impl Column<'_> {
             return self.put(row, Look::Plain { ceil, row: r as u8, lh }, pal);
         }
         let angle = ((self.pose.theta as usize + 32) & 63) * ANGLES / 64;
-        let place = self.t.height_class[ceil as usize][lh as usize] as usize + self.c;
-        let spreads = self.t.spreads(ceil, angle, r, place);
+        let place = self.t.height_class[lh as usize] as usize + self.c;
+        let spreads = self.t.spreads(angle, r, place);
         let (px, py) = (self.pose.x as u8, self.pose.y as u8);
         let (cu, cv) = match self.quarter() {
             0 => (px, py),
@@ -210,7 +210,7 @@ impl Column<'_> {
         let u = within(cu) + far(T_LU);
         let v = within(if back { !cv } else { cv }) + far(T_LV);
         let state = |spread: usize, mirrored: bool, at: usize| {
-            self.t.states[((ceil as usize * SPREADS + spread) * 2 + mirrored as usize) * 256 + at]
+            self.t.states[(spread * 2 + mirrored as usize) * 256 + at]
         };
         let at = state(spreads[0], false, u) << 4 | state(spreads[1], back, v);
         self.put(row, Look::Flat { ceil, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
@@ -521,7 +521,7 @@ const SMOOTH: i32 = 8;
 
 impl Slope {
     fn halfway(self, last: Slope) -> Option<(u8, u8)> {
-        let away = (self.cell.0 - last.cell.0).abs() + (self.cell.1 - last.cell.1).abs();
+        let away = (self.cell.0 - last.cell.0).abs().max((self.cell.1 - last.cell.1).abs());
         let same = (self.turn, self.cur, self.new, self.oct) == (last.turn, last.cur, last.new, last.oct);
         let near = (self.s as i32 - last.s as i32).abs() <= SMOOTH;
         (same && near && away <= 1).then(|| {

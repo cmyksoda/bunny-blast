@@ -198,9 +198,9 @@ copy_strip:
     sta $5116
     jmp (jv)
 
-; Shows other banks, so it can't live with the rest.
+; Shows other banks, so it can't live with the rest. The wall reaches as far up as down, and the ceiling
+; mirrors the floor.
 strip_flats:
-    CODEBANK DRAW_BANK
     lda #STEPS_BANK
     sta $5114
     lda bopen
@@ -214,21 +214,18 @@ strip_flats:
     sta lh
     lda fpal,y
     sta spal
-    jsr floor_rows
-:   lda rend
-    cmp #ROW0
-    beq :+
-    ldy cur
-    lda lc,y
-    sta lh
-    lda cpal,y
-    sta spal
-    jsr ceil_rows
-:   sec                         ; column finished
+    eor cpal,y
+    sta cflip
+    jsr both_rows
+    sec                         ; column finished
+    rts
+:   CODEBANK DRAW_BANK
+    sec
     rts
 
 ; The same where floors or ceilings change color on the way: their lines still wait.
 strip_lines:
+    CODEBANK DRAW_BANK
     lda toprow
     pha
     lda rend

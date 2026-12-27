@@ -53,10 +53,10 @@ pub struct Tables {
     pub far: Vec<u8>,
     /// What each row adds to that log
     pub row_log: Vec<usize>,
-    /// Height classes: heights, and class * 32 by log height, for floors and ceilings
-    pub heights: [[f64; 8]; 2],
-    pub height_class: [Vec<u8>; 2],
-    /// Pattern state by [ceiling][spread][mirrored][position]
+    /// Height classes: heights over or under the eye, and class * 32 by log height
+    pub heights: [f64; 8],
+    pub height_class: Vec<u8>,
+    /// Pattern state by [spread][mirrored][position]
     pub states: Vec<u8>,
 }
 
@@ -86,7 +86,7 @@ fn kappa_value(class: usize) -> f64 {
 }
 
 impl Tables {
-    pub fn new(heights: [[f64; 8]; 2]) -> Tables {
+    pub fn new(heights: [f64; 8]) -> Tables {
         let by_scale = |f: &dyn Fn(f64) -> u8| (0..256).map(|s| f(s as f64)).collect::<Vec<u8>>();
         let mut theta = vec![0u8; 65536];
         for angle in 0..256usize {
@@ -131,18 +131,15 @@ impl Tables {
         assert_eq!(S_FAR, s_of_z(HAZE.1).ceil() as usize, "the haze ends elsewhere");
         let half = |rise: usize| (RISES[rise.abs_diff(LEVEL)] / 2.0).ceil() as i32;
         let height = |lh: usize| 2f64.powf((lh as f64 + LH_BIAS) / S_OCT);
-        let height_class = heights.map(|list| {
-            (0..256).map(|lh| argmin(8, |k| (list[k] / height(lh)).ln().abs()) as u8 * 32).collect()
-        });
+        let height_class =
+            (0..256).map(|lh| argmin(8, |k| (heights[k] / height(lh)).ln().abs()) as u8 * 32).collect();
         let mut states = Vec::new();
-        for ceil in [false, true] {
-            for class in 0..SPREADS {
-                for mirrored in [false, true] {
-                    states.extend((0..256).map(|i| {
-                        let q = if mirrored { -(i as f64) - 0.5 } else { i as f64 + 0.5 };
-                        state(ceil, class, q / 2.0) as u8
-                    }));
-                }
+        for class in 0..SPREADS {
+            for mirrored in [false, true] {
+                states.extend((0..256).map(|i| {
+                    let q = if mirrored { -(i as f64) - 0.5 } else { i as f64 + 0.5 };
+                    state(class, q / 2.0) as u8
+                }));
             }
         }
         Tables {
@@ -194,12 +191,12 @@ impl Tables {
     }
 
     /// Spread classes of both line families where a row, height class and column meet
-    pub fn spreads(&self, ceil: bool, angle: usize, row: usize, place: usize) -> [usize; 2] {
-        self.spot(ceil, angle, row, place).lay().len.map(spread_class)
+    pub fn spreads(&self, angle: usize, row: usize, place: usize) -> [usize; 2] {
+        self.spot(false, angle, row, place).lay().len.map(spread_class)
     }
 
     /// `place`: height class * 32 + column
     pub fn spot(&self, ceil: bool, angle: usize, row: usize, place: usize) -> Spot {
-        Spot { ceil, row, height: self.heights[ceil as usize][place / 32], angle, col: place % 32 }
+        Spot { ceil, row, height: self.heights[place / 32], angle, col: place % 32 }
     }
 }

@@ -45,7 +45,7 @@ pub fn wall(design: usize, u: f64, v: f64, tall: f64) -> (Mix, u8) {
 
     // Icing drips from the top, most where the picture hangs.
     let wave = (x * std::f64::consts::TAU / 16.0).cos().max(-0.35);
-    let drip = tall - 9.0 - 4.5 * wave - if x < 8.0 { 2.0 } else { 0.0 };
+    let drip = tall - 7.5 - 4.0 * wave - if x < 8.0 { 1.5 } else { 0.0 };
     if v > drip || v < 5.0 {
         return white;
     }
@@ -53,19 +53,19 @@ pub fn wall(design: usize, u: f64, v: f64, tall: f64) -> (Mix, u8) {
         return dark;
     }
     // the rail
-    if (31.0..34.5).contains(&v) {
+    if (36.5..40.0).contains(&v) {
         return white;
     }
-    if (29.4..35.8).contains(&v) || x > 31.1 {
+    if (34.9..41.3).contains(&v) || x > 31.1 {
         return dark;
     }
-    if v < 30.0 {
-        let d = outside(u, v, 6.0, 10.0, 26.0);
+    if v < 35.0 {
+        let d = outside(u, v, 6.0, 10.0, 31.0);
         return match d {
             d if d >= 0.9 => mid,
             d if d > -0.9 => dark,
-            d if d > -2.8 && v > 23.0 => white,
-            _ if heart((u - 32.0) / 9.0, (v - 13.6) / 9.0) => dark,
+            d if d > -2.8 && v > 28.0 => white,
+            _ if heart((u - 32.0) / 9.0, (v - 17.6) / 9.0) => dark,
             _ => (blend(2, 3, 0.22), pal),
         };
     }
@@ -80,16 +80,19 @@ pub fn wall(design: usize, u: f64, v: f64, tall: f64) -> (Mix, u8) {
 
 type Look = (Mix, u8);
 
+/// The pictures are drawn a bit bigger than they fit between the horizon and the icing.
+const SMALLER: f64 = 1.13;
+
 fn poster(u: f64, x: f64, v: f64, paper: Look, white: Look, dark: Look) -> Look {
     let inner = |i| (solid(i), BUTTER);
-    match outside(u, v, 11.0, 44.0, 83.0) {
+    match outside(u, v, 11.0, 51.0, 86.5) {
         d if d > 1.2 => return paper,
         d if d > -0.6 => return dark,
         d if d > -2.8 => return white,
         d if d > -4.0 => return inner(3),
         _ => {}
     }
-    let v = v - 3.0;
+    let (u, x, v) = (32.0 + (u - 32.0) * SMALLER, x * SMALLER, 41.0 + (v - 51.0) * SMALLER);
     let ear = |a, b| oval(x - 6.0, v - 67.5, a, b);
     let bunny = oval(x, v - 53.5, 13.0, 8.6).min(ear(3.7, 8.6));
     if disc(x - 5.2, v - 54.5, 1.7) < 0.0 || heart((u - 32.0) / 4.5, (v - 49.4) / 4.0) {
@@ -106,7 +109,7 @@ fn poster(u: f64, x: f64, v: f64, paper: Look, white: Look, dark: Look) -> Look 
 }
 
 fn window(u: f64, x: f64, v: f64, paper: Look, white: Look, dark: Look) -> Look {
-    match outside(u, v, 9.0, 45.0, 83.0) {
+    match outside(u, v, 9.0, 52.0, 86.5) {
         d if d > 3.2 => return paper,
         d if d > 1.7 => return dark,
         d if d > -1.0 => return white,
@@ -114,7 +117,7 @@ fn window(u: f64, x: f64, v: f64, paper: Look, white: Look, dark: Look) -> Look 
         _ => {}
     }
     let (ice, cone) = (|i| (solid(i), dark.1), |i| (solid(i), BUTTER));
-    let v = v - 3.6;
+    let (x, v) = (x * SMALLER, 41.4 + (v - 52.0) * SMALLER);
     let drip = 1.6 * (x * 0.9).cos();
     let low = disc(x, v - 60.0, 9.6).min(oval(x, v - 55.2, 11.2, 2.8));
     let top = disc(x, v - 69.0, 7.6);

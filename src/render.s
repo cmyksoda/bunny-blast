@@ -256,6 +256,12 @@ late_column:
     lda #ROWEND
     sta botend
     ldx lim
+    lda floorceil-1,y
+    cmp #ALONE
+    beq :+
+    sta cflip
+    jmp both_rows
+:   sta toprow                  ; so it stays alone
     jmp floor_rows
 @copy:
     jmp (jv)
@@ -821,8 +827,14 @@ home_ray:
     jmp flat_done
 .endmacro
 
+ALONE = 1                       ; in `floorceil`, that is no palette
+
 ; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
 ; can't live in the drawing bank.
+;
+; A ceiling as far over the eye has the same tiles, upside down. As long as nothing else was drawn, that
+; one is in view up to where this floor ends, so both are drawn at once. All but one row of it, since
+; its line may round to another row than this floor's.
 floor_rows:
     ldy lh
     lda fplaces,y
@@ -833,39 +845,77 @@ floor_rows:
     lda botend
     cmp #ROWEND
     bne @early
-    ldy col                     ; for a column that may have to borrow this one's wall
+    lda toprow
+    cmp #ROW0
+    bne @alone
+    lda topen
+    bne @alone
+    ldy cur
+    lda lc,y
+    cmp lh
+    bne @alone
+    lda cpal,y
+    eor spal
+    sta cflip
+    txa
+    eor #$FF
+    clc
+    adc #ROW0 + ROWEND
+    sta toprow
+    jmp mirrored_rows
+@alone:
+    jsr keep_floor
+    lda #ALONE
+    sta floorceil,y
+    ldy lh
+    lda fbank
+    bne full_flat
+@early:
+    sbc #ROWMID                 ; carry is clear
+    sta flast
+    ldy lh
+    lda fbank
+    bne early_flat
+
+; Floor rows from X to the end of the view and the ceiling rows that mirror them
+both_rows:
+    ldy lh
+    lda fplaces,y
+    ora col
+    sta fplace
+    lda vbank
+    sta $5115
+mirrored_rows:
+    jsr keep_floor
+    lda cflip
+    sta floorceil,y
+    ldy lh
+    lda tbank
+    bne full_flat
+
+; For a column that may have to borrow this one's wall. Leaves the column in Y.
+keep_floor:
+    ldy col
     txa
     sta floortop,y
     lda spal
     sta floorpal,y
     lda lh
     sta floorlh,y
-    tay
-    lda fbank
-    bne full_flat
-@early:
-    sbc #ROWMID                 ; carry is clear
-    sta flast
-    lda fbank
-    bne early_flat
+    rts
 
 ; Ceiling rows from toprow to rend-1
 ceil_rows:
     ldx rend
     ldy lh
-    lda cplaces,y
+    lda fplaces,y
     ora col
     sta fplace
     lda vbank
-    eor #B_STATES ^ (B_STATES + 2)
     sta $5115
     lda toprow
-    cmp #ROW0
-    bne @early
-    lda tbank
-    bne full_flat
-@early:
-    eor #$FF                    ; ROWMID - 1 - toprow, with carry set
+    eor #$FF
+    sec
     adc #ROWMID - 1
     sta flast
     lda tbank
@@ -1434,8 +1484,17 @@ slanted_wall:
     adc #SMOOTH
     cmp #2*SMOOTH+1
     bcs @new
-    CELLS_AWAY
-    bne @new
+    lda my                      ; hit in the cell it was hit in there, or in one around it
+    sec
+    sbc wcell
+    clc
+    adc #25
+    cmp #51
+    bcs @new
+    tay
+    lda beside,y
+    beq @new
+    lda #0
     sta again
     lda s
     clc
@@ -1470,6 +1529,13 @@ slanted_wall:
     lda col
     sta wcol
     jmp to_strip
+
+beside:
+    .byte 1, 1, 1
+    .res 21
+    .byte 1, 1, 1
+    .res 21
+    .byte 1, 1, 1
 
 ; A wall with nothing in front of it. When the column two back shows the same one, much of what was
 ; worked out there still holds, and the column between them needs no ray.
@@ -1682,8 +1748,9 @@ exact_wall:
     bcc :+
     lda botend
 :   sta rend
-    cmp #ROW0
+    cmp toprow
     beq :+
+    bcc :+
     jsr ceil_rows
 :   lda ey
     clc

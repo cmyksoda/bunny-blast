@@ -11,7 +11,7 @@ use std::fmt::Write;
 
 /// Walls this tall, seen from this high over their floor, come from the tables.
 pub const TALL: i32 = 96;
-pub const EYE: i32 = 41;
+pub const EYE: i32 = TALL / 2;
 
 /// Steps of distance between the horizon and a ceiling that just fits the view; nearer walls, which
 /// take more room, get fewer. Then rounding of slope, of width, and of the place in pixels.

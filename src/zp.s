@@ -139,6 +139,7 @@ kv:       .res 1
 fvar:     .res 1        ; their ninth bits, for rows that test for their end
 fplace:   .res 1        ; height class and column
 flast:    .res 1        ; rows from the horizon
+cflip:    .res 1        ; turns the floor's palette into the ceiling's
 pu:       .res 2        ; states along u and v, with the camera's place in the low byte
 pw:       .res 2
 ep:       .res 2
@@ -202,6 +203,7 @@ lym:      .res 24
 floortop: .res 32       ; first row of the nearest floor by column, its log height and palette
 floorlh:  .res 32
 floorpal: .res 32
+floorceil: .res 32      ; and what makes it the ceiling's, where that mirrors it
 flats:    .res 16
 done:     .res 32       ; nonzero: this odd column is drawn already
 exact:    .res 32       ; nonzero: nothing borrowed in this column

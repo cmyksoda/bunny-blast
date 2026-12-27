@@ -118,11 +118,11 @@ fn flats(rom: &Rom) -> String {
             for &r in &rows {
                 let page: Vec<u8> = (0..256)
                     .map(|place| {
-                        let spreads = rom.t.spreads(ceil, angle, r, place);
+                        let spreads = rom.t.spreads(angle, r, place);
                         match value {
                             0 => (0xA0 + spreads[0]) as u8,
                             1 => (0xA0 + SPREADS + spreads[1]) as u8,
-                            _ => rom.flat_bank[flat_index(ceil, angle, r, place)],
+                            _ => rom.flat_bank[flat_index(angle, r, place)],
                         }
                     })
                     .collect();
@@ -137,29 +137,21 @@ fn flats(rom: &Rom) -> String {
     out
 }
 
-/// Ninth bits of `ku` and `kv`, for a floor or ceiling that goes on to the edge of the view. The last
-/// variant tests both, and for its last row.
+/// Ninth bits of `ku` and `kv`, for rows that go on to the edge of the view. The last variant tests both,
+/// and for its last row.
 const VARIANTS: [&str; 5] = ["00", "01", "10", "11", "e"];
 
-/// Draws a floor or ceiling. It starts with an entry for each variant, all the same size.
+/// Draws floors, or in the banks of the ceilings, both at once where the ceiling mirrors the floor, and
+/// ceilings alone. It starts with an entry for each variant, all the same size.
 /// X = first row of a floor, or the end of a ceiling's rows.
 fn flat_code(rom: &Rom, ceil: bool) -> String {
-    let screen = |r: usize| if ceil { 9 - r } else { 10 + r };
-    let kind = if ceil { "c" } else { "f" };
-    // By what X holds
-    let starts = |name: &str| {
-        let list: Vec<String> = (0..10).map(|r| format!("{name}_{r}")).collect();
-        let list: Vec<String> = if ceil { list.into_iter().rev().collect() } else { list };
-        ['<', '>']
-            .map(|half| {
-                let bytes: Vec<String> = list.iter().map(|l| format!("{half}{l}")).collect();
-                format!("\t.byte {}\n", bytes.join(","))
-            })
-            .concat()
-    };
-    let base = if ceil { ROW0 + 1 } else { ROW0 + 10 };
+    let both = |name: &str| ceil && name != "e";
+    let alone = |name: &str| ceil && name == "e";
+    let screen = |name: &str, r: usize| if alone(name) { 9 - r } else { 10 + r };
     let mut out = String::new();
     for name in VARIANTS {
+        // By what X holds
+        let base = if alone(name) { ROW0 + 1 } else { ROW0 + 10 };
         let _ = write!(
             out,
             "\tlda at_{name}-{base},x\n\tsta jv\n\tlda at_{name}-{},x\n\tsta jv+1\n\tldx col\n\tjmp (jv)\n",
@@ -167,15 +159,28 @@ fn flat_code(rom: &Rom, ceil: bool) -> String {
         );
     }
     for name in VARIANTS {
-        let _ = write!(out, "at_{name}:\n{}", starts(&format!("row{name}")));
+        let mut list: Vec<String> = (0..10).map(|r| format!("row{name}_{r}")).collect();
+        if alone(name) {
+            list.reverse();
+        }
+        let _ = writeln!(out, "at_{name}:");
+        for half in ['<', '>'] {
+            let bytes: Vec<String> = list.iter().map(|l| format!("{half}{l}")).collect();
+            let _ = writeln!(out, "\t.byte {}", bytes.join(","));
+        }
     }
+    let plain = |name: &str, r: usize| {
+        let kind = if alone(name) { "c" } else { "f" };
+        let (nt0, ex0) = (nt(screen(name, r)), ex(screen(name, r)));
+        let mut code = format!("\tlda plain{kind}{r},y\n\tsta ${nt0:04X},x\n\tlda spal\n\tsta ${ex0:04X},x\n");
+        if both(name) {
+            let (nt1, ex1) = (nt(9 - r), ex(9 - r));
+            let _ = write!(code, "\teor cflip\n\tsta ${ex1:04X},x\n\tlda plainc{r},y\n\tsta ${nt1:04X},x\n");
+        }
+        code
+    };
     for r in 0..PLAIN_ROWS {
-        let _ = writeln!(
-            out,
-            "plain_{r}:\n\tlda plain{kind}{r},y\n\tsta ${:04X},x\n\tlda spal\n\tsta ${:04X},x",
-            nt(screen(r)),
-            ex(screen(r))
-        );
+        let _ = write!(out, "plain_{r}:\n{}", plain("00", r));
     }
     out += "\trts\n";
 
@@ -205,31 +210,31 @@ fn flat_code(rom: &Rom, ceil: bool) -> String {
             _ => String::new(),
         };
         for r in 0..10 {
-            let (nt, ex) = (nt(screen(r)), ex(screen(r)));
+            let (nt0, ex0) = (nt(screen(name, r)), ex(screen(name, r)));
             let _ = writeln!(out, "row{name}_{r}:");
             if r < PLAIN_ROWS {
                 out += "\tldy lh\n";
                 if early {
-                    let _ = writeln!(
-                        out,
-                        "\tlda plain{kind}{r},y\n\tsta ${nt:04X},x\n\tlda spal\n\tsta ${ex:04X},x"
-                    );
+                    out += &plain(name, r);
                     out += &done(r);
                 } else {
                     let _ = writeln!(out, "\tjsr plain_{r}\n\tjmp row{name}_{PLAIN_ROWS}");
                 }
                 continue;
             }
+            let _ = write!(out, "\tldy fplace\n\tlda ftx{r},y\n\tora spal\n\tsta ${ex0:04X},x\n");
+            if both(name) {
+                let _ = write!(out, "\teor cflip\n\tsta ${:04X},x\n", ex(9 - r));
+            }
             let _ = write!(
                 out,
-                "\tldy fplace\n\tlda ftx{r},y\n\tora spal\n\tsta ${ex:04X},x\n\tlda ftu{r},y\n\tsta pu+1\n\tlda ftv{r},y\n\tsta pw+1\n"
-            );
-            let _ = write!(
-                out,
-                "{}\tlda (pw),y\n{}\tora (pu),y\n\tldx col\n\tsta ${nt:04X},x\n",
+                "\tlda ftu{r},y\n\tsta pu+1\n\tlda ftv{r},y\n\tsta pw+1\n{}\tlda (pw),y\n{}\tora (pu),y\n\tldx col\n\tsta ${nt0:04X},x\n",
                 far(1, r),
                 far(0, r)
             );
+            if both(name) {
+                let _ = writeln!(out, "\tsta ${:04X},x", nt(9 - r));
+            }
             out += &done(r);
             // An exit within a branch's reach of three rows
             if early && (r == 4 || r == 7) {
@@ -432,8 +437,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     beside(B_STEPS, LOGT_PAGE + 3, &rom.t.exp_ceil);
     beside(B_STEPS, LOGT_PAGE + 5, &(0..256).map(|m| (inv(m) >> 8) as u8).collect::<Vec<_>>());
     beside(B_STEPS, LOGT_PAGE + 6, &(0..256).map(|m| inv(m) as u8).collect::<Vec<_>>());
-    beside(B_STEPS, LOGT_PAGE + 7, &rom.t.height_class[0]);
-    beside(B_STEPS, LOGT_PAGE + 8, &rom.t.height_class[1]);
+    beside(B_STEPS, LOGT_PAGE + 7, &rom.t.height_class);
     put("data.bin", &prg);
     // The rest of the big tables, behind and between the code
     let banks = |r: std::ops::Range<usize>| &rom.prg[r.start * BANK..r.end * BANK];
@@ -570,7 +574,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("invh", 0x8500 + LOGT_PAGE * 256),
         ("invl", 0x8600 + LOGT_PAGE * 256),
         ("fplaces", 0x8700 + LOGT_PAGE * 256),
-        ("cplaces", 0x8800 + LOGT_PAGE * 256),
         ("UPLOAD_FIRST", 0x2000 + TOP * 32 + VIEW.start),
         ("TOP_ROW", TOP),
         ("P_LX", 0),

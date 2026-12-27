@@ -8,7 +8,7 @@ BTN_DOWN   = $04
 BTN_LEFT   = $02
 BTN_RIGHT  = $01
 
-EYE_HEIGHT = 41
+EYE_HEIGHT = STRIP_EYE
 STEP_UP    = 24                 ; tallest step that can be walked
 HEADROOM   = 50
 RADIUS     = 80                 ; how close the camera gets to a wall, 1/256 cells
