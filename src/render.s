@@ -143,6 +143,8 @@ render_frame:
     bcs @even
     ; Then the ones between two different walls, which need rays. Unless there isn't time for all of the
     ; others: then those come first, halfway between their neighbors, which costs half as much.
+    ldx #15
+    stx nfar
     ldx #0
     stx nflat
     stx rushed
@@ -187,6 +189,14 @@ render_frame:
     bne :+
     jsr odd_column
     jmp @next
+:   lda zbuf-1,y                ; far away, where walls are plain, a borrowed one shows least: those are last
+    cmp #S_PLAIN
+    bcs :+
+    ldx nfar
+    tya
+    sta flats,x
+    dec nfar
+    bne @next
 :   jsr quick_column
 @next:
     ldx odd
@@ -195,7 +205,7 @@ render_frame:
     ldx #0
 @rest:
     cpx nflat
-    beq @done
+    beq @far
     stx odd
     lda flats,x
     sta col
@@ -203,6 +213,17 @@ render_frame:
     ldx odd
     inx
     bne @rest
+@far:
+    ldx #15
+:   cpx nfar
+    beq @done
+    stx odd
+    lda flats,x
+    sta col
+    jsr quick_column
+    ldx odd
+    dex
+    bne :-
 @done:
     rts
 
@@ -2366,7 +2387,20 @@ wall:
 ; lower.
 wall_parts:
     sta tile
-    lda wown
+    lda #C_WALL
+    ora wpal
+    sta exv
+    lda s
+    cmp #S_PLAIN
+    bcs :+
+    lda botend                  ; too far away for pictures
+    sta rend
+    ldx toprow
+    lda tile
+    jsr const_rows
+    sec
+    rts
+:   lda wown
     sta wabove
     sta wbelow
     CODEBANK STRIPS_BANK
@@ -2374,9 +2408,6 @@ wall_parts:
     CODEBANK DRAW_BANK
     lda #STEPS_BANK
     sta $5114
-    lda #C_WALL
-    ora wpal
-    sta exv
     lda rfrom
     cmp toprow
     beq :+

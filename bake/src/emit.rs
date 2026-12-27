@@ -583,6 +583,7 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("COL_FIRST", VIEW.start),
         ("COL_LAST", VIEW.end - 1),
         ("S_FAR", S_FAR),
+        ("S_PLAIN", s_of_z(decor::PLAIN).round() as usize),
         ("S_BIAS", S_BIAS as usize),
         ("DISTANCES", strips::DISTANCES),
         ("STRIP_TALL", strips::TALL as usize),

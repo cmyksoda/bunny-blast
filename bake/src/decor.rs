@@ -4,7 +4,7 @@
 //! and what only one design has sits over the horizon: the tables count on both. Away from the pictures
 //! a wall is the same all along, so the tables can spend their room on where the pictures are.
 
-use crate::paint::*;
+use crate::{geom::FY, paint::*};
 
 pub const DESIGNS: usize = 2;
 pub const BUNNY: usize = 0;
@@ -17,6 +17,9 @@ pub fn own(design: usize) -> u8 {
 
 /// Everything that isn't a level band is this close to a cell's middle.
 pub const HALF: f64 = 19.0;
+
+/// Cells away where the haze leaves too little of the pictures to tell what they are, so there are none
+pub const PLAIN: f64 = 6.5;
 
 /// Height units a pixel takes, along the wall and up
 #[derive(Clone, Copy)]
@@ -85,6 +88,9 @@ pub fn wall(design: usize, u: f64, v: f64, tall: f64, px: Pixel) -> Mix {
     }
     if (36.5 - thin..41.0 + thin).contains(&v) {
         return dark;
+    }
+    if px.1 > PLAIN * 64.0 / FY {
+        return mid;
     }
     if v < 36.0 {
         return match frame(x, v, 13.0, 31.5, &[1.7], px) {

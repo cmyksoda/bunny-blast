@@ -1,6 +1,6 @@
 //! Reference renderer: does on the PC what the console does, byte for byte.
 
-use crate::{geom::*, map::*, paint, paint::*, strips, strips::Strips, tables::*};
+use crate::{decor, geom::*, map::*, paint, paint::*, strips, strips::Strips, tables::*};
 
 /// Surfaces no taller than this many pixels are left out.
 pub const THIN: i32 = 3;
@@ -469,7 +469,8 @@ impl Column<'_> {
     fn wall(&mut self, f: Face, b: &Sector) {
         let pal = b.riser.pal << 6;
         self.rows(self.step_look(f), self.top_row, self.bot_row, pal);
-        if let (Some(turn), Some(strips)) = (f.turn, self.strips) {
+        let near = f.s as f64 >= s_of_z(decor::PLAIN).round();
+        if let (true, Some(turn), Some(strips)) = (near, f.turn, self.strips) {
             let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             let (from, to) = (found.span.0 as i32, found.span.1 as i32 - 1);
             for row in from.max(self.top_row)..=to.min(self.bot_row) {

@@ -211,7 +211,8 @@ floortop: .res 32       ; first row of the nearest floor by column, its log heig
 floorlh:  .res 32
 floorpal: .res 32
 floorceil: .res 32      ; and what makes it the ceiling's, where that mirrors it
-flats:    .res 16
+flats:    .res 16       ; odd columns that wait, and from its end back, far ones that wait even longer
+nfar:     .res 1        ; place for the next one of those
 done:     .res 32       ; nonzero: this odd column is drawn already
 exact:    .res 32       ; nonzero: nothing borrowed in this column
 pose:     .res 6        ; camera of the last picture: px to eye
