@@ -1,0 +1,63 @@
+# One character per cell. A cell is 64 height units wide. Steps up to 24 can be walked.
+# open:  char floor ceiling floor-pattern/color ceiling-pattern/color step-color
+# solid: char design
+# -
+# Walls come from big tables that know one wall height (96) and one eye height. So whole rooms go up
+# or down, ceiling and all, and a step in a narrow doorway joins them. Colors change only there.
+solid # bunny
+solid B icecream
+solid C icecream
+open  . 32 128 tiles/strawberry lamps/lavender   butter
+open  , 48 144 tiles/lavender   lamps/strawberry butter
+open  m 16 112 tiles/mint       lamps/butter     lavender
+open  o 64 160 tiles/butter     lamps/lavender   strawberry
+open  a 32 128 tiles/mint       lamps/butter     strawberry
+open  b 48 144 tiles/mint       lamps/butter     strawberry
+open  d 16 96  tiles/mint       lamps/butter     lavender
+# Doors: ceiling = floor, plus the height it lifts to at the end.
+open  D 32 32  tiles/strawberry lamps/butter     lavender 96
+start 1.9 1.9 0
+# thing: imp, heart or star, then where
+thing imp 13.5 1.7
+thing imp 20.5 5.6
+thing imp 16.5 12.5
+thing imp 21.6 9.2
+thing imp 9.6 10.2
+thing imp 2.0 13.4
+thing imp 12.5 18.8
+thing imp 20.5 21.6
+thing imp 4.5 21.6
+thing heart 21.8 1.6
+thing heart 9.8 13.6
+thing heart 21.6 13.4
+thing heart 1.6 18.6
+thing heart 22.2 18.6
+thing star 5.5 5.6
+thing star 17.6 8.6
+thing star 1.6 9.6
+thing star 11.5 21.6
+map
+########################
+#......................#
+#......................#
+#..####..#######..###..#
+#..####..#######..###..#
+#......................#
+#......................#
+###D########BBBB,,BBBBBB
+CCCdCCCCCCCCBB,,,,,,,,,B
+CmmmmmmmmmmCBB,,,,,,,,,B
+CmmmmmmmmmmCBB,,,BBB,,,B
+CmmCCmmCCmmCBB,,,BBB,,,B
+CmmCCmmCCmmCBB,,,,,,,,,B
+CmmmmmmmmmmCBB,,,,,,,,,B
+CmmmmmmmmmmCBBBBBB,,BBBB
+CCCCmmCCCCCC######oo####
+####aa############oo####
+####bb############oo####
+#oooooooooooooooooooooo#
+#oooooooooooooooooooooo#
+#oo#####oo######oo###oo#
+#oooooooooooooooooooooo#
+#oooooooooooooooooooooo#
+########################

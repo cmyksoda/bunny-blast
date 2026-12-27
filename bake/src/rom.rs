@@ -14,7 +14,7 @@ pub const B_LOGS: usize = 9;
 pub const B_STATES: usize = 10; // floors, floors with v mirrored, then both for ceilings
 pub const B_EDGE: usize = 14;
 /// First bank after the edges'
-const B_EDGE_END: usize = 21;
+const B_EDGE_END: usize = 24;
 pub const B_LEANS: usize = 81;
 pub const B_CODE: usize = 82;
 pub const B_SHAPES: usize = 93; // 3 banks: where the shape of a lean and a distance is

@@ -3,7 +3,7 @@
 import math, os, re
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-head, cells = open(os.environ.get("LEVEL") or f"{root}/levels/star-cafe.txt").read().split("\nmap\n")
+head, cells = open(os.environ.get("LEVEL") or f"{root}/levels/bunny-parlor.txt").read().split("\nmap\n")
 rows = cells.split()
 solid = set(re.findall(r"^solid (\S)", head, re.M))
 heights = {
@@ -43,8 +43,9 @@ def tour():
     """A walk from the start to every thing in the level and back, as points an eighth of a cell apart."""
     lifts = {
         m[1]: int(m[2])
-        for m in re.finditer(r"^open\s+(\S)(?: +\d+){2}(?: +\S+/\S+){3} +(\d+)", head, re.M)
+        for m in re.finditer(r"^open\s+(\S)(?: +\d+){2}(?: +\S+/\S+){2} +[a-z]+ +(\d+)", head, re.M)
     }
+    assert set(lifts) == doors, "a door needs the height it opens to"
     reach = 80 / 256
 
     def steps(at):
@@ -81,4 +82,6 @@ def tour():
     way = [start]
     for goal in [(float(x) * 8, float(y) * 8) for x, y in things] + [start]:
         way += path(way[-1], goal)[1:]
+    crossed = {sector(x / 8, y / 8) for x, y in way}
+    assert doors <= crossed, f"the tour never goes through {doors - crossed}"
     return [(x / 8, y / 8) for x, y in way]
