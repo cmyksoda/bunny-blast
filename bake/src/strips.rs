@@ -21,8 +21,9 @@ const NEARER: f64 = 0.8;
 const SLOPE: f64 = 0.8;
 const WIDTH: f64 = 0.5;
 const PLACE: f64 = 1.5;
-/// Places along a cell that are told apart. From 8 on, every eighth of the cell starts with one.
-const PLACES: [usize; 8] = [1, 2, 4, 8, 16, 24, 32, 40];
+/// Most places along a cell that are told apart, for slanted walls and for those seen straight on, which
+/// only take half the room
+const PLACES: [f64; 2] = [40.0, 88.0];
 /// Leans the map to shapes has room for, two pages each
 pub const LEANS: usize = 48;
 /// Distances in a lean's pages
@@ -32,8 +33,9 @@ pub const DISTANCES: usize = 128;
 pub const TILE_BANKS: usize = 32;
 /// Parts of a cell with palettes and tile banks of their own: beside the picture, its sides, its middle
 const PARTS: usize = 3;
-/// Before a shape's tables: places, bytes a place takes, its span * DESIGNS, where each part starts
-const HEAD: usize = 3 + PARTS;
+/// Before a shape's tables: places, bytes a place takes, its span * DESIGNS. The first byte of a place
+/// tells where its part's palettes and banks start.
+const HEAD: usize = 3;
 /// Palette of tiles that show more of the floor or ceiling than of the wall. No design uses that one.
 pub const BESIDE: u8 = 2;
 /// Turns it into 3, which one compare can tell from the others.
@@ -90,10 +92,12 @@ fn width(s: Shape) -> f64 {
     distance(s.0) * 64.0 / FX * (s.1 .1 as f64 * WIDTH).exp()
 }
 
+/// A whole number of them to a column's width, so that neighbors always fit together, even where a place is
+/// several pixels wide
 fn places(s: Shape) -> usize {
-    let want = 64.0 / width(s) / PLACE;
-    let far = |n: usize| (n as f64 / want).ln().abs();
-    *PLACES.iter().min_by(|a, b| far(**a).total_cmp(&far(**b))).unwrap()
+    let column = 64.0 / width(s) / 8.0;
+    let most = PLACES[(s.1 .0 == 0) as usize] / column;
+    ((column * (8.0 / PLACE).round().min(most.floor()).max(1.0)).round() as usize).max(1)
 }
 
 /// Those in the tables
@@ -113,8 +117,15 @@ fn parts(s: Shape) -> usize {
     }
 }
 
-/// Part of a cell by eighths
-const PART: [usize; 8] = [0, 1, 1, 2, 2, 1, 1, 0];
+/// The part of a cell a place is in
+fn part(s: Shape, place: usize) -> usize {
+    match (place * 2 + 1).abs_diff(places(s)) as f64 / places(s) as f64 {
+        _ if parts(s) == 1 => 0,
+        off if off < 0.25 => 2,
+        off if off < 0.75 => 1,
+        _ => 0,
+    }
+}
 
 type Span = (usize, usize, usize);
 
@@ -124,6 +135,11 @@ fn rows(s: Shape) -> (usize, usize) {
     let row = |y: f64| (HORIZON as f64 + y) / 8.0;
     let top = row(-(TALL - EYE) as f64 * px).floor().max(0.0);
     (top as usize, row(EYE as f64 * px).ceil().min(ROWS as f64) as usize)
+}
+
+/// Bytes for a place
+fn stride(top: usize, end: usize) -> usize {
+    1 + end - top + (DESIGNS - 1) * (ROWS / 2 - top)
 }
 
 /// One tile of a shape, and its palette
@@ -244,7 +260,7 @@ pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 
     // The most used shapes for their size
     let size = |s: Shape| {
         let (a, b) = rows(s);
-        HEAD + parts(s) * DESIGNS * (b - a) + stored(s) * (b - a + (DESIGNS - 1) * (ROWS / 2 - a))
+        HEAD + parts(s) * DESIGNS * (b - a) + stored(s) * stride(a, b)
     };
     let mut order: Vec<(f32, Shape)> = seen.iter().map(|(s, n)| (n / size(*s) as f32, *s)).collect();
     order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -302,10 +318,12 @@ pub fn build(uses: &BTreeMap<(u8, u8, u8), f32>, banks: usize, first_bank: [u8; 
         }
         let tall = end - top;
         out.data[*at] = places(*s) as u8;
-        out.data[at + 1] = (tall + (DESIGNS - 1) * (ROWS / 2 - top)) as u8;
+        out.data[at + 1] = stride(top, end) as u8;
         out.data[at + 2] = (n * DESIGNS) as u8;
-        for part in 0..PARTS {
-            out.data[at + 3 + part] = (part.min(parts(*s) - 1) * DESIGNS * tall) as u8;
+        for place in 0..stored(*s) {
+            let looks = parts(*s) * DESIGNS * tall;
+            out.data[at + HEAD + looks + place * stride(top, end)] =
+                (HEAD + part(*s, place) * DESIGNS * tall) as u8;
         }
     }
     for zone in 0..4 {
@@ -339,7 +357,7 @@ impl Strips {
                         for part in 0..parts(shape) {
                             let mut pals = [0; 4];
                             let tiles: Vec<(usize, Tile)> = (0..stored(shape))
-                                .filter(|p| parts(shape) == 1 || PART[p * 8 / places(shape)] == part)
+                                .filter(|p| self::part(shape, *p) == part)
                                 .map(|p| {
                                     let (t, pal) = tile(shape, d, row, p);
                                     pals[pal as usize] += 1;
@@ -363,7 +381,7 @@ impl Strips {
         let _ = writeln!(self.report, "strips {zone}: {} groups, error {error:.2}", groups.len());
         for ((g, bank), index) in groups.iter().zip(bank).zip(index) {
             let span = rows(g.shape);
-            let (tall, up, i) = (span.1 - span.0, ROWS / 2 - span.0, g.row - span.0);
+            let (tall, i) = (span.1 - span.0, g.row - span.0);
             let head = g.at + HEAD;
             for d in 0..DESIGNS {
                 if g.design.is_some_and(|o| o != d) {
@@ -378,7 +396,7 @@ impl Strips {
             let looks = parts(g.shape) * DESIGNS * tall;
             let later = if g.design == Some(1) { tall } else { 0 };
             for ((place, _), n) in g.tiles.iter().zip(index) {
-                self.data[head + looks + place * (tall + (DESIGNS - 1) * up) + later + i] = n;
+                self.data[head + looks + place * stride(span.0, span.1) + 1 + later + i] = n;
             }
         }
         self.tiles.push(tiles.concat());
@@ -390,15 +408,14 @@ impl Strips {
         let other = if self.straight[lean as usize >> 1] { u > 127 } else { lean & 1 != 0 };
         let u = if other { !u } else { u } as usize;
         let at = self.shapes[lean as usize >> 1][self.near[s as usize] as usize];
-        let head = &self.data[at..at + HEAD];
-        let (top, end, _) = self.spans[head[2] as usize / DESIGNS];
+        let head = &self.data[at..];
+        let (top, end, parts) = self.spans[head[2] as usize / DESIGNS];
         let tall = end - top;
-        let place = u * head[0] as usize >> 8;
-        debug_assert!(!self.straight[lean as usize >> 1] || place < (head[0] as usize).div_ceil(2));
+        let tiles = HEAD + parts * DESIGNS * tall + (u * head[0] as usize >> 8) * head[1] as usize;
         Found {
             span: (top, end),
-            tiles: at + head[3 + PARTS - 1] as usize + DESIGNS * tall + HEAD + place * head[1] as usize,
-            looks: at + HEAD + head[3 + PART[u / 32]] as usize + design * tall,
+            tiles: at + tiles + 1,
+            looks: at + head[tiles] as usize + design * tall,
             upper: if design > 0 { tall } else { 0 },
             flip: other,
         }
@@ -413,12 +430,16 @@ impl Strips {
             let _ = writeln!(out, ".segment \"COPIES{d}\"");
             for (n, &(a, b, parts)) in self.spans.iter().enumerate() {
                 let tall = b - a;
-                let _ = writeln!(out, "strip_{n}_{d}:");
+                let tiles = HEAD + parts * DESIGNS * tall;
+                let _ = write!(
+                    out,
+                    "strip_{n}_{d}:\n\tldy #{tiles}\n\tlda (tp),y\n\tclc\n\tadc shape\n\tsta ap\n\tlda shape+1\n\tadc #0\n\tsta ap+1\n"
+                );
                 for i in 0..tall {
                     let row = (row0 + a + i) * 256;
                     let upper = a + i < ROWS / 2;
-                    let look = HEAD + d * tall + i;
-                    let tile = HEAD + parts * DESIGNS * tall + i + if d > 0 && upper { tall } else { 0 };
+                    let look = d * tall + i;
+                    let tile = tiles + 1 + i + if d > 0 && upper { tall } else { 0 };
                     let _ = write!(
                         out,
                         "\tldy #{tile}\n\tlda (tp),y\n\tsta ${row:04X},x\n\tldy #{look}\n\tlda (ap),y\n"
@@ -450,9 +471,4 @@ impl Strips {
 /// Mirror images of a bank's tiles, for the bank after it
 pub fn mirrored(tiles: &[Tile]) -> Vec<Tile> {
     tiles.iter().map(mirror).collect()
-}
-
-/// Where the part a place is in starts, as a place in the head
-pub fn part_of(place: usize) -> u8 {
-    (3 + PART[place / 32]) as u8
 }

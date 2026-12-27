@@ -445,7 +445,6 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     bytes(&mut code, "leanbank", &leans.clone().map(|l| (0x80 + B_SHAPES + l / 16) as u8).collect::<Vec<_>>());
     bytes(&mut code, "leanpage", &leans.clone().map(|l| (0x80 + l % 16) as u8).collect::<Vec<_>>());
     bytes(&mut code, "straight", &leans.map(|l| (rom.strips.straight[l] as u8) << 7).collect::<Vec<_>>());
-    bytes(&mut code, "partof", &(0..256).map(strips::part_of).collect::<Vec<_>>());
     put("strips.inc", code.as_bytes());
     put("fills.s", fills().as_bytes());
     put("flats.s", flats(rom).as_bytes());

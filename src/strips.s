@@ -40,17 +40,8 @@ strip_wall:
     sta shape+1
     lda (sbank),y
     sta $5115
-    ; palettes and banks of this part of the cell
+    ; tiles of this place
     ldx place
-    ldy partof,x
-    clc
-    lda (shape),y
-    adc shape
-    sta ap
-    lda shape+1
-    adc #0
-    sta ap+1
-    ; tiles of this place in it
     stx $5205
     ldy #0
     lda (shape),y
