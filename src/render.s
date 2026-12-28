@@ -1308,46 +1308,110 @@ early_flat:
 NOLINE = $FF                    ; in `blo`: none waits. In `tend` that is 0
 FLOOR  = 0                      ; the first set, before the baker's others
 
-; Rows X to lim-1 of a waiting line. SET and CHR: where to look up its tile set for its open side.
-; Carry must be clear.
-.macro LINE_ROWS line, place, at, above, below, set, chr
-:   lda place
+; The waiting line meets what is drawn next, whose palette is PAL. X = the row after its last one then.
+.macro MEET_BOT pal
+    .local slow, inside, row, near_side, put, met
+    ldx blo
+    cpx #ROWMID
+    bcc slow
+    cpx toprow
+    bcs inside
+slow:
+    .if .not .xmatch(pal, spal)
+    lda pal
+    sta spal
+    .endif
+    jsr meet_bot_slow
+    jmp met
+inside:
+    cpx botend
+    bcs met
+    ldy bset
+    lda lowbank,y
+    sta $5115
+row:
+    lda bplace                  ; carry is clear
     adc rowneg-ROW0,x
     tay
-    lda (line),y
+    lda (bline),y
     stx rp+1
     ldy col
     sta (rp),y
     txa
-    ldy at
+    ldy boty
     cmp splitof,y
-    .ifblank above
-    bcc :++
-    lda below
-    .else
-    bcs :++
-    lda above
-    .endif
-:   ldy colx
+    bcs near_side
+    lda pal
+    ldy bset
+    ora lowchr,y
+    bcc put
+near_side:
+    lda bpal
+put:
+    ldy colx
     sta (rp),y
     inx
-    cpx lim
-    bcc :--
-    rts
-:   lda spal
-    ldy set
-    ora chr,y
-    .ifblank above
-    bcc :--
-    .else
-    bcs :--
+    cpx botend
+    bcc row
+    lda blo
+    sta botend
+met:
+.endmacro
+.macro MEET_TOP pal
+    .local fits, high, row, near_side, put, met
+    lda tend
+    cmp botend
+    bcc fits
+    lda botend
+    sta tend
+fits:
+    cmp #ROWMID+1
+    bcc high
+    .if .not .xmatch(pal, spal)
+    ldx pal
+    stx spal
     .endif
+    jsr meet_top_slow
+    jmp met
+high:
+    ldx toprow
+    cpx tend
+    bcs met
+    ldy tset
+    lda highbank,y
+    sta $5115
+row:
+    lda tplace                  ; carry is clear
+    adc rowneg-ROW0,x
+    tay
+    lda (tline),y
+    stx rp+1
+    ldy col
+    sta (rp),y
+    txa
+    ldy topy
+    cmp splitof,y
+    bcc near_side
+    lda pal
+    ldy tset
+    ora highchr,y
+    bcs put
+near_side:
+    lda tpal
+put:
+    ldy colx
+    sta (rp),y
+    inx
+    cpx tend
+    bcc row
+    stx toprow
+met:
 .endmacro
 
 ; A = height of a floor line of KIND: sets it up to wait, with `spal` below it. X = the row after its
-; last one. UP and DOWN: how much further such lines reach when they are far away. At NEAR, `near_bot`
-; does the same for those that aren't.
-.macro BOT_LINE kind, up, down, near
+; last one. UP and DOWN: how much further such lines reach when they are far away.
+.macro BOT_LINE kind, up, down
+    .local far, done
     sta boty
     lsr
     lsr
@@ -1356,7 +1420,15 @@ FLOOR  = 0                      ; the first set, before the baker's others
     tay
     ldx edist
     cpx #FAR_DIST
-    bcc near
+    bcs far
+    .if kind
+    txa
+    adc #kind*DISTS
+    tax
+    .endif
+    jsr near_bot
+    jmp done
+far:
     lda gentle,y
     tay
     lda lowpage+kind*DISTS,x    ; one less than the page, for the carry
@@ -1386,6 +1458,52 @@ FLOOR  = 0                      ; the first set, before the baker's others
     tay
     ldx rowof+down,y
     inx
+done:
+.endmacro
+
+; The same for a ceiling line, with `spal` above it: A = the row it begins in, and never far down.
+.macro TOP_LINE kind, up, down
+    .local far, done
+    sta topy
+    lsr
+    lsr
+    tay
+    lda (kp),y
+    tay
+    ldx edist
+    cpx #FAR_DIST
+    bcs far
+    txa
+    adc #kind*DISTS
+    tax
+    jsr near_top
+    jmp done
+far:
+    lda gentle,y
+    tay
+    txa
+    adc #kind*DISTS-1           ; carry is set
+    sta tset
+    lda spal
+    ora highchr+kind*DISTS,x
+    sta tpal
+    lda highpage+kind*DISTS,x
+    adc risepage,y
+    sta tline+1
+    lda topy
+    adc lastadd,y
+    tax
+    lda rowof+down+8,x          ; the next row
+    sta tend
+    lda topy
+    adc riseat,y
+    sta tplace
+    clc
+    lda topy
+    adc firstadd,y
+    tay
+    lda rowof-1-up,y
+done:
 .endmacro
 
 .segment "DRAW"
@@ -1474,30 +1592,21 @@ rise_at:
 
 ; The waiting lines meet what is drawn next, whose palette is spal.
 resolve_bot:
-    ldx blo
-    cpx #ROWMID
-    bcc @slow
-    cpx toprow
-    bcc @slow
-    lda botend
-    sta lim
-    cpx lim
-    bcs @none
-    stx botend
-    ldy bset
-    lda lowbank,y
-    sta $5115
-    LINE_ROWS bline, bplace, boty, , bpal, bset, lowchr
-@none:
+    MEET_BOT spal
     rts
-@slow:                          ; something hides its upper end, or it begins above the horizon
+resolve_top:
+    MEET_TOP spal
+    rts
+
+; The same if something hides its upper end, or if it begins above the horizon
+meet_bot_slow:
     cpx toprow
     bcs :+
     ldx toprow
 :   lda botend
     sta lim
     cpx lim
-    bcs @none
+    bcs :+
     stx botend
     lda boty
     sta ey
@@ -1513,26 +1622,15 @@ resolve_bot:
     clc
     sbc lowpage,y
     jmp edge_rows
+:   rts
 
-resolve_top:
-    lda tend
-    cmp botend
-    bcc :+
-    lda botend
-:   sta lim
+; The same for a ceiling line that ends below the horizon, before row A
+meet_top_slow:
+    sta lim
     ldx toprow
     cpx lim
-    bcs @none
+    bcs :-
     sta toprow
-    cmp #ROWMID+1
-    bcs @slow
-    ldy tset
-    lda highbank,y
-    sta $5115
-    LINE_ROWS tline, tplace, topy, tpal, , tset, highchr
-@none:
-    rts
-@slow:
     lda topy
     sta ey
     lda tplace
@@ -1631,9 +1729,8 @@ near_floor:
     lda expf,y
     sec
     bcs floor_line
-floor_near:
-    jsr near_bot
-    jmp floor_set
+to_riser:
+    jmp riser
 
 ; The ray moves from sector `cur` into the cell or sector `new` at scale `s`. Carry set: column
 ; finished.
@@ -1659,7 +1756,7 @@ event:
     cmp fid,y
     beq same_floor
     lda lf,x
-    beq riser
+    beq to_riser
     sta lh
     clc
     adc s
@@ -1670,13 +1767,12 @@ floor_line:                     ; carry is set
     sta ny
     adc #THIN-1
     cmp boty
-    bcs riser
+    bcs to_riser
     lda fpal,x
     sta spal
-    jsr resolve_bot
+    MEET_BOT spal
     lda ny
-    BOT_LINE FLOOR, 1, 0, floor_near
-floor_set:
+    BOT_LINE FLOOR, 1, 0
     cpx toprow
     bcs :+
     ldx toprow
@@ -1738,12 +1834,6 @@ step_high:                      ; as high as the eye, or higher
     jsr project
     sec
     bcs step_line
-nosing_near:
-    txa
-    adc #NOSING*DISTS
-    tax
-    jsr near_bot
-    bne nosing_set
 
 ; Does the step up to `new` show?
 step_up:
@@ -1761,10 +1851,9 @@ step_line:                          ; carry is set
     ldy new
     lda rpal,y
     sta spal
-    jsr resolve_bot
+    MEET_BOT spal
     lda stepy
-    BOT_LINE NOSING, 0, 2, nosing_near
-nosing_set:
+    BOT_LINE NOSING, 0, 2
     cpx toprow
     bcs :+
     ldx toprow
@@ -2004,6 +2093,9 @@ last_haze:
 :   sec
     rts
 
+no_floor:
+    jmp wall_met
+
 ; Floor up to the wall `new` and the wall's base, then the same from above. What is left between toprow
 ; and botend is the wall's.
 wall_floor:
@@ -2012,36 +2104,28 @@ wall_floor:
     sta wpal
     ldx cur
     lda lf,x
-    beq @met
+    beq no_floor
     sta lh
     clc
     adc s
     LOOKUP expf
     cmp boty
-    bcs @met
+    bcs no_floor
     sta ny
     lda fpal,x
     sta spal
-    jsr resolve_bot
+    MEET_BOT spal
     lda ny
-    BOT_LINE BASE, 2, 0, @near
-@set:
+    BOT_LINE BASE, 2, 0
     cpx toprow
     bcs :+
     ldx toprow
 :   cpx botend
-    bcs @met
+    bcs wall_met
     jsr floor_rows
-@met:
-    lda wpal
-    sta spal
-    jmp resolve_bot
-@near:
-    txa
-    adc #BASE*DISTS
-    tax
-    jsr near_bot
-    bne @set
+wall_met:
+    MEET_BOT wpal
+    rts
 
 wall_ceil:
     ldx cur
@@ -2057,19 +2141,16 @@ wall_ceil:
     sta ny
     lda cpal,x
     sta spal
+    lda tend
+    beq :+
     jsr resolve_top
-    lda edist
-    clc
-    adc #MOLDING*DISTS
-    tax
-    lda ny
-    jsr top_line
+:   lda ny
+    TOP_LINE MOLDING, 0, 2
 ceil_end:
     jsr ceil_to
 ceil_met:
-    lda wpal
-    sta spal
-    jmp resolve_top
+    MEET_TOP wpal
+    rts
 
 .segment "CODE"
 ; `uu` = where along the face this column is
