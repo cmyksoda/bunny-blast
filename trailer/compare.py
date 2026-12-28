@@ -32,7 +32,7 @@ CARDS = [
     ),
     (
         "A new level",
-        "The hallway goes around a bend and down into a pool. There’s a low passage, a step to climb, and bunnies on the doors.",
+        "The hallway goes around a bend now, and there’s a pool to wade through, a low passage, a step to climb, and bunnies on the doors.",
     ),
     (
         "Speed",
@@ -88,7 +88,7 @@ def slap(rate):
     noise = np.random.default_rng(2).uniform(-1, 1, len(t))
     clap = noise * (np.exp(-t * 90) + 0.35 * np.exp(-((t - 0.012) ** 2) / 2e-5))
     thump = np.sin(math.tau * (150 * t - 260 * t * t)) * np.exp(-t * 26)
-    return (0.8 * clap + 0.9 * thump).astype(np.float32)
+    return (1.1 * clap + 1.3 * thump).astype(np.float32)
 
 
 # ---------------------------------------------------------------- both games
