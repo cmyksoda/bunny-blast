@@ -1371,7 +1371,7 @@ event:
 :
     lda toprow
     cmp botend
-    bcs @out
+    bcs @full
     lda topy
     cmp boty
     bcs @met
@@ -1392,19 +1392,21 @@ event:
     sta FAR_VEIL+VEIL_TOP-VEIL,y
     lda boty
     sta FAR_VEIL+VEIL_END-VEIL,y
-@out:
     rts
 @met:                           ; each is what the other's waiting edge was waiting for
     lda topen
     and bopen
-    beq @done
+    beq @full
     lda tpal
     sta spal
     jsr resolve_bot
     lda bpal
     sta spal
     jsr resolve_top
-@done:
+@full:                          ; nothing beyond this shows
+    ldy col
+    lda s
+    sta zbuf,y
     sec
     rts
 
