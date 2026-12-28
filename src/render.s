@@ -35,6 +35,16 @@ wplace     = $6342
 smid       = $6343              ; and what is halfway to this one's
 umid       = $6344
 
+; What `edge_rows` draws
+eset       = $6345              ; its set, rise, place, and height
+erise      = $6346
+eplace     = $6347
+ey         = $6348
+epa        = $6349              ; palettes above and below
+epb        = $634A
+echr       = $634B
+split      = $634C              ; first row that uses the lower one
+
 ; X = col
 .macro REMEMBER
     lda new
@@ -98,6 +108,18 @@ render_frame:
     ora #$80 | B_THETA
     sta thbank
     CODEBANK DRAW_BANK
+    lda theta                   ; the sky goes by the view's angle alone
+    and #63
+    tay
+    lda skyfirst,y
+    clc
+    adc #<skywrap
+    sta skyline
+    lda #>skywrap
+    adc #0
+    sta skyline+1
+    lda skyphase,y
+    sta skyturn
     lda #$FF                    ; no ray direction yet, and no wall
     sta octv
     sta wcol
@@ -234,6 +256,8 @@ render_frame:
     dex
     bne :-
 @done:
+    lda #STEPS_BANK
+    sta $5114
     rts
 
 ; The same view again: its borrowed columns get walls of their own now, as far as there is time.
@@ -261,6 +285,8 @@ still_view:
     cmp #COL_FIRST
     bcs @next
 @out:
+    lda #STEPS_BANK
+    sta $5114
     rts
 
 ; From the left and right edges inward. The last one is drawn first.
@@ -1229,14 +1255,9 @@ full_flat:
 @v1:
     DRAW_FLAT 1
 
-; Ceiling rows from toprow to rend-1
+; Ceiling rows from toprow to rend-1, where the open rows begin then
 ceil_rows:
-    ldy cur
-    lda rpat,y
-    and #OUTSIDE
-    beq :+
-    jmp sky_rows
-:   ldx rend
+    ldx rend
     ldy lh
     lda fplaces,y
     ora col
@@ -1244,6 +1265,7 @@ ceil_rows:
     lda vbank
     sta $5115
     lda toprow
+    stx toprow
     eor #$FF
     sec
     adc #ROWMID - 1
@@ -1822,7 +1844,7 @@ fill_ceil:
     tax
     lda ny
     jsr top_line
-; Ceiling rows down to A-1, as far as they are open
+; Rows of ceiling or sky down to A-1, as far as they are open
 ceil_to:
     cmp botend
     bcc :+
@@ -1831,10 +1853,82 @@ ceil_to:
     cmp toprow
     beq :+
     bcc :+
-    jsr ceil_rows
-    lda rend
-    sta toprow
+    ldy cur
+    lda rpat,y
+    and #OUTSIDE
+    bne sky_rows
+    jmp ceil_rows
 :   rts
+
+; The same for the sky. Its rows are drawn from the last one up.
+sky_rows:
+    lda #$80 | B_SKY
+    sta $5114
+    ldy col
+    lda (skyline),y
+    clc
+    adc skyturn
+    tay
+    lda toprow
+    cmp #ROW0
+    bne @lower
+    ldx rend
+    stx toprow
+    lda skyrow_lo-ROW0-1,x
+    sta jv
+    lda skyrow_hi-ROW0-1,x
+    sta jv+1
+    ldx col
+    jmp (jv)
+@lower:                         ; something hangs in front of its top
+    sta rp+1
+    eor #ROW0 ^ $80             ; its page in the picture of the sky: row numbers fit in 5 bits
+    sta jv+1
+    lda #0
+    sta jv
+    sty idx
+:   ldy idx
+    lda (jv),y
+    ldy col
+    sta (rp),y
+    lda jv+1
+    pha
+    clc
+    adc #ROWMID-ROW0
+    sta jv+1
+    ldy idx
+    lda (jv),y
+    ldy colx
+    sta (rp),y
+    pla
+    clc
+    adc #1
+    sta jv+1
+    inc rp+1
+    lda rp+1
+    cmp rend
+    bcc :-
+    sta toprow
+    bcs sky_done
+    .repeat ROWMID - ROW0, n
+.ident(.sprintf("skyrow%d", ROWMID - ROW0 - 1 - n)):
+    lda $8000 + (ROWMID - ROW0 - 1 - n)*256,y
+    sta 256*(ROWMID - 1 - n),x
+    lda $8000 + (2*(ROWMID - ROW0) - 1 - n)*256,y
+    sta 256*(ROWMID - 1 - n) + 32,x
+    .endrepeat
+sky_done:
+    lda #STEPS_BANK
+    sta $5114
+    rts
+skyrow_lo:
+    .repeat ROWMID - ROW0, r
+    .byte <.ident(.sprintf("skyrow%d", r))
+    .endrepeat
+skyrow_hi:
+    .repeat ROWMID - ROW0, r
+    .byte >.ident(.sprintf("skyrow%d", r))
+    .endrepeat
 
 last_haze:
     lda #DISTS-1
@@ -1894,8 +1988,6 @@ last_haze:
     beq @noceil
     bcc @noceil
     jsr sky_rows
-    lda rend
-    sta toprow
 @noceil:
     lda #0
     sta spal
@@ -1905,9 +1997,11 @@ last_haze:
     lda botend
     sta rend
     ldx toprow
+    cpx rend
+    bcs :+
     lda #0
     jsr const_rows
-    sec
+:   sec
     rts
 
 ; Floor up to the wall `new` and the wall's base, then the same from above. What is left between toprow
@@ -1986,15 +2080,13 @@ ceil_met:
     ldy m
     lda acc
     sta $5205
-    lda invh,y
-    sta $5206
-    lda $5205
-    sta t0
     lda invl,y
     sta $5206
     lda $5206
+    ldx invh,y
+    stx $5206
     clc
-    adc t0
+    adc $5205
     eor uflip
     sta uu
 :
@@ -2012,21 +2104,6 @@ side_rows:
     sta exv
     jsr wall_tile
     jmp const_rows
-:   lda rpat,y
-    and #SATIN
-    beq :+
-    stx rfrom
-    lda spal
-    sta wpal
-    FIND_U
-    lda umode
-    sta wmode
-    lda #$FF
-    sta wcol
-    jsr wall_lean
-    jsr satin
-    ldx rfrom
-    jmp const_rows
 :   lda toprow
     pha
     lda botend
@@ -2037,12 +2114,23 @@ side_rows:
     lda spal
     sta wpal
     FIND_U
-    lda umode
-    sta wmode
     lda #$FF
     sta wcol
+    lda umode
+    sta wmode
+    ldy new
+    lda rpat,y
+    and #SATIN
+    beq @plain
+    jsr satin_lean
+    jsr satin_rows
+    lda #STEPS_BANK
+    sta $5114
+    bne @done
+@plain:
     jsr new_strip
     jsr wall
+@done:
     pla
     sta botend
     pla
@@ -2081,6 +2169,12 @@ last_wall:
     lda s
     sta zbuf,y
     FIND_U
+    ldy new
+    lda rpat,y
+    and #SATIN
+    beq @strips
+    jmp satin_wall
+@strips:
     lda umode
     bpl :+
     jmp slanted_wall
@@ -2098,10 +2192,6 @@ last_wall:
     ldx cur                     ; only where floors change color: still a wall like any other
     lda full,x
     bpl partly_wall
-    ldy new
-    lda rpat,y
-    and #SATIN
-    bne partly_wall
     lda umode
     sta wmode
     lda mixed
@@ -2129,10 +2219,6 @@ partly_known:
     lda full,x
     cmp #ROOFED
     bcc exact_ceil
-    ldy new
-    lda rpat,y
-    and #SATIN
-    bne exact_ceil
     lda toprow
     cmp botend
     bcs exact_ceil
@@ -2149,12 +2235,7 @@ exact_ceil:
 slanted_wall:
     ldx cur
     lda full,x
-    bpl @partly
-    ldy new
-    lda rpat,y
-    and #SATIN
-    beq :++
-@partly:
+    bmi :++
     jmp partly_wall
 @behind:
     lda mixed
@@ -2304,15 +2385,18 @@ open_wall:
     sta wcell
     lda col
     sta wcol
-    jsr new_strip
     ldy new
     lda rpat,y
     and #SATIN
-    eor #SATIN
-    beq :+                      ; satin isn't in the tables
+    beq :+
+    jsr satin_lean
+    lda #0                      ; satin isn't in the tables
+    sta wfull
+    beq @measure
+:   jsr new_strip
     ldx cur
     lda full,x
-:   sta wfull
+    sta wfull
     bpl @measure
     jmp open_strip
 @measure:
@@ -2477,7 +2561,7 @@ exact_wall:
     lda rpat,y
     and #SATIN
     beq :+
-    jmp satin_wall
+    jmp satin_rows
 :   ldx s
     lda levelof,x
     ora wgrade
@@ -2697,8 +2781,6 @@ roofed_wall:
     beq :+
     bcc :+
     jsr ceil_rows
-    lda rfrom
-    sta toprow
 :   lda #C_WALL
     ora wpal
     sta exv
@@ -2736,25 +2818,8 @@ wall_tile:
     ora levelof,y
     rts
 
-; The open rows show satin.
-satin_wall:
-    jsr satin
-    ldx botend
-    stx rend
-    ldx toprow
-    jsr const_rows
-    lda #0                      ; nothing the columns beside this one could use
-    sta rfrom
-    sta rto
-    sec
-    rts
-
 ; The open rows show the wall. Leaves carry set.
 wall:
-    ldy new
-    lda rpat,y
-    and #SATIN
-    bne satin_wall
     jsr wall_tile
 ; The same with its plain tile in A. That one shows where the tables end: higher up than they know,
 ; or lower.
@@ -2830,23 +2895,67 @@ project:
 
 .segment "DRAW"
 
-; The one tile a column of satin takes, in A. Sets `exv`.
-satin:
+; The rest of the column is satin.
+satin_wall:
+    lda umode
+    bmi @partly
+    lda topy
+    bne @partly
+    lda boty
+    cmp #160
+    bne @partly
+    ldx cur
+    lda full,x
+    cmp #ROOFED
+    beq @partly
+    jmp open_wall
+@partly:
+    lda umode
+    sta wmode
+    jsr wall_floor
+    jsr wall_ceil
+    lda toprow
+    cmp botend
+    bcs @done
+    jsr satin_lean
+    jmp satin_rows
+@done:
+    rts
+
+; `wdp` for satin: how wide a pixel of it is, by column
+satin_lean:
+    lda wmode
+    bmi @slanted
+    lda octn                    ; which way the wall runs
+    cmp #8
+    lda #0
+    rol
+    eor wmode
+    tax
+    lda leanlo,x
+    sta wdp
+    lda leanhi,x
+    bne :+
+@slanted:
+    lda wturn
+    jsr lean_page
+    lda wdp+1
+:   ora #$10
+    sta wdp+1
+    rts
+
+; Rows toprow to botend-1 show satin. One tile is enough for a whole column. Leaves carry set, and another
+; bank at $8000.
+satin_rows:
     lda #$80 | B_LEANS
     sta $5114
-    lda wdp
-    sta jv
-    lda wdp+1
-    ora #$10
-    sta jv+1
     lda #$80 | (B_FOLDS + 1)
     sta $5115
     ldy col
     ldx s
-    txa
-    eor #$FF
+    lda (wdp),y
     clc
-    adc (jv),y                  ; how wide a pixel is there
+    sbc s
     bcc :+
     lda #$FF
 :   lsr
@@ -2877,96 +2986,75 @@ satin:
     and #63
     tay
     lda (jv),y
-    ldy #STEPS_BANK
-    sty $5114
-    rts
-
-; Rows toprow to rend-1 show the sky.
-sky_rows:
-    lda #$80 | B_SKY
-    sta $5114
-    lda theta
-    and #63
-    tay
-    lda skyfirst,y
-    clc
-    adc col
-    tax
-    lda skyphase,y
-    adc skywrap,x               ; carry is clear
-    tay
-    ldx toprow
-    lda skyrow_lo-ROW0,x
-    sta jv
-    lda skyrow_hi-ROW0,x
-    sta jv+1
-    ldx col
-    jmp (jv)
-    .repeat ROWMID - ROW0, r
-.ident(.sprintf("skyrow%d", r)):
-    lda $8000 + r*256,y
-    sta 256*(ROW0 + r),x
-    lda $8000 + (ROWMID - ROW0 + r)*256,y
-    sta 256*(ROW0 + r) + 32,x
-    lda #ROW0 + r + 1
-    cmp rend
-    bcs .ident(.sprintf("skyend%d", r / 5))
-    .if r .mod 5 = 4
-    .if r < 9
-    bcc :+
-    .endif
-.ident(.sprintf("skyend%d", r / 5)):
-    lda #STEPS_BANK
-    sta $5114
-    rts
-:
-    .endif
-    .endrepeat
-skyrow_lo:
-    .repeat ROWMID - ROW0, r
-    .byte <.ident(.sprintf("skyrow%d", r))
-    .endrepeat
-skyrow_hi:
-    .repeat ROWMID - ROW0, r
-    .byte >.ident(.sprintf("skyrow%d", r))
-    .endrepeat
-
-; One tile (A) from row X to rend-1.
-const_rows:
     sta wtile
-    cpx rend
-    bcs @done
+    ldx toprow
     cpx #ROWMID
     bcs @lower
-    lda rend
+    lda botend
     cmp #ROWMID+1
-    bcs @both
+    bcc @upper
+    ldy toend-ROW0,x
+    ldx col
+    jsr upper_fill
+    ldy botend
+    lda constb_lo-ROWMID-1,y
+    sta jv
+    lda constb_hi-ROWMID-1,y
+    sta jv+1
+    lda wtile
+    sec
+    jmp (jv)
+@lower:
+    lda lower-ROW0,x
+    clc
+    adc botend
+    ldx col
+    jsr lower_fill
+    sec
+    rts
+@upper:                         ; carry is clear
     adc upper-ROW0,x
     tay
-@upper:
+    ldx col
+    jsr upper_fill
+    sec
+    rts
+
+; One tile (A) from row X to rend-1, at least one.
+const_rows:
+    sta wtile
+    lda rend
+    cpx #ROWMID
+    bcs lower_rows
+    cmp #ROWMID+1
+    bcs both_halves
+    adc upper-ROW0,x
+    tay
+    ldx col
+upper_fill:                     ; X = column, Y = which rows
     lda constt_lo,y
     sta jv
     lda constt_hi,y
     sta jv+1
-    ldx col
     lda wtile
     jmp (jv)
-@both:
+both_halves:
     ldy toend-ROW0,x
-    jsr @upper
+    ldx col
+    jsr upper_fill
+    lda rend
     ldx #ROWMID
-@lower:
-    lda lower-ROW0,x
+lower_rows:
     clc
-    adc rend
+    adc lower-ROW0,x
+    ldx col
+lower_fill:                     ; X = column, A = which rows
     tay
     lda constb_lo,y
     sta jv
     lda constb_hi,y
     sta jv+1
-    ldx col
     lda wtile
     jmp (jv)
-@done:
-    rts
+
 .segment "CODE"

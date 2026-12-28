@@ -85,14 +85,6 @@ tend:     .res 1
 spal:     .res 1
 ny:       .res 1
 stepy:    .res 1        ; far edge of a step or lintel
-eset:     .res 1
-erise:    .res 1
-eplace:   .res 1
-ey:       .res 1
-epa:      .res 1        ; palettes above and below
-epb:      .res 1
-echr:     .res 1
-split:    .res 1        ; first row that uses the lower one
 idx:      .res 1
 lim:      .res 1
 rfrom:    .res 1        ; rows to fill
@@ -100,6 +92,8 @@ rend:     .res 1
 rto:      .res 1
 tlow:     .res 2        ; tp for rows below the horizon
 exv:      .res 1
+skyline:  .res 2        ; what to add to `skyturn` for the sky's place, by column
+skyturn:  .res 1
 ; the wall being drawn
 wpal:     .res 1
 tile:     .res 1
