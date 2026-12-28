@@ -1273,7 +1273,7 @@ think:
     lda rely
     eor rely+1
     bmi @go
-    jsr same_floor
+    jsr in_reach
     bcs @go
     ldy kind,x
     lda #0
@@ -1376,7 +1376,7 @@ think:
     bne @skip
     lda over
     bne @skip
-    jsr same_floor
+    jsr in_reach
     bcs @skip
     lda #SFX_OUCH
     sta sfxreq
@@ -1430,7 +1430,7 @@ measure:
 :   rts
 
 ; Does thing X stand about as high as the player? Carry set: no. Keeps X.
-same_floor:
+in_reach:
     stx savend
     lda xlo,x
     sta atx
