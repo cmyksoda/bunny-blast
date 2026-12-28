@@ -1347,7 +1347,8 @@ NOLINE = $FF                    ; in `blo`: none waits. In `tend` that is 0
 FLOOR  = 0                      ; the first set, before the baker's others
 
 ; The waiting line meets what is drawn next, whose palette is PAL. X = the row after its last one then.
-.macro MEET_BOT pal
+; With a KIND, it is one of this face that was just set up.
+.macro MEET_BOT pal, kind
     .local inside, row, near_side, put, met
     ldx blo
     cpx lowest
@@ -1356,13 +1357,24 @@ FLOOR  = 0                      ; the first set, before the baker's others
     lda pal
     sta spal
     .endif
+    .ifnblank kind
+    lda edist
+    clc
+    adc #kind*DISTS
+    sta bset
+    .endif
     jsr meet_bot_slow
     jmp met
 inside:
     cpx botend
     bcs met
+    .ifblank kind
     ldy bset
     lda lowbank,y
+    .else
+    ldy edist
+    lda lowbank+kind*DISTS,y
+    .endif
     sta $5115
 row:
     lda bplace                  ; carry is clear
@@ -1377,8 +1389,13 @@ row:
     cmp splitof,y
     bcs near_side
     lda pal
+    .ifblank kind
     ldy bset
     ora lowchr,y
+    .else
+    ldy edist
+    ora lowchr+kind*DISTS,y
+    .endif
     bcc put
 near_side:
     lda bpal
@@ -1392,7 +1409,7 @@ put:
     sta botend
 met:
 .endmacro
-.macro MEET_TOP pal
+.macro MEET_TOP pal, kind
     .local fits, high, row, near_side, put, met
     lda tend
     cmp botend
@@ -1406,14 +1423,26 @@ fits:
     ldx pal
     stx spal
     .endif
+    .ifnblank kind
+    lda edist
+    clc
+    adc #kind*DISTS
+    sta tset
+    lda tend
+    .endif
     jsr meet_top_slow
     jmp met
 high:
     ldx toprow
     cpx tend
     bcs met
+    .ifblank kind
     ldy tset
     lda highbank,y
+    .else
+    ldy edist
+    lda highbank+kind*DISTS,y
+    .endif
     sta $5115
 row:
     lda tplace                  ; carry is clear
@@ -1428,8 +1457,13 @@ row:
     cmp splitof,y
     bcc near_side
     lda pal
+    .ifblank kind
     ldy tset
     ora highchr,y
+    .else
+    ldy edist
+    ora highchr+kind*DISTS,y
+    .endif
     bcs put
 near_side:
     lda tpal
@@ -1470,12 +1504,12 @@ far:
     lda lowpage+kind*DISTS,x    ; one less than the page, for the carry
     adc risepage,y
     sta bline+1
-    .if kind
+    .if kind = FLOOR
+    stx bset
+    .elseif kind <> BASE        ; that one meets its wall at once
     txa
     adc #kind*DISTS
     sta bset
-    .else
-    stx bset
     .endif
     lda spal
     ora lowchr+kind*DISTS,x
@@ -1503,7 +1537,8 @@ far:
 done:
 .endmacro
 
-; The same for a ceiling line, with `spal` above it: A = the row it begins in, and never far down.
+; The same for a ceiling line that meets its wall at once, with `spal` above it: A = the row it begins in.
+; It is never far down.
 .macro TOP_LINE kind, up, down
     .local far, done
     sta topy
@@ -1523,19 +1558,17 @@ done:
 far:
     lda gentle,y
     tay
-    txa
-    adc #kind*DISTS-1           ; carry is set
-    sta tset
     lda spal
     ora highchr+kind*DISTS,x
     sta tpal
+    lda topy
+    adc lastadd,y               ; and one for the carry
+    sta tend
     lda highpage+kind*DISTS,x
     adc risepage,y
     sta tline+1
-    lda topy
-    adc lastadd,y
-    tax
-    lda rowof+down+8,x          ; the next row
+    ldx tend
+    lda rowof+down+7,x          ; the next row
     sta tend
     lda topy
     adc riseat,y
@@ -2157,7 +2190,9 @@ last_haze:
     rts
 
 no_floor:
-    jmp wall_met
+    lda wpal
+    sta spal
+    jmp resolve_bot
 
 ; Low byte of `wdp` for a wall along one of the map's axes, and the high one in A
 .macro LEAN_OF_AXIS
@@ -2222,15 +2257,18 @@ wall_floor:
     bcs wall_met
     jsr floor_rows
 wall_met:
-    MEET_BOT wpal
+    MEET_BOT wpal, BASE
     rts
 
+ceil_met:
+    lda wpal
+    sta spal
+    jmp resolve_top
 wall_ceil:
     CEIL_LINE ceil_met
 ceil_end:
     jsr ceil_to
-ceil_met:
-    MEET_TOP wpal
+    MEET_TOP wpal, MOLDING
     rts
 
 .segment "CODE"
@@ -3097,14 +3135,21 @@ satin_slant:
     sta wdp+1
     rts
 
+satin_met:
+    lda wpal
+    sta spal
+    lda tend
+    beq :+
+    jsr resolve_top
+:   jmp satin_open
 satin_partly:
     lda umode
     sta wmode
     jsr wall_floor
     CEIL_LINE satin_met
     jsr ceil_to
-satin_met:
-    MEET_TOP wpal
+    MEET_TOP wpal, MOLDING
+satin_open:
     lda toprow
     cmp botend
     bcc :+
