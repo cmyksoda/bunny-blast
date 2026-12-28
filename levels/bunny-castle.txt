@@ -3,10 +3,10 @@ solid C icecream
 solid S satin
 solid M mintsatin
 solid L lilacsatin
-solid B buttersatin
+solid B mintsatin
 open  T 96 240 tiles/strawberry sky/lavender     satin
 open  K 32 240 tiles/lavender   sky/lavender     satin
-open  W 8  240 water/mint       sky/lavender     buttersatin
+open  W 8  240 water/mint       sky/lavender     mintsatin
 open  o 8  72  water/mint       lamps/lavender   satin
 open  P 8  104 water/mint       lamps/strawberry lilacsatin
 open  a 32 192 tiles/butter     lamps/lavender   lilacsatin
