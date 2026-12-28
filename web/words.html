@@ -8,14 +8,14 @@
     <tr><th scope="row">Start</th><td class="key">Enter</td><td>Begin</td></tr>
   </table>
   <div class="row"><a class="button" href="bunny-blast.nes" download>Download the ROM</a><a class="button" href="https://github.com/cmyksoda/bunny-blast">Source on GitHub</a><button id="mute2" class="desk" aria-pressed="false">Mute</button></div>
-  <p>Older ones: <a href="v1/">version 1</a>, <a href="v2/">version 2</a></p>
+  <p>Older versions: <a href="v1/">1</a> and <a href="v2/">2</a></p>
 </section>
 <section>
   <h2>The bounty’s list</h2>
   <p>From <a href="https://x.com/CommodoreKulor/status/2136576394117460235">CommodoreKulor’s bounty</a> for a Doom-style NES game.</p>
   <table>
     <tr><th scope="row">Doom engine on NES + MMC5</th><td>It runs on the NES and MMC5, with 1 MB of program and 1 MB of tiles, and it has slanted walls. The engine isn’t Doom’s, as the next section explains.</td></tr>
-    <tr><th scope="row">Full movement</th><td>Walk, step sideways, and turn all the way around. You slide along walls, climb stairs, and jump down from ledges.</td></tr>
+    <tr><th scope="row">Full movement</th><td>Walk, step sideways, and turn all the way around. You slide along walls, climb stairs, and drop down from ledges.</td></tr>
     <tr><th scope="row">Floors and ceilings</th><td>Floors lie at five heights, and the first drop is taller than you are. Ceilings go from a low arch up to open sky. There are tiles, water, lamps, and clouds.</td></tr>
     <tr><th scope="row">Distance fog</th><td>Far things fade into pink haze, which thickens dot by dot inside each tile.</td></tr>
     <tr><th scope="row">Head bob</th><td>The view and the wand sway as you walk.</td></tr>
@@ -36,7 +36,7 @@
   <h2>How this page runs it</h2>
   <p>You’re playing the same ROM you can download. It runs in <a href="https://github.com/lukexor/tetanes">TetaNES</a>, an open-source NES emulator, built for the browser with WebAssembly. TetaNES steps the NES’s processor cycle by cycle and its picture chip dot by dot.</p>
   <ul>
-    <li>Given the same button presses, it drew 178 of 179 pictures exactly as another emulator, Mesen, did. The last one was the moment the title screen switches off.</li>
+    <li>Given the same button presses, it drew 178 of 179 pictures exactly as another emulator, Mesen, did. The one that differed was the moment the title screen switches off.</li>
     <li>TetaNES 1.0.0 scrambled this game’s sprites, because it handles one MMC5 register (<code>$5130</code>) differently from Mesen and FCEUmm. This page uses a copy changed to match them.</li>
     <li>The colors are TetaNES’s own. A real NES’s colors depend on the TV.</li>
     <li>The ROM hasn’t run on a real NES yet, so how closely this matches the hardware is untested.</li>

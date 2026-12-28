@@ -15,16 +15,16 @@ It began as an answer to [a bounty by CommodoreKulor](https://x.com/CommodoreKul
 | A | Send love, which uses a star |
 | Start | Begin |
 
-Doors open when you walk up to them. You can climb steps up to 24 units tall and jump down from any height. You start with 50 hearts and 40 stars. Hearts are your health, and a heart on the floor gives back 15. A star on the floor gives you 20 more stars.
+Doors open when you walk up to them. You can climb steps up to 24 units tall and drop from any height. You start with 50 hearts and 40 stars. Hearts are your health, and a heart on the floor gives back 15. A star on the floor gives you 20 more stars.
 
 ## How it draws
 
 - The level is a 24×24 grid. Every cell is solid wall or has its own floor height, ceiling height, and colors. The castle's floors lie at five heights from 8 to 96, and your eyes are 48 above the one you stand on.
 - A slanted line can cut a cell in two, with solid wall or another floor and ceiling on its far side. The castle has six of them.
-- A ceiling can be open sky. The clouds are a panorama that turns with you.
+- A ceiling can be open sky. The clouds drift past as you turn.
 - One ray is cast for each 8-pixel column, 28 in all. Distances are kept as logarithms, so projecting an edge takes one addition and one table lookup.
 - The picture is built from 8×8 tiles that `bake` draws ahead of time on a PC. The console picks the tile, its bank, and its palette for every spot of every picture.
-- Walls in ordinary rooms have bunny portraits or ice cream windows on them. The cartridge holds 774 ways such a wall can cross a column, by slope and distance, each with up to 80 places along the wall. The console looks up the nearest one and copies the whole column of tiles.
+- Walls in the castle's flat hall have bunny portraits or ice cream windows on them. The cartridge holds 774 ways such a wall can cross a column, by slope and distance, each with up to 80 places along the wall. The console looks up the nearest one and copies the whole column of tiles.
 - Those pictures are made for one eye height, so walls near stairs, ledges, and open sky wear candy stripes instead. Stripes look the same from any height, and one tile fills a column of any length.
 - Every column remembers its nearest and farthest ledge or arch, which is how an imp can peek over one.
 - Floors are tiled, ceilings have lamps, and the water has a net of light on it. The haze is a dither in the tiles themselves. It starts 3.5 cells away and covers everything past 11.
@@ -33,8 +33,8 @@ Doors open when you walk up to them. You can climb steps up to 24 units tall and
 
 ## Limits
 
-- All 4,328 ordinary test views were on time. In 474 of them some columns copied the one beside them, typically 5 of the 28 and at most 14.
-- With four imps right in front of you, 4,324 of the 4,328 views were on time, and the others took four video frames instead of three. Copied columns showed up in 1,167 of them, typically 7.
+- The timing test looks in 8 directions from 541 spots. All of those 4,328 views were on time. In 474 of them some columns copied the one beside them, typically 5 of the 28 and at most 14.
+- With four imps right in front of you, 4,324 of the 4,328 views were on time, and the others took four video frames instead of three. Copied columns showed up in 1,167 of the 4,328, typically 7.
 - Walls farther than 6.5 cells away have no pictures, because the haze would only turn them into speckles.
 - Small steps cost the most to draw, since you see their tops. A drop taller than you are costs less, because only its edge shows.
 - Sprites are hidden by whole 8×16 tiles, so an imp's feet can stick out up to half a tile past a ledge.
