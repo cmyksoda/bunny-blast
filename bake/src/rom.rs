@@ -1,4 +1,5 @@
-//! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds them.
+//! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds
+//! them.
 
 use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
 use rayon::prelude::*;
@@ -35,8 +36,8 @@ const EDGE_BANKS: [usize; 2] = [5, 6];
 /// Floors and ceilings at odd heights
 const C_FLAT: usize = 8;
 const FLAT_BANKS: usize = 6;
-/// Those at the usual one: a floor and the ceiling over it have the same numbers, and water is in the same
-/// tiles of the banks with this bit.
+/// Those at the usual one: a floor and the ceiling over it have the same numbers, and water is in
+/// the same tiles of the banks with this bit.
 const C_USUAL: usize = 16;
 const USUAL_BANKS: usize = 16;
 pub const TWIN: usize = 32;
@@ -147,8 +148,8 @@ fn spots(map: &Map) -> Vec<Pose> {
         .collect()
 }
 
-/// Counts whatever `keys` finds in those views, per thousand of them. In order, so that sums of it come
-/// out the same in every run.
+/// Counts whatever `keys` finds in those views, per thousand of them. In order, so that sums of it
+/// come out the same in every run.
 fn count<K: Ord + std::hash::Hash + Send>(
     t: &Tables,
     map: &Map,
@@ -190,7 +191,8 @@ fn height_classes(map: &Map) -> [f64; 8] {
             *n.entry(*lh as u32).or_default() += 1.0;
         }
     });
-    let (list, weight): (Vec<u32>, Vec<f32>) = seen.into_iter().map(|(lh, n)| (lh, n.sqrt())).unzip();
+    let (list, weight): (Vec<u32>, Vec<f32>) =
+        seen.into_iter().map(|(lh, n)| (lh, n.sqrt())).unzip();
     let items: Vec<Vec<f32>> = list.iter().map(|lh| vec![*lh as f32]).collect();
     let mut out = [1000.0; 8];
     out[USUAL] = strips::EYE as f64;
@@ -244,7 +246,11 @@ pub fn build(map: &Map) -> Rom {
     b.flats(&seen);
     b.edges(&seen);
     let _ = writeln!(b.rom.report, "PRG banks to {}", b.next_page.div_ceil(32));
-    assert!(b.next_page <= B_EDGE_END * 32, "edges need {} pages too many", b.next_page - B_EDGE_END * 32);
+    assert!(
+        b.next_page <= B_EDGE_END * 32,
+        "edges need {} pages too many",
+        b.next_page - B_EDGE_END * 32
+    );
     b.rom
 }
 
@@ -299,7 +305,9 @@ impl Build {
         self.put_prg(B_LEANS, 0, &strips.leans);
         for (lean, shapes) in strips.shapes.iter().enumerate() {
             let (bank, page) = (B_SHAPES + lean / 16, lean % 16 * 256);
-            let bytes = |f: &dyn Fn(usize) -> usize| shapes.iter().map(|at| f(*at) as u8).collect::<Vec<_>>();
+            let bytes = |f: &dyn Fn(usize) -> usize| {
+                shapes.iter().map(|at| f(*at) as u8).collect::<Vec<_>>()
+            };
             self.put_prg(bank, page, &bytes(&|at| at % 256));
             self.put_prg(bank, page + strips::DISTANCES, &bytes(&|at| 0xA0 | at % BANK / 256));
             self.put_prg(bank, page + 0x1000, &bytes(&|at| 0x80 | banks[at / BANK]));
@@ -319,7 +327,9 @@ impl Build {
         for i in 0..2 * PLAIN_ROWS * 256 {
             let (ceil, row, lh) = (i / 256 >= PLAIN_ROWS, i / 256 % PLAIN_ROWS, i % 256);
             items.push(paint::plain(ceil, false, row, 2f64.powf((lh as f64 + LH_BIAS) / S_OCT)));
-            let used = |water| seen.get(&Look::Plain { ceil, water, row: row as u8, lh: lh as u8 }).unwrap_or(&0.0);
+            let used = |water| {
+                seen.get(&Look::Plain { ceil, water, row: row as u8, lh: lh as u8 }).unwrap_or(&0.0)
+            };
             weight.push(used(false) + used(true));
         }
         // Number 0 is pure haze.
@@ -348,7 +358,8 @@ impl Build {
             }
         }
         let t = &self.rom.t;
-        let spot = |ceil: bool, water: bool, (a, r, p): Key| Spot { water, ..t.spot(ceil, a, r, p) };
+        let spot =
+            |ceil: bool, water: bool, (a, r, p): Key| Spot { water, ..t.spot(ceil, a, r, p) };
         // Along each axis alone, and corners
         let look = |spot: Spot| {
             let (lay, mut f) = (spot.lay(), Vec::new());
@@ -370,7 +381,9 @@ impl Build {
         let mut found: Vec<(usize, usize)> = Vec::new();
         for (rows, floor, ceiling) in [(5..10, 3, 0), (PLAIN_ROWS..5, 2, 1)] {
             let keys = |classes: std::ops::Range<usize>| -> Vec<Key> {
-                let places = classes.filter(|c| t.heights[*c] < 1000.0).flat_map(|c| VIEW.map(move |col| c * 32 + col));
+                let places = classes
+                    .filter(|c| t.heights[*c] < 1000.0)
+                    .flat_map(|c| VIEW.map(move |col| c * 32 + col));
                 let places: Vec<usize> = places.collect();
                 rows.clone()
                     .flat_map(|r| (0..ANGLES).flat_map(move |a| [(a, r)]))
@@ -378,10 +391,16 @@ impl Build {
                     .collect()
             };
             let usual = keys(USUAL..USUAL + 1);
-            let kinds = [(false, false, floor, 0), (true, false, ceiling, 0), (false, true, floor, TWIN)];
+            let kinds =
+                [(false, false, floor, 0), (true, false, ceiling, 0), (false, true, floor, TWIN)];
             let items: Vec<Vec<f32>> = usual
                 .par_iter()
-                .map(|k| kinds.iter().flat_map(|(ceil, water, ..)| look(spot(*ceil, *water, *k))).collect())
+                .map(|k| {
+                    kinds
+                        .iter()
+                        .flat_map(|(ceil, water, ..)| look(spot(*ceil, *water, *k)))
+                        .collect()
+                })
                 .collect();
             let of = |ceil: bool, (a, r, p): Key| flat_index(ceil, a, r, p);
             let w: Vec<f32> =
@@ -404,7 +423,8 @@ impl Build {
                 if odd.is_empty() {
                     continue;
                 }
-                let items: Vec<Vec<f32>> = odd.par_iter().map(|k| look(spot(ceil, false, *k))).collect();
+                let items: Vec<Vec<f32>> =
+                    odd.par_iter().map(|k| look(spot(ceil, false, *k))).collect();
                 let w: Vec<f32> = odd.iter().map(|k| weight(count[of(ceil, *k)])).collect();
                 let (_, own, _) = vq::group_cached(&items, &w, FLAT_BANKS);
                 let shared = chosen.iter().map(|i| look(spot(ceil, false, usual[*i])));
@@ -419,7 +439,11 @@ impl Build {
                     found.push((of(ceil, *k), bank));
                     error += miss * w;
                 }
-                sets.extend(own.iter().enumerate().map(|(n, i)| (zone, C_FLAT + n, set(spot(ceil, false, odd[*i])))));
+                sets.extend(
+                    own.iter()
+                        .enumerate()
+                        .map(|(n, i)| (zone, C_FLAT + n, set(spot(ceil, false, odd[*i])))),
+                );
                 let mean = error / w.iter().sum::<f32>() / (items[0].len() as f32 / 128.0);
                 let _ = write!(self.rom.report, "; at odd heights in {zone}: {mean:.3}");
             }
@@ -516,7 +540,8 @@ impl Build {
                 let far = |o: usize| {
                     (o / DISTS != s / DISTS) as usize * 3 + (o % DISTS).abs_diff(s % DISTS)
                 };
-                let near = used.iter().filter(|&&o| set_pages(o) >= set_pages(s)).min_by_key(|&&o| far(o));
+                let near =
+                    used.iter().filter(|&&o| set_pages(o) >= set_pages(s)).min_by_key(|&&o| far(o));
                 self.rom.sets[low as usize][s] = self.rom.sets[low as usize][*near.unwrap()];
             }
         }

@@ -3,7 +3,9 @@
 import math, os, re
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-head, cells = open(os.environ.get("LEVEL") or f"{root}/levels/bunny-parlor.txt").read().split("\nmap\n")
+head, cells = (
+    open(os.environ.get("LEVEL") or f"{root}/levels/bunny-parlor.txt").read().split("\nmap\n")
+)
 rows = cells.split()
 solid = set(re.findall(r"^solid (\S)", head, re.M))
 heights = {
@@ -53,9 +55,7 @@ def tour():
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             x, y = (at[0] + dx) / 8, (at[1] + dy) / 8
             under = {sector(x + a, y + b) for a in (-reach, reach) for b in (-reach, reach)}
-            ahead = {
-                sector(x + (dx or side) * reach, y + (dy or side) * reach) for side in (-1, 1)
-            }
+            ahead = {sector(x + (dx or side) * reach, y + (dy or side) * reach) for side in (-1, 1)}
             if not under & solid and all(
                 heights[c][0] - floor_here <= 24
                 and max(heights[c][1], lifts.get(c, 0)) - max(heights[c][0], floor_here) >= 50

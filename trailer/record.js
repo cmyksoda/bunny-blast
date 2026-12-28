@@ -50,7 +50,10 @@ class Play {
     this.run(10, START);
     this.run(40);
     const m = new Uint8Array(this.nes.memory.buffer),
-      [x, y, angle] = level.match(/^start (.*)$/m)[1].split(" ").map(Number),
+      [x, y, angle] = level
+        .match(/^start (.*)$/m)[1]
+        .split(" ")
+        .map(Number),
       is = [
         ["px", (x * 256) & 255],
         ["px", x | 0, 1],
@@ -103,7 +106,10 @@ class Play {
     for (const [x, y, near = 0.35] of way) {
       // Pictures of somebody stuck in a corner would fill the memory.
       for (let i = 0; Math.hypot(x - this.x, y - this.y) > near; i++) {
-        if (i === 900) throw new Error(`stuck at ${this.x.toFixed(2)} ${this.y.toFixed(2)} on the way to ${x} ${y}`);
+        if (i === 900)
+          throw new Error(
+            `stuck at ${this.x.toFixed(2)} ${this.y.toFixed(2)} on the way to ${x} ${y}`,
+          );
         const o = this.off(this.toward(x, y));
         this.run(1, (Math.abs(o) < 44 ? UP : 0) | (o > 7 ? RIGHT : o < -7 ? LEFT : 0));
       }
@@ -122,7 +128,8 @@ class Play {
       }))
       .sort((a, b) => b.seen - a.seen || a.far - b.far);
   }
-  // Sends love to the nearest imp until it smiles; false if there's none, or it never comes into view
+  // Sends love to the nearest imp until it smiles; false if there's none, or it never comes into
+  // view
   love(reach = 5, wait = 8) {
     const [t] = this.imps();
     if (!t || t.far > reach) return false;

@@ -15,7 +15,8 @@ DISTS      = 7                  ; edges come in this many distances
 FLATFAR    = $C000 + 21 * 256   ; in every view angle's bank, after its other tables
 FLATCODE   = FLATFAR + FAR_LOGS
 
-; What odd columns need to know about the walls beside them. Each row of tiles leaves most of its page free.
+; What odd columns need to know about the walls beside them. Each row of tiles leaves most of its
+; page free.
 colnew     = $6040              ; 0: it isn't one of the tables'
 colhi      = $6060              ; its `wdp`
 collo      = $6080
@@ -141,8 +142,8 @@ render_frame:
     lda col
     cmp #COL_FIRST
     bcs @even
-    ; Then the ones between two different walls, which need rays. Unless there isn't time for all of the
-    ; others: then those come first, halfway between their neighbors, which costs half as much.
+    ; Then the ones between two different walls, which need rays. Unless there isn't time for all of
+    ; the others: then those come first, halfway between their neighbors, which costs half as much.
     ldx #15
     stx nfar
     ldx #0
@@ -189,7 +190,8 @@ render_frame:
     bne :+
     jsr odd_column
     jmp @next
-:   lda zbuf-1,y                ; far away, where walls are plain, a borrowed one shows least: those are last
+:   ; Far away, where walls are plain, a borrowed one shows least: those are last
+    lda zbuf-1,y
     cmp #S_PLAIN
     bcs :+
     ldx nfar
@@ -473,8 +475,8 @@ own_axes:
 
 LOOSE = 16                      ; steps in scale that two columns may be apart for one in between
 
-; Do the columns on both sides show the same wall? Then `s` and `uu` lie halfway between theirs. Carry
-; set: no. Leaves the column in Y.
+; Do the columns on both sides show the same wall? Then `s` and `uu` lie halfway between theirs.
+; Carry set: no. Leaves the column in Y.
 halfway:
     ldy col
     ldx colnew-1,y
@@ -539,8 +541,8 @@ gridlines:
     GRID fym, lym, 1
     rts
 
-; Log height of the eye above every floor and below every ceiling, and what the tables know about the walls
-; around it: all of them, or just their upper ends.
+; Log height of the eye above every floor and below every ceiling, and what the tables know about
+; the walls around it: all of them, or just their upper ends.
 FULL   = $80
 ROOFED = $40
 heights:
@@ -1102,9 +1104,9 @@ LINED = 2                       ; its last mirrored row may show a line
 ; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
 ; can't live in the drawing bank.
 ;
-; A ceiling as far over the eye has the same tiles, upside down. As long as nothing else was drawn, that
-; one is in view up to where this floor ends, so both are drawn at once. All but one row of it, since
-; its line may round to another row than this floor's.
+; A ceiling as far over the eye has the same tiles, upside down. As long as nothing else was drawn,
+; that one is in view up to where this floor ends, so both are drawn at once. All but one row of it,
+; since its line may round to another row than this floor's.
 floor_rows:
     ldy cur
     lda fflat,y
@@ -1451,8 +1453,8 @@ lintel:
     jsr side_rows
 :   jmp leave_top
 
-; Rows X to rend-1 of a step's side, a lintel's, or a door's on its way up: a piece of the wall it is
-; styled as, or one color.
+; Rows X to rend-1 of a step's side, a lintel's, or a door's on its way up: a piece of the wall it
+; is styled as, or one color.
 side_rows:
     ldy new
     lda rpat,y
@@ -2304,8 +2306,8 @@ between:
     jmp to_strip
 :   jmp exact_wall
 
-; The open rows show the wall and the ceiling over it, as the tables have them. Only the wall's foot is at
-; another height.
+; The open rows show the wall and the ceiling over it, as the tables have them. Only the wall's foot
+; is at another height.
 roofed_wall:
     jsr wall_tile
     sta tile
@@ -2383,8 +2385,8 @@ wall_tile:
 ; The open rows show the wall. Leaves carry set.
 wall:
     jsr wall_tile
-; The same with its plain tile in A. That one shows where the tables end: higher up than they know, or
-; lower.
+; The same with its plain tile in A. That one shows where the tables end: higher up than they know,
+; or lower.
 wall_parts:
     sta tile
     lda #C_WALL
@@ -2455,8 +2457,8 @@ project:
 
 ; ---------------------------------------------------------------- lines across a column
 
-; A line at `ny`. A = its kind * DISTS or a set for distance 0; the distance is added here. Gives its
-; set, its rise across the column, and its first and last row.
+; A line at `ny`. A = its kind * DISTS or a set for distance 0; the distance is added here. Gives
+; its set, its rise across the column, and its first and last row.
 line:
     clc
     adc edist

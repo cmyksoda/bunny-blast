@@ -17,15 +17,38 @@ pub struct Pose {
 pub enum Look {
     Haze,
     /// `place`: height class * 32 + column; `at`: states of both line families, a << 4 | b
-    Flat { ceil: bool, water: bool, angle: u8, row: u8, place: u8, at: u8 },
+    Flat {
+        ceil: bool,
+        water: bool,
+        angle: u8,
+        row: u8,
+        place: u8,
+        at: u8,
+    },
     /// Near the horizon: row and log height
-    Plain { ceil: bool, water: bool, row: u8, lh: u8 },
+    Plain {
+        ceil: bool,
+        water: bool,
+        row: u8,
+        lh: u8,
+    },
     /// `tile`: haze grade << 4 | level
-    Wall { tile: u8 },
+    Wall {
+        tile: u8,
+    },
     /// `y`: the line's height from the tile's top
-    Edge { low: bool, set: u8, rise: u8, y: i8 },
+    Edge {
+        low: bool,
+        set: u8,
+        rise: u8,
+        y: i8,
+    },
     /// From the wall tables: where its tile number and its bank are
-    Strip { tile: u32, bank: u32, flip: bool },
+    Strip {
+        tile: u32,
+        bank: u32,
+        flip: bool,
+    },
 }
 
 pub const NOSING: usize = 1;
@@ -217,10 +240,15 @@ impl Column<'_> {
             self.t.states[(spread * 2 + mirrored as usize) * 256 + at]
         };
         let at = state(spreads[0], false, u) << 4 | state(spreads[1], back, v);
-        self.put(row, Look::Flat { ceil, water, angle: angle as u8, row: r as u8, place: place as u8, at }, pal);
+        self.put(
+            row,
+            Look::Flat { ceil, water, angle: angle as u8, row: r as u8, place: place as u8, at },
+            pal,
+        );
     }
 
-    /// Floor from the open bottom up to a new edge at `y`, which starts to wait for what is above it
+    /// Floor from the open bottom up to a new edge at `y`, which starts to wait for what is above
+    /// it
     fn fill_floor(&mut self, lh: u8, y: i32, pal: u8, kind: usize, f: Face) {
         self.resolve_bot(pal);
         let e = self.line(kind, y, f, pal);
@@ -382,10 +410,11 @@ impl Column<'_> {
         a.ceil - self.pose.eye == strips::TALL - strips::EYE
     }
 
-    /// The open rows show such a wall and the ceiling over it. False: a line that waits is in the way, or
-    /// nothing is open.
+    /// The open rows show such a wall and the ceiling over it. False: a line that waits is in the
+    /// way, or nothing is open.
     fn roofed_wall(&mut self, a: &Sector, b: &Sector, f: Face) -> bool {
-        let (Some(turn), Some(strips), true) = (f.turn, self.strips, self.top_row <= self.bot_row) else {
+        let (Some(turn), Some(strips), true) = (f.turn, self.strips, self.top_row <= self.bot_row)
+        else {
             return false;
         };
         let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
@@ -405,7 +434,13 @@ impl Column<'_> {
             self.flat(true, self.lh(a.ceil - self.pose.eye), row, beside);
         }
         for row in from..to {
-            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { beside } else { pal }, b.tint());
+            self.strip_row(
+                strips,
+                &found,
+                row,
+                if row < ROWS as i32 / 2 { beside } else { pal },
+                b.tint(),
+            );
         }
         self.rows(self.step_look(f), to, self.bot_row, pal);
         self.frame.strip[self.c] = Some((f.s, turn));
@@ -419,13 +454,20 @@ impl Column<'_> {
         a.ceil - a.floor == strips::TALL && self.pose.eye == a.floor + strips::EYE
     }
 
-    /// A wall from the tables, then the floor before it and the ceiling, with lines that still wait there
+    /// A wall from the tables, then the floor before it and the ceiling, with lines that still wait
+    /// there
     fn strip(&mut self, strips: &Strips, a: &Sector, b: &Sector, f: Face, found: strips::Found) {
         self.frame.ends[self.c] = f.s;
         let (floor, ceil) = (a.floor_mat.pal << 6, a.ceil_mat.pal << 6);
         let (from, to) = (found.span.0 as i32, found.span.1 as i32);
         for row in from..to {
-            self.strip_row(strips, &found, row, if row < ROWS as i32 / 2 { ceil } else { floor }, b.tint());
+            self.strip_row(
+                strips,
+                &found,
+                row,
+                if row < ROWS as i32 / 2 { ceil } else { floor },
+                b.tint(),
+            );
         }
         let first = std::mem::replace(&mut self.top_row, to);
         self.resolve_bot(floor);
@@ -441,7 +483,14 @@ impl Column<'_> {
     }
 
     /// `beside`: palette of what shows more than the wall in some of its tiles
-    fn strip_row(&mut self, strips: &Strips, found: &strips::Found, row: i32, beside: u8, tint: u8) {
+    fn strip_row(
+        &mut self,
+        strips: &Strips,
+        found: &strips::Found,
+        row: i32,
+        beside: u8,
+        tint: u8,
+    ) {
         let (tile, bank) = found.row(row as usize);
         let pal = match (strips.data[bank] ^ strips::PALETTE_FLIP) >> 6 {
             strips::BESIDE => beside,
@@ -463,9 +512,9 @@ impl Column<'_> {
         (self.top_row, self.bot_row) = open;
     }
 
-    /// The open rows between floor and ceiling show a wall. The tables hang from the eye, not from the
-    /// floor: seen from another height, a wall just stands deeper or higher in them. Where they end, it is
-    /// plain.
+    /// The open rows between floor and ceiling show a wall. The tables hang from the eye, not from
+    /// the floor: seen from another height, a wall just stands deeper or higher in them. Where they
+    /// end, it is plain.
     fn wall(&mut self, f: Face, b: &Sector) {
         let pal = b.riser.pal << 6;
         self.rows(self.step_look(f), self.top_row, self.bot_row, pal);
@@ -564,7 +613,8 @@ enum Seen {
     },
     Slanted {
         slope: Slope,
-        /// Scale and place halfway between the column before last and this one, if that showed the same
+        /// Scale and place halfway between the column before last and this one, if that showed the
+        /// same
         halfway: Option<(u8, u8)>,
     },
 }
@@ -587,7 +637,8 @@ const SMOOTH: i32 = 8;
 impl Slope {
     fn halfway(self, last: Slope) -> Option<(u8, u8)> {
         let away = (self.cell.0 - last.cell.0).abs().max((self.cell.1 - last.cell.1).abs());
-        let same = (self.turn, self.cur, self.new, self.oct) == (last.turn, last.cur, last.new, last.oct);
+        let same =
+            (self.turn, self.cur, self.new, self.oct) == (last.turn, last.cur, last.new, last.oct);
         let near = (self.s as i32 - last.s as i32).abs() <= SMOOTH;
         (same && near && away <= 1).then(|| {
             let s = (self.s as u32 + last.s as u32) / 2;
@@ -629,8 +680,8 @@ impl<'a> Column<'a> {
     }
 }
 
-/// How far the camera is into its cell the way a column's ray goes: on the ray's main axis, then the
-/// other one
+/// How far the camera is into its cell the way a column's ray goes: on the ray's main axis, then
+/// the other one
 fn inside(pose: Pose, oct: u8) -> (i32, i32) {
     let toward = |p: i32, neg: bool| if neg { 255 - (p & 255) } else { p & 255 };
     let (fx, fy) = (toward(pose.x, oct & 1 != 0), toward(pose.y, oct & 2 != 0));
@@ -725,7 +776,13 @@ fn cast(
         if open && col.full(map.sector(cur)) && map.sector(new).shut() && s as usize >= S_FAR {
             slope.set(Some(Slope { turn: turned as u8 & 127, cur, new, oct, cell, s, u }));
         }
-        let face = Face { s, kappa: th2[T_KX + c] as usize, u, plane: None, turn: Some(turned as u8 & 127) };
+        let face = Face {
+            s,
+            kappa: th2[T_KX + c] as usize,
+            u,
+            plane: None,
+            turn: Some(turned as u8 & 127),
+        };
         let done = col.event(map, cur, new, face);
         cur_cell.set(new);
         done
@@ -758,7 +815,13 @@ fn cast(
         let u = if flip { !(coord as u8) } else { coord as u8 };
         let minor = x_face == y_major;
         let plane = Plane { log: s.wrapping_sub(th[l + c]), cur, new, minor, oct };
-        let face = Face { s, kappa: th[k + c] as usize, u, plane: Some(plane), turn: Some(turn(pose, !x_face)) };
+        let face = Face {
+            s,
+            kappa: th[k + c] as usize,
+            u,
+            plane: Some(plane),
+            turn: Some(turn(pose, !x_face)),
+        };
         lines.set(n);
         along.set(if x_face { cy } else { cx });
         let done = col.event(map, cur, new, face);
@@ -780,7 +843,12 @@ fn cast(
                 window += if min_neg { -24 } else { 24 };
                 if !(0..256).contains(&window) {
                     let k = th[if y_major { T_KX } else { T_KY } + c] as usize;
-                    col.event(map, cur_cell.get(), 0, Face { s: 0, kappa: k, u: 0, plane: None, turn: None });
+                    col.event(
+                        map,
+                        cur_cell.get(),
+                        0,
+                        Face { s: 0, kappa: k, u: 0, plane: None, turn: None },
+                    );
                     break;
                 }
                 let back = acc * (65536 / m.max(1)).min(65535) >> 8;

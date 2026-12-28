@@ -82,9 +82,9 @@ pub const BG: [[u8; 4]; 4] = [
 /// Lines of the view kept back for the head bob. What comes after it on the screen sits this much
 /// higher than in the tile map.
 pub const HIDDEN: usize = 4;
-/// The striped cloth under the status bar: first line on the screen and color of each stripe. Rendering
-/// is off there while a picture goes up, so on those video frames it is the background color that
-/// changes.
+/// The striped cloth under the status bar: first line on the screen and color of each stripe.
+/// Rendering is off there while a picture goes up, so on those video frames it is the background
+/// color that changes.
 pub const CLOTH: [(usize, u8); 9] = [
     (206, 0x25),
     (212, 0x30),

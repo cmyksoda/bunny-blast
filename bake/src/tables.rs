@@ -55,8 +55,8 @@ pub struct Tables {
     pub far: Vec<u8>,
     /// What each row adds to that log
     pub row_log: Vec<usize>,
-    /// Height classes: heights over or under the eye, and class * 32 by log height. The last one is only
-    /// for water.
+    /// Height classes: heights over or under the eye, and class * 32 by log height. The last one is
+    /// only for water.
     pub heights: [f64; 8],
     pub height_class: Vec<u8>,
     /// Pattern state by [spread][mirrored][position]
@@ -105,7 +105,8 @@ impl Tables {
                     2 => (-d.dx, -d.dy),
                     _ => (-d.dy, d.dx),
                 };
-                let lw = |v: f64| (S_OCT * v.abs().max(1e-6).log2() + LU_BIAS).round().max(0.0) as usize;
+                let lw =
+                    |v: f64| (S_OCT * v.abs().max(1e-6).log2() + LU_BIAS).round().max(0.0) as usize;
                 page[T_OCT + c] = oct | ((dv < 0.0) as u8) << 7;
                 page[T_M + c] = d.m as u8;
                 page[T_LX + c] = ld(d.ldx);
@@ -134,13 +135,12 @@ impl Tables {
         assert_eq!(S_FAR, s_of_z(HAZE.1).ceil() as usize, "the haze ends elsewhere");
         let half = |rise: usize| (RISES[rise.abs_diff(LEVEL)] / 2.0).ceil() as i32;
         let height = |lh: usize| 2f64.powf((lh as f64 + LH_BIAS) / S_OCT);
-        let height_class =
-            (0..256)
-                .map(|lh| match log_h(strips::EYE) as usize == lh {
-                    true => USUAL as u8 * 32,
-                    _ => argmin(USUAL, |k| (heights[k] / height(lh)).ln().abs()) as u8 * 32,
-                })
-                .collect();
+        let height_class = (0..256)
+            .map(|lh| match log_h(strips::EYE) as usize == lh {
+                true => USUAL as u8 * 32,
+                _ => argmin(USUAL, |k| (heights[k] / height(lh)).ln().abs()) as u8 * 32,
+            })
+            .collect();
         let mut states = Vec::new();
         for class in 0..SPREADS {
             for mirrored in [false, true] {
@@ -173,7 +173,11 @@ impl Tables {
                 }
             }),
             lean: (0..KAPPAS * 2)
-                .map(|c| (argmin(8, |i| (i as f64 * 0.45 - kappa_value(c).abs()).abs()) + c / KAPPAS * 8) as u8 * 16)
+                .map(|c| {
+                    (argmin(8, |i| (i as f64 * 0.45 - kappa_value(c).abs()).abs()) + c / KAPPAS * 8)
+                        as u8
+                        * 16
+                })
                 .collect(),
             grade: (0..256)
                 .map(|i| {

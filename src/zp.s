@@ -68,7 +68,8 @@ boty:     .res 1
 topy:     .res 1
 botend:   .res 1
 toprow:   .res 1
-; lines waiting for their far side: whether there is one, its set, rise, palette, and last or first row
+; lines waiting for their far side: whether there is one, its set, rise, palette, and last or first
+; row
 bopen:    .res 1
 bset:     .res 1
 brise:    .res 1
@@ -125,7 +126,8 @@ wceil:    .res 1
 wown:     .res 1        ; and its own
 wabove:   .res 1        ; what its upper half has beside it, and its lower one
 wbelow:   .res 1
-wtint:    .res 1        ; turns palettes back, and into others for walls in other colors than their design's
+; Turns palettes back, and into others for walls in other colors than their design's
+wtint:    .res 1
 flip:     .res 1        ; the same, and picks the mirrored tiles
 place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
@@ -211,7 +213,8 @@ floortop: .res 32       ; first row of the nearest floor by column, its log heig
 floorlh:  .res 32
 floorpal: .res 32
 floorceil: .res 32      ; and what makes it the ceiling's, where that mirrors it
-flats:    .res 16       ; odd columns that wait, and from its end back, far ones that wait even longer
+; Odd columns that wait, and from its end back, far ones that wait even longer
+flats:    .res 16
 nfar:     .res 1        ; place for the next one of those
 done:     .res 32       ; nonzero: this odd column is drawn already
 exact:    .res 32       ; nonzero: nothing borrowed in this column

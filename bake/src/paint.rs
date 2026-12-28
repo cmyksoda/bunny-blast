@@ -8,15 +8,16 @@ pub type Mix = [f64; 4];
 
 /// Rise of an edge across one tile, in pixels. Edges come as 0..=34: falling, level (17), rising.
 pub const RISES: [f64; 18] = [
-    0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5, 11.0, 13.0, 15.0, 17.5, 20.5, 24.0, 28.0, 34.0,
+    0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5, 11.0, 13.0, 15.0, 17.5, 20.5, 24.0, 28.0,
+    34.0,
 ];
 pub const LEVEL: usize = 17;
 
 /// Cells away where the haze begins, and where nothing else is left
 pub const HAZE: (f64, f64) = (3.5, 11.0);
 
-/// Distance classes of edges, by their middle and by where the next one begins, in cells: they set the
-/// haze and how thick lines are.
+/// Distance classes of edges, by their middle and by where the next one begins, in cells: they set
+/// the haze and how thick lines are.
 pub const EDGE_Z: [f64; 7] = [0.8, 1.45, 2.4, 3.8, 5.6, 7.4, 9.5];
 pub const EDGE_BEGINS: [f64; 6] = [1.0, 1.9, 3.0, 4.7, 6.5, 8.4];
 
@@ -71,8 +72,8 @@ pub fn tone(mix: Mix, x: usize, y: usize) -> Mix {
     solid(1)
 }
 
-/// Resolves a pixel's roles, by how much of it has which one, plus haze. Lines stay nearly solid: only where
-/// one lies right between two pixels, both take turns.
+/// Resolves a pixel's roles, by how much of it has which one, plus haze. Lines stay nearly solid:
+/// only where one lies right between two pixels, both take turns.
 pub fn pick(mix: Mix, fog: f64, x: usize, y: usize) -> u8 {
     if bayer(x, y) < fog {
         return 0;
@@ -257,12 +258,13 @@ fn floor_at(u: f64, v: f64) -> Mix {
 /// Water where nothing shines on it
 const DEEP: Mix = [0.0, 0.0, 0.65, 0.35];
 
-/// Deep water with a net of light on it, brightest where its threads cross. They lie on the lines the
-/// states know.
+/// Deep water with a net of light on it, brightest where its threads cross. They lie on the lines
+/// the states know.
 fn water_at(u: f64, v: f64) -> Mix {
     let near = |p: f64| 16.0 - centered(p, 32.0).abs();
     let (a, b) = (near(u), near(v));
-    let twinkle = (centered(u - 16.0, PERIOD).abs() < 16.0) == (centered(v - 16.0, PERIOD).abs() < 16.0);
+    let twinkle =
+        (centered(u - 16.0, PERIOD).abs() < 16.0) == (centered(v - 16.0, PERIOD).abs() < 16.0);
     if a + b < 5.5 && twinkle || a.min(b) < 0.8 {
         solid(1)
     } else if a.min(b) < 3.0 {
@@ -272,8 +274,8 @@ fn water_at(u: f64, v: f64) -> Mix {
     }
 }
 
-/// Ceilings with a big lamp over the middle of each cell. Its edges lie where a floor's squares meet, so
-/// one state fits both.
+/// Ceilings with a big lamp over the middle of each cell. Its edges lie where a floor's squares
+/// meet, so one state fits both.
 fn ceiling_at(u: f64, v: f64) -> Mix {
     let out = centered(u - 32.0, PERIOD).abs().max(centered(v - 32.0, PERIOD).abs());
     match out {
@@ -286,8 +288,8 @@ fn ceiling_at(u: f64, v: f64) -> Mix {
 /// Where along an axis the lines that cross it are
 const LINES: [f64; 2] = [16.0, 48.0];
 
-/// The place each state stands for: between lines, and at some distances from each of them. Far away,
-/// where several lines share a tile, just even steps.
+/// The place each state stands for: between lines, and at some distances from each of them. Far
+/// away, where several lines share a tile, just even steps.
 fn places(len: f64) -> Vec<(f64, bool)> {
     let reach = 5.0 * len;
     if len > 2.3 {
@@ -305,7 +307,9 @@ pub fn spread(class: usize) -> f64 {
     0.36 * 1.19f64.powi(class as i32)
 }
 pub fn spread_class(len: f64) -> usize {
-    (0..SPREADS).min_by(|&a, &b| (spread(a) / len).ln().abs().total_cmp(&(spread(b) / len).ln().abs())).unwrap()
+    (0..SPREADS)
+        .min_by(|&a, &b| (spread(a) / len).ln().abs().total_cmp(&(spread(b) / len).ln().abs()))
+        .unwrap()
 }
 
 /// State of a line family for a place in the pattern
@@ -333,13 +337,10 @@ impl Spot {
 
     pub fn tile(&self, lay: &Lay, a: usize, b: usize) -> Tile {
         // A state means a place in pixels, so it moves with this spot's own spread.
-        let at = |state: usize, axis: usize| {
-            places(spread(spread_class(lay.len[axis])))[state].0
-        };
+        let at = |state: usize, axis: usize| places(spread(spread_class(lay.len[axis])))[state].0;
         let (u0, v0) = (at(a, 0), at(b, 1));
-        let z = |y: f64| {
-            self.height * FY / 64.0 / (lay.yc + if self.ceil { -y } else { y }).max(0.5)
-        };
+        let z =
+            |y: f64| self.height * FY / 64.0 / (lay.yc + if self.ceil { -y } else { y }).max(0.5);
         paint(
             |_, y| fog_at(z(y)),
             |x, y| {
@@ -359,9 +360,8 @@ impl Spot {
 
 /// A floor or ceiling by the horizon, too far away for its pattern
 pub fn plain(ceil: bool, water: bool, row: usize, height: f64) -> Tile {
-    let z = |y: f64| {
-        height * FY / 64.0 / (row as f64 * 8.0 + 4.0 + if ceil { -y } else { y }).max(0.5)
-    };
+    let z =
+        |y: f64| height * FY / 64.0 / (row as f64 * 8.0 + 4.0 + if ceil { -y } else { y }).max(0.5);
     let mix = match (ceil, water) {
         (true, _) => solid(2),
         (_, true) => DEEP,

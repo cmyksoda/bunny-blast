@@ -97,7 +97,8 @@ impl Cut {
         let pace = [short as u8, long.round() as u8];
         let pace = if slope.abs() <= 1.0 { pace } else { [pace[1], pace[0]] };
         assert!(p.iter().all(|v| v.fract() == 0.0), "slanted lines go from corner to corner");
-        let half = [(cx, p[0], pace[0]), (cy, p[1], pace[1])].map(|(c, from, pace)| (c - from as i32) * pace as i32 % 2 != 0);
+        let half = [(cx, p[0], pace[0]), (cy, p[1], pace[1])]
+            .map(|(c, from, pace)| (c - from as i32) * pace as i32 % 2 != 0);
         Cut {
             y: [y(0), y(1)],
             x: [x(0), x(1)],
@@ -159,8 +160,8 @@ pub struct Map {
     pub things: Vec<(u8, i32, i32)>,
 }
 
-/// Walls and doors: a design, and the color of its paper. In another color than its own, the picture trades
-/// colors as well.
+/// Walls and doors: a design, and the color of its paper. In another color than its own, the
+/// picture trades colors as well.
 const WALLS: [(&str, usize, &str); 4] = [
     ("bunny", decor::BUNNY, "mint"),
     ("icecream", 1 - decor::BUNNY, "strawberry"),
@@ -330,7 +331,8 @@ impl Map {
                 .map(|(a, b)| self.sector_at(x * 32 + a * RADIUS, y * 32 + b * RADIUS))
         };
         let fits = |at| corners(at).iter().all(|c| !self.sector(*c).solid);
-        // Only what is ahead can be in the way. Behind, there may still be the edge one came down from.
+        // Only what is ahead can be in the way. Behind, there may still be the edge one came down
+        // from.
         let ahead = |from: (i32, i32), to: (i32, i32)| {
             let (dx, dy) = (to.0 - from.0, to.1 - from.1);
             [-1, 1].map(|side| {
@@ -347,7 +349,8 @@ impl Map {
                 }
                 for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
                     let (from, to) = if back { (next, (x, y)) } else { ((x, y), next) };
-                    if fits(next) && ahead(from, to).iter().all(|c| self.can_step(floor(from), *c)) {
+                    if fits(next) && ahead(from, to).iter().all(|c| self.can_step(floor(from), *c))
+                    {
                         todo.push(next);
                     }
                 }

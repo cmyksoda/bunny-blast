@@ -90,7 +90,9 @@ for l in out.splitlines():
     pc, cyc, hit = int(pc), int(float(cyc)), int(hit)
     bank, pc = pc >> 16, pc & 0xFFFF
     # Banks share these addresses, so each has its own names.
-    here, at = (cuts, cut_addrs) if bank == 0x80 | 91 else (draw, draw_addrs) if bank else (code, addrs)
+    here, at = (
+        (cuts, cut_addrs) if bank == 0x80 | 91 else (draw, draw_addrs) if bank else (code, addrs)
+    )
     name = here[bisect.bisect(at, pc) - 1][1]
     if bank >= 0x80 | 96:
         name = "floors and ceilings"

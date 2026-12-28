@@ -3,8 +3,8 @@
 .segment "STRIPS"
     .include "strips.inc"
 
-; The shape for the wall whose leans are at `wdp`, at scale `s` and `uu` along its cell. X = its span and
-; design; shape and tp point to its data and to the tiles of this place.
+; The shape for the wall whose leans are at `wdp`, at scale `s` and `uu` along its cell. X = its
+; span and design; shape and tp point to its data and to the tiles of this place.
 .macro FIND_STRIP
     lda #$80 | B_LEANS
     sta $5114
@@ -124,8 +124,8 @@ strip_if_whole:
     bcs @whole
     bcc @partly
 
-; What shows of one in rows toprow..botend-1. The tables hang from the eye, not from the floor: seen from
-; another height, a wall just stands deeper or higher in them. rfrom and rto = its rows.
+; What shows of one in rows toprow..botend-1. The tables hang from the eye, not from the floor: seen
+; from another height, a wall just stands deeper or higher in them. rfrom and rto = its rows.
 strip_part:
     FIND_STRIP
     lda strip_end,x
@@ -195,8 +195,8 @@ strip_part:
     ldx col
     jmp (jv)
 
-; One row after the other, until rto. All of a tile is wall here, also of those that show more of a ceiling
-; or floor.
+; One row after the other, until rto. All of a tile is wall here, also of those that show more of a
+; ceiling or floor.
     .repeat ROWEND - ROW0, r
 .ident(.sprintf("part%d", r)):
     .if ROW0 + r = ROWMID
@@ -251,8 +251,8 @@ not_whole:
     sta $5114
     jmp partly_known
 
-; Shows other banks, so it can't live with the rest. The wall reaches as far up as down, and the ceiling
-; mirrors the floor.
+; Shows other banks, so it can't live with the rest. The wall reaches as far up as down, and the
+; ceiling mirrors the floor.
 strip_flats:
     lda #STEPS_BANK
     sta $5114

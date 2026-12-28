@@ -11,7 +11,9 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 crowd = "crowd" in sys.argv
 turns = next((int(a) for a in sys.argv[1:] if a.isdigit()), 16)
-jobs = next((int(a[5:]) for a in sys.argv if a.startswith("jobs=")), 4)  # emulators at once, 0.3 GB each
+jobs = next(
+    (int(a[5:]) for a in sys.argv if a.startswith("jobs=")), 4
+)  # emulators at once, 0.3 GB each
 spots = [
     (x, y, f)
     for y in range(24)
@@ -29,6 +31,8 @@ sym = {
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
 names = "px py theta hearts over frame_begin late_column irq_upload vcount posed kind xlo xhi ylo yhi state".split()
+
+
 def ahead(x, y, t):
     a = t * math.tau / 256
     spots = [

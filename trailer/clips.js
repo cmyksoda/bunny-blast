@@ -35,12 +35,12 @@ const throughMint = [
   [4.6, 6.6],
 ];
 
-// Everyone on the way gets some love off camera, so nobody stands in the picture. All but the last one: the
-// game ends when they're all happy.
+// Everyone on the way gets some love off camera, so nobody stands in the picture. All but the last
+// one: the game ends when they're all happy.
 function befriend(p, ...way) {
   for (const stop of way) {
     p.go(stop);
-    for (let calm = 0; calm < 2 && p.imps().length > 1; ) calm = p.love(6) ? 0 : calm + 1;
+    for (let calm = 0; calm < 2 && p.imps().length > 1;) calm = p.love(6) ? 0 : calm + 1;
   }
 }
 const back = (way) => way.map(([x, y]) => [x, y]).reverse();
@@ -51,8 +51,8 @@ module.exports = {
     await p.listen(name, 2 * 512 + 60, 0);
     await p.listen("song", 7 * 384 + 60, 1);
   },
-  // Once around the whole level: close along the posters, down the long hallway and around its bend, through
-  // the pool, up the little step, and out through the mint room
+  // Once around the whole level: close along the posters, down the long hallway and around its
+  // bend, through the pool, up the little step, and out through the mint room
   async walk(p, name) {
     befriend(p, ...toDoor, ...throughPool, ...toBox, ...throughMint);
     p.go(...back(throughMint), ...back(toBox), ...back(throughPool), ...back(toDoor), [2.2, 2.9]);

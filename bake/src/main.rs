@@ -287,7 +287,12 @@ fn main() {
             let text = std::fs::read_to_string(out).unwrap();
             for line in text.lines() {
                 let n: Vec<i32> = line.split(' ').take(4).map(|v| v.parse().unwrap()).collect();
-                let f = sim::render(&rom.t, &map, Pose { x: n[0], y: n[1], theta: n[2] as u8, eye: n[3] }, Some(&rom.strips));
+                let f = sim::render(
+                    &rom.t,
+                    &map,
+                    Pose { x: n[0], y: n[1], theta: n[2] as u8, eye: n[3] },
+                    Some(&rom.strips),
+                );
                 let mut c = [0; 6];
                 for col in geom::VIEW {
                     let mut last = 255;

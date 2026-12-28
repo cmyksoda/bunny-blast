@@ -3,7 +3,14 @@
 import numpy as np
 from pixels import curve, rgba
 
-FILL, SHADE, LINE, RIM, EDGE, SHINE = "#ffd34d", "#ffb52e", "#7a2f00", "#ffffff", "#ff9a3d", "#fff6d2"
+FILL, SHADE, LINE, RIM, EDGE, SHINE = (
+    "#ffd34d",
+    "#ffb52e",
+    "#7a2f00",
+    "#ffffff",
+    "#ff9a3d",
+    "#fff6d2",
+)
 TILT = np.radians(-14)
 FAT = 5.4  # half a stroke's width, in the title's pixels
 
@@ -11,7 +18,9 @@ FAT = 5.4  # half a stroke's width, in the title's pixels
 def strokes():
     """Center lines of both characters, around the middle of the sticker"""
     v = [(-26, -6), (-17.5, 13), (-9, -6)]
-    two = curve([(3, -7), (6, -13.5), (13, -16), (20, -12.5), (20.5, -5), (14, 3), (4, 13)], steps=8)
+    two = curve(
+        [(3, -7), (6, -13.5), (13, -16), (20, -12.5), (20.5, -5), (14, 3), (4, 13)], steps=8
+    )
     return [np.array(v, float), np.vstack([two, (4, 13), (23, 13)])]
 
 

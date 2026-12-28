@@ -7,7 +7,8 @@ import collections, json, os, subprocess, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 EVERY = 7
-# video frames, buttons: title, the first room, through the door, an imp loved, then a long walk around
+# video frames, buttons: title, the first room, through the door, an imp loved, then a long walk
+# around
 script = [
     (90, ""),
     (10, "start"),

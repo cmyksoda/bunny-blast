@@ -43,7 +43,9 @@ CARD = LENGTH // len(CARDS)
 CARD_AT = (232, 836, 1456, 216)
 
 make.TAGLINE = text(["Side by side with Gemasoft’s video"], font("MochiyPopOne", 58), BERRY, 90)
-NAMES = [text([n], font("MPLUSRounded1cwght800", 46), BERRY, 64) for n in ("Gemasoft", "BUNNY BLAST v2")]
+NAMES = [
+    text([n], font("MPLUSRounded1cwght800", 46), BERRY, 64) for n in ("Gemasoft", "BUNNY BLAST v2")
+]
 
 
 # ---------------------------------------------------------------- the title, and the slap
@@ -51,7 +53,10 @@ NAMES = [text([n], font("MPLUSRounded1cwght800", 46), BERRY, 64) for n in ("Gema
 SLAP = 116  # when the sticker hits
 FALL = 9  # frames it takes to get there
 SPOT = (322, 124)
-BITS = [(k * math.tau / 11 + 0.3, 1 + (k * 7 % 5) / 6, (PINK, "#ffd34d", "#c56fff")[k % 3]) for k in range(11)]
+BITS = [
+    (k * math.tau / 11 + 0.3, 1 + (k * 7 % 5) / 6, (PINK, "#ffd34d", "#c56fff")[k % 3])
+    for k in range(11)
+]
 
 
 def title(f):
@@ -157,7 +162,11 @@ def side_by_side(t):
         make.blend(px, name, middle - name.width // 2, 18)
     # the card turns over to the next one
     n, k = divmod(t, CARD)
-    turn = min(k, CARD - 1 - k if n + 1 < len(CARDS) else FLIP, FLIP) / FLIP if n or k >= CARD - FLIP else 1
+    turn = (
+        min(k, CARD - 1 - k if n + 1 < len(CARDS) else FLIP, FLIP) / FLIP
+        if n or k >= CARD - FLIP
+        else 1
+    )
     face, tall = DECK[n], CARD_AT[3]
     if turn < 1:
         tall = max(8, round(tall * math.sin(turn * math.pi / 2) / 4) * 4)

@@ -12,9 +12,8 @@ const BLUR: [f32; 3] = [0.25, 0.5, 0.25];
 /// What a tile looks like from a little distance
 pub fn features(t: &Tile, out: &mut Vec<f32>) {
     for ch in 0..2 {
-        let px = |x: i32, y: i32| {
-            ROLE[t[(y.clamp(0, 7) * 8 + x.clamp(0, 7)) as usize] as usize][ch]
-        };
+        let px =
+            |x: i32, y: i32| ROLE[t[(y.clamp(0, 7) * 8 + x.clamp(0, 7)) as usize] as usize][ch];
         for y in 0..8 {
             for x in 0..8 {
                 let mut sum = 0.0;
@@ -184,7 +183,9 @@ const NONE: Seen = [0.0; LOOK];
 fn seen(t: &Tile) -> Seen {
     let mut f = NONE;
     for i in 0..64i32 {
-        for (dx, dy, w) in [(0, 0, 0.5), (1, 0, 0.125), (-1, 0, 0.125), (0, 1, 0.125), (0, -1, 0.125)] {
+        for (dx, dy, w) in
+            [(0, 0, 0.5), (1, 0, 0.125), (-1, 0, 0.125), (0, 1, 0.125), (0, -1, 0.125)]
+        {
             let (x, y) = ((i % 8 + dx).clamp(0, 7), (i / 8 + dy).clamp(0, 7));
             let role = t[(y * 8 + x) as usize] as usize;
             if role > 0 {
@@ -242,12 +243,16 @@ fn book(pool: HashMap<Tile, f32>) -> (Vec<Tile>, Vec<Seen>) {
     all.truncate(60_000);
     let f: Vec<Seen> = all.par_iter().map(|t| seen(&t.0)).collect();
     // To begin with, the most used ones and some from everywhere
-    let mut mid: Vec<Seen> =
-        (0..K.min(f.len())).map(|i| f[if i < K / 4 { i } else { i * f.len() / K.max(f.len().min(K)) }]).collect();
+    let mut mid: Vec<Seen> = (0..K.min(f.len()))
+        .map(|i| f[if i < K / 4 { i } else { i * f.len() / K.max(f.len().min(K)) }])
+        .collect();
     let mut index = Vec::new();
     for _ in 0..5 {
         index = f.par_iter().map(|x| nearest_seen(x, &mid).0).collect::<Vec<_>>();
-        let new = middles(f.iter().zip(&index).zip(&all).map(|((f, i), t)| (f, *i, t.1.sqrt())), mid.len());
+        let new = middles(
+            f.iter().zip(&index).zip(&all).map(|((f, i), t)| (f, *i, t.1.sqrt())),
+            mid.len(),
+        );
         for (m, (v, w)) in mid.iter_mut().zip(new) {
             if w > 0.0 {
                 *m = v;
@@ -266,18 +271,31 @@ fn book(pool: HashMap<Tile, f32>) -> (Vec<Tile>, Vec<Seen>) {
 
 type Banks = (Vec<u8>, Vec<Vec<u8>>, Vec<Vec<Tile>>, f32);
 
-/// Shares groups of tiles out over banks of 256: each group's bank, its tiles' numbers there, the banks,
-/// and the mean error
+/// Shares groups of tiles out over banks of 256: each group's bank, its tiles' numbers there, the
+/// banks, and the mean error
 fn banks(groups: &[Vec<Tile>], weight: &[f32], n: usize) -> Banks {
     let mean: Vec<Seen> = groups
         .par_iter()
-        .map(|g| middles(g.iter().map(|t| (seen(t), 0, 1.0)).collect::<Vec<_>>().iter().map(|t| (&t.0, t.1, t.2)), 1)[0].0)
+        .map(|g| {
+            middles(
+                g.iter()
+                    .map(|t| (seen(t), 0, 1.0))
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(|t| (&t.0, t.1, t.2)),
+                1,
+            )[0]
+            .0
+        })
         .collect();
     let mut mid: Vec<Seen> = (0..n).map(|i| mean[i * mean.len() / n]).collect();
     let mut bank = Vec::new();
     for _ in 0..12 {
         bank = mean.par_iter().map(|x| nearest_seen(x, &mid).0).collect::<Vec<_>>();
-        let new = middles(mean.iter().zip(&bank).zip(groups).map(|((m, b), g)| (m, *b, g.len() as f32)), n);
+        let new = middles(
+            mean.iter().zip(&bank).zip(groups).map(|((m, b), g)| (m, *b, g.len() as f32)),
+            n,
+        );
         // An empty or tiny bank takes over a part of the fullest one.
         let full = (0..n).max_by(|&a, &b| new[a].1.total_cmp(&new[b].1)).unwrap();
         for b in 0..n {
@@ -309,7 +327,9 @@ fn banks(groups: &[Vec<Tile>], weight: &[f32], n: usize) -> Banks {
                 let f: Vec<Seen> = groups[i].iter().map(seen).collect();
                 // Only the few banks that look alike are worth a try.
                 let mut near: Vec<usize> = (0..n).collect();
-                near.sort_by(|&a, &b| apart(&mean[i], &mid[a]).total_cmp(&apart(&mean[i], &mid[b])));
+                near.sort_by(|&a, &b| {
+                    apart(&mean[i], &mid[a]).total_cmp(&apart(&mean[i], &mid[b]))
+                });
                 near.truncate(5);
                 near.push(bank[i]);
                 let miss = |b: usize| f.iter().map(|f| nearest_seen(f, &made[b].1).1).sum::<f32>();
@@ -323,7 +343,8 @@ fn banks(groups: &[Vec<Tile>], weight: &[f32], n: usize) -> Banks {
         .zip(&bank)
         .map(|(g, &b)| g.iter().map(|t| nearest_seen(&seen(t), &made[b].1)).collect())
         .collect();
-    let total: f32 = found.iter().zip(weight).map(|(f, w)| f.iter().map(|x| x.1 * w).sum::<f32>()).sum();
+    let total: f32 =
+        found.iter().zip(weight).map(|(f, w)| f.iter().map(|x| x.1 * w).sum::<f32>()).sum();
     let all: f32 = found.iter().zip(weight).map(|(f, w)| f.len() as f32 * w).sum();
     (
         bank.iter().map(|b| *b as u8).collect(),

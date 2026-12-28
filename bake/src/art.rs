@@ -423,7 +423,9 @@ fn trim_px(x: usize, y: usize) -> Role {
 
 /// One row of cloth tiles: the tile and the palette that has its colors.
 fn cloth(ty: usize) -> (Tile, u8) {
-    let color = |y: usize| nes::CLOTH.iter().rev().find(|s| y >= s.0 + nes::HIDDEN).map_or(nes::HAZE, |s| s.1);
+    let color = |y: usize| {
+        nes::CLOTH.iter().rev().find(|s| y >= s.0 + nes::HIDDEN).map_or(nes::HAZE, |s| s.1)
+    };
     let colors: Vec<u8> = (0..8).map(|i| color(ty * 8 + i)).collect();
     let pal = nes::BG.iter().position(|p| colors.iter().all(|c| p.contains(c)));
     let pal = pal.expect("a row of cloth needs its colors in one palette");

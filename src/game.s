@@ -1374,8 +1374,8 @@ think:
     jmp @next
 :   rts
 
-; Is thing X near the player? It takes a second to get around to all of them, so this reaches farther
-; than anything shows. Then on to the next one.
+; Is thing X near the player? It takes a second to get around to all of them, so this reaches
+; farther than anything shows. Then on to the next one.
 measure:
     lda kind,x
     beq @far
@@ -2015,8 +2015,8 @@ heart_rows: .byte SPR_HEART24_ROWS, SPR_HEART16_ROWS, SPR_HEART8_ROWS
     sta OAM + (i-1)*4 + 3,y
 .endmacro
 
-; Picture A, X columns by Y rows (3 at most), standing on sprbot and centered on sprx. Columns behind a
-; nearer wall are left out.
+; Picture A, X columns by Y rows (3 at most), standing on sprbot and centered on sprx. Columns
+; behind a nearer wall are left out.
 put_sprite:
     sta sprpat
     stx sprcol
