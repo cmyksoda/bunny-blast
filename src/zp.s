@@ -33,7 +33,7 @@ uflip:    .res 1
 cur:      .res 1
 new:      .res 1
 my:       .res 1
-acc:      .res 1
+acc:      .res 1        ; what is left of the cell across the ray's main axis
 ; face being crossed
 s:        .res 1
 la:       .res 1        ; lx or ly, whichever the face uses
@@ -150,8 +150,9 @@ p_oct:    .res 2
 p_m:      .res 2
 p_lx:     .res 2
 p_ly:     .res 2
-p_kx:     .res 2
-p_ky:     .res 2
+mixed:    .res 1        ; nonzero: a floor or ceiling of another height was in the way
+mixhome:  .res 1        ; and what it is before any was
+          .res 2
 p_lu:     .res 2
 p_lv:     .res 2
 ; frame hand-off
@@ -192,7 +193,6 @@ rushed:   .res 1        ; 1: there isn't time for a ray in every odd column
 shift:    .res 1        ; lines the view is scrolled by, 0 to 4
 shown:    .res 1        ; its first line in the tile map
 bobbed:   .res 1        ; the scroll of the next picture
-mixed:    .res 1        ; nonzero: a floor or ceiling of another height was in the way
 full:     .res 48       ; FULL or ROOFED
 fflat:    .res 48       ; palette of a floor, and TWIN if it is water
 lxp:      .res 24       ; scale at each gridline, by direction

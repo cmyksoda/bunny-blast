@@ -5,6 +5,8 @@
 
 STEPS_BANK = $80 | B_STEPS      ; what $8000 shows unless something else is being looked up
 LOGS_BANK  = $80 | B_LOGS
+P_M        = 32                 ; places of a view angle's tables in their page, beside the baker's
+P_LU       = 192
 STRIPS_BANK = 84
 DRAW_BANK  = 83                 ; the same for $C000
 SOLID      = 48                 ; first solid sector id
@@ -86,12 +88,20 @@ render_frame:
     lda theta
     and #31
     ora #$80
-    ldx #14
-@thp:
-    sta p_oct+1,x
-    dex
-    dex
-    bpl @thp
+    sta p_oct+1
+    sta p_m+1
+    sta p_lx+1
+    sta p_ly+1
+    sta p_lu+1
+    sta p_lv+1
+    sta col_oct+2
+    sta col_m+2
+    sta col_lx+2
+    sta col_ly+2
+    sta col_kx+2
+    sta col_ky+2
+    sta col_lu+2
+    sta col_lv+2
 
     CODEBANK STRIPS_BANK
     jsr gridlines
@@ -135,6 +145,11 @@ render_frame:
     sta leanlo+1
     lda wdp+1
     sta leanhi+1
+    ldx home
+    lda full,x
+    eor #FULL
+    and #FULL
+    sta mixhome
     ldx #5
     lda posed
     beq @moved
@@ -787,6 +802,8 @@ floor_axes:
 .segment "CODE"
 ; ---------------------------------------------------------------- one column
 
+.segment "RAYCODE"
+; Here because its tables' pages are filled in for every picture.
 column:
     lda thbank
     sta $5114
@@ -794,21 +811,29 @@ column:
     tya
     ora #32
     sta colx
-    lda (p_m),y
+col_m:
+    lda $8000 + P_M,y
     sta m
-    lda (p_lx),y
+col_lx:
+    lda $8000 + T_LX,y
     sta lx
-    lda (p_ly),y
+col_ly:
+    lda $8000 + T_LX + 32,y
     sta ly
-    lda (p_kx),y
+col_kx:
+    lda $8000 + T_KX,y
     sta kx
-    lda (p_ky),y
+col_ky:
+    lda $8000 + T_KX + 32,y
     sta ky
-    lda (p_lu),y
+col_lu:
+    lda $8000 + P_LU,y
     sta lu
-    lda (p_lv),y
+col_lv:
+    lda $8000 + P_LU + 32,y
     sta lv
-    lda (p_oct),y
+col_oct:
+    lda $8000,y
     cmp octv
     beq :+                      ; most columns look the same way as the one before
     jsr new_octant
@@ -831,12 +856,10 @@ column:
     sta tend
     sta colnew,y
     sta colceil,y
-    ldx home
-    lda full,x
-    eor #FULL
-    and #FULL
+    lda mixhome
     sta mixed
     jmp (raycode)
+.segment "CODE"
 
 ; A = the ray's octant and which way it goes along the floor's v. Keeps Y.
 new_octant:
@@ -874,10 +897,10 @@ fmins:
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
 
-; Ray stepping. A holds the minor-axis fraction, Y the place in the map window. Lives in
-; WRAM because the map reads are patched every frame.
+; Ray stepping. A holds what is left of the cell across the ray's main axis, Y the place in the map
+; window. Lives in WRAM because the map reads are patched every frame.
 .macro OCTANT name, ymaj, negx, negy
-    .local ent, lp, mj, mc, mc2, hs, beyond, done, majneg, minneg
+    .local ent, lp, mj, mc, mc2, beyond, done, majneg, minneg
     .if ymaj
     majneg = negy
     minneg = negx
@@ -911,34 +934,32 @@ name:
     eor #$FF
     sta fmaj
     ldy #majneg*23 + minneg*216
-    lda $5206
-    clc
     .if ymaj
         .if negx
-        adc fxm
+        lda fxp
         .else
-        adc fxp
+        lda fxm
         .endif
     .else
         .if negy
-        adc fym
+        lda fyp
         .else
-        adc fyp
+        lda fym
         .endif
     .endif
+    sec
+    sbc $5206
     ldx homec
-    bmi hs
-    jmp ent
-hs: sty my
+    bpl ent
+    sty my
     jsr home_ray
     bvc :+
     rts
 :   ldy #majneg*23 + minneg*216
     jmp ent
-lp: clc
-    adc m
+lp: sbc m                       ; carry is set
 ent:
-    bcs mc
+    bcc mc
 mj:
     .if majneg
     dey
@@ -953,8 +974,6 @@ mj:
     sta acc
     stx new
     sty my
-    eor uflip
-    sta uu
     ldx mod24,y
     .if ymaj
         FACE y, majneg, 0
@@ -965,15 +984,16 @@ mj:
     bcs done
     ldy my
     lda acc
-    jmp lp
-
-mc: sta acc                     ; crossed a minor gridline on the way
+    sec
+    sbc m
+    bcs mj
+mc: sta acc                     ; crossed a minor gridline on the way; carry is clear
     tya
     .if minneg
-    sbc #24
+    sbc #23
     bcc beyond
     .else
-    adc #23
+    adc #24
     bcs beyond
     .endif
     tay
@@ -1073,11 +1093,13 @@ cut_cell:
     lda umode
     beq :+
     lda acc
+    eor #$FF
     sec
     sbc m
     dex
     bne :++
 :   lda acc
+    eor #$FF
 :   sta near
     stx near+1
     CODEBANK 91
@@ -1103,12 +1125,14 @@ cut_line:
 to_event:
     jmp event
 
-; A ray that starts in a cut cell. A and carry = where it is across when it leaves; both are kept.
+; A ray that starts in a cut cell. A and carry = what is left across when it leaves; both are kept.
 ; Overflow set: column finished.
 home_ray:
+    eor #$FF
     sta acc
     lda #0
     rol
+    eor #1
     pha
     tax
     lda acc
@@ -1127,8 +1151,10 @@ home_ray:
     jsr cut_line
     pla
     bcs @done
+    eor #1
     lsr
     lda acc
+    eor #$FF
     clv
     rts
 @done:
@@ -1506,7 +1532,8 @@ far:
 done:
 .endmacro
 
-.segment "DRAW"
+; Only the tables they use have to be in the drawing bank.
+.segment "CODE"
 
 ; The same for the line at `boty` with rise Y and set X, however near. Carry must be clear.
 near_bot:
@@ -1709,6 +1736,8 @@ edge_rows:
     rts
 
 ; ---------------------------------------------------------------- crossings
+
+.segment "DRAW"
 
 ; Where some crossings go on
 at_solid:
@@ -2156,10 +2185,11 @@ ceil_met:
 ; `uu` = where along the face this column is
 .macro FIND_U
     lda umode
-    lsr
-    bcc :+                      ; else acc / m, for the faces across the ray's lesser axis
-    ldy m
+    beq :+
+    bmi :++                     ; known, for a slanted one
+    ldy m                       ; how far across / m, for the faces across the ray's lesser axis
     lda acc
+    eor #$FF
     sta $5205
     lda invl,y
     sta $5206
@@ -2168,6 +2198,11 @@ ceil_met:
     stx $5206
     clc
     adc $5205
+    eor uflip
+    sta uu
+    jmp :++
+:   lda acc
+    eor #$FF
     eor uflip
     sta uu
 :
