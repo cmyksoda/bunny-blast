@@ -195,7 +195,8 @@ fid:      .res 64       ; same number: same floor, no boundary between them
 cid:      .res 64
 lf:       .res 48       ; log height of the eye above each floor, 0 = not below the eye
 lc:       .res 48
-lines:    .res 4        ; where they are
+lines:    .res 5        ; where they are
+counting: .res 1        ; nonzero: the MMC5 went on counting lines while the screen was off
 leanlo:   .res 2        ; `wdp` of walls along the map's axes
 leanhi:   .res 2
 rushed:   .res 1        ; 1: there isn't time for a ray in every odd column

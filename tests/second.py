@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Plays the ROM in a second emulator (any libretro NES core) with scripted buttons, films it with sound.
 second.py CORE.so out.mp4 "90 -" "10 start" "120 up" "60 - 12.5 9.5 192 grumpy=1 xhi+3=11" ...
-Steps are play.py's; name+N reaches into a list."""
+Steps are play.py's; name+N reaches into a list. Counts video frames that show a picture in another way
+than the frame before did: a split on the wrong line, for example."""
 
 import ctypes as C, os, re, subprocess, sys, wave
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-rom = f"{root}/project-data/build/longshot.nes"
+build = os.environ.get("OUT") or f"{root}/project-data/build"
+rom = f"{build}/longshot.nes"
 sym = {
     m[2]: int(m[1], 16)
-    for m in re.finditer(
-        r"al (\w+) \.(\w+)", open(f"{root}/project-data/build/longshot.lbl").read()
-    )
+    for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
 core, out, script = (
     C.CDLL(os.path.abspath(sys.argv[1])),
@@ -103,6 +103,7 @@ def poke(name, value):
 
 
 enc = None
+before, torn, pictures = (None, b""), 0, 0
 for frames, keys, *rest in script:
     at = [float(r) for r in rest if "=" not in r]
     if at:
@@ -117,6 +118,10 @@ for frames, keys, *rest in script:
     for _ in range(int(frames)):
         core.retro_run()
         pic, w, h = frame
+        now = core.retro_get_memory_data(SYSTEM_RAM)[sym["lastup"]], pic
+        torn += now[0] == before[0] and now[1] != before[1]
+        pictures += now[0] != before[0]
+        before = now
         if enc is None and pic:
             enc = subprocess.Popen(
                 [
@@ -180,3 +185,4 @@ os.remove(out + ".silent.mp4")
 print(
     f"{w}x{h} at {fps:.2f} frames a second, {len(sound) // 2 / rate:.1f} s of sound at {rate:.0f} Hz"
 )
+print(f"{pictures} pictures, and {torn} video frames that don't look like the one before")

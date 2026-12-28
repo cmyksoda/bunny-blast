@@ -30,7 +30,7 @@ sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
-names = "px py theta hearts over frame_begin late_column irq_upload vcount posed kind xlo xhi ylo yhi state".split()
+names = "px py theta hearts over frame_begin late_column irq_upload vcount posed kind xlo xhi ylo yhi state close nfound".split()
 
 
 def ahead(x, y, t):
@@ -63,6 +63,12 @@ on("frame_begin", function()
     emu.write(SYM.xlo + k, at[1] & 255, mem) emu.write(SYM.xhi + k, at[1] >> 8, mem)
     emu.write(SYM.ylo + k, at[2] & 255, mem) emu.write(SYM.yhi + k, at[2] >> 8, mem)
   end
+  -- The game takes a second to find out who is near, and nobody jumps around like this in play.
+  for k = 0, 19 do
+    local function off(hi, at) return math.abs(emu.read(SYM[hi] + k, mem) - (at >> 8)) end
+    local near = emu.read(SYM.kind + k, mem) > 0 and off("xhi", p[1]) <= 9 and off("yhi", p[2]) <= 9
+    emu.write(SYM.close + k, near and 1 or 0, mem)
+  end
   emu.write(SYM.hearts, 50, mem) emu.write(SYM.over, 0, mem)
   before, copies = copies, 0
 end)
@@ -70,7 +76,7 @@ on("irq_upload", function()
   if n < 100 then return end
   pic = pic + 1
   -- Three pictures a spot: arrive, settle, measure. Drawing of the next one may have begun.
-  if pic == 3 then print("W " .. i .. " " .. n - last .. " " .. math.max(copies, before)) i, pic = i + 1, 0 end
+  if pic == 3 then print("W " .. i .. " " .. n - last .. " " .. math.max(copies, before) .. " " .. emu.read(SYM.nfound, mem)) i, pic = i + 1, 0 end
   last = n
 end)
 """
@@ -97,18 +103,20 @@ def play(job):
         timeout=3100,
     )
     lines = [l.split() for l in run.stdout.splitlines() if l.startswith("W ")]
-    return [(mine[int(a) - 1], int(b), int(c)) for _, a, b, c in lines]
+    return [(mine[int(a) - 1], int(b), int(c), int(d)) for _, a, b, c, d in lines]
 
 
 with ThreadPoolExecutor(jobs) as pool:
     got = sorted(sum(pool.map(play, range(jobs)), []))
 worst, pace = {}, {}
-for i, f, c in got:
+for i, f, c, _ in got:
     k = poses[i][0] >> 8, poses[i][1] >> 8
     worst[k] = max(worst.get(k, 0), c)
     pace[f] = pace.get(f, 0) + 1
 for y in range(24):
     print("".join(f"{worst[x, y]:4.0f}" if (x, y) in worst else "   ." for x in range(24)))
+found = [g[3] for g in got]
+print("things in view:", ", ".join(f"{k}: {found.count(k)}" for k in sorted(set(found))))
 c = sorted(g[2] for g in got)
 print(
     f"{len(got)} of {len(poses)} views played. Video frames per picture:",
@@ -127,6 +135,6 @@ if some:
         f"mean {sum(some) / len(some):.1f}, most {some[-1]}"
     )
 slow = [g for g in got if g[1] > 3]
-for i, f, n in slow[:8]:
+for i, f, n, _ in slow[:8]:
     print("  slow: %.2f %.2f %d took %d" % (poses[i][0] / 256, poses[i][1] / 256, poses[i][2], f))
 sys.exit(bool(slow) or len(got) < len(poses))

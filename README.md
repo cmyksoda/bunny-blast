@@ -30,11 +30,12 @@ Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hear
 
 ## Limits
 
-- With four imps right in front of you, 36 of 4,000 test views had copied columns, typically 4 of the 28 and at most 11, and one took four video frames instead of three. Without imps, all 4,000 were drawn in full and on time.
+- All 8,000 ordinary test views were drawn in full and on time. With four imps right in front of you, all 4,000 were on time, but 36 had copied columns, typically 4 of the 28 and at most 10.
+- The slowest spot is the passage by the pool. With four imps there, 17 of 325 test views took four video frames instead of three.
 - Walls farther than 6.5 cells away have no pictures, because the haze would only turn them into speckles.
 - The table of walls is made for one eye height in rooms 96 units high. Views from the step, or into rooms at another height, take longer to draw.
 - This is a ray caster over a grid, and Doom's own engine is a BSP renderer. Doom's walls can have any length and angle. Here a cell holds one slanted line at most, the lines bend only at the edges of cells, and a level can only have a few different slopes.
-- It has run in Mesen, FCEUmm, and TetaNES, and never on a real NES. Given the same buttons, TetaNES and Mesen drew 178 of 179 pictures exactly alike.
+- It has run in Mesen, FCEUmm, Nestopia, and TetaNES, and never on a real NES. Given the same buttons, TetaNES and Mesen drew 178 of 179 pictures exactly alike.
 - TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
 
 ## Building
@@ -72,7 +73,7 @@ The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`.
 - `tests/tour.py` walks from the start to every imp and pickup and back again.
 - `tests/sweep.py` plays from every open cell in 16 directions, in four emulators at once, and counts video frames per picture. `sweep.py 8` uses 8 directions, and `sweep.py 8 crowd` puts four imps in front of you.
 - `tests/agree.py` plays the same buttons in Mesen and in the play page's emulator and compares the pictures. It needs `node`.
-- `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound.
+- `tests/play.py` plays a script of button presses and films it. `tests/second.py CORE.so` does the same in a libretro core, with sound, and counts frames that show a picture in another way than the frame before.
 
 ## Credits
 

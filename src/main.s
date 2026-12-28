@@ -158,11 +158,14 @@ start_over:
     ldx #2
     stx shift
     jsr set_lines
+    lda #VIEW_END
+    sta lines+4
     lda #VIEW_TOP
     sta $5203
     lda #0
     sta irqstep
     sta topwin
+    sta counting
     bit $2002
 :   bit $2002
     bpl :-
@@ -229,7 +232,14 @@ nmi:
     sta $5203
     inc vcount
     inc ticks
-    lda $2002
+    lda counting
+    beq :+
+    lda #0
+    sta counting
+    jsr set_lines
+    lda #VIEW_END
+    sta lines+4
+:   lda $2002
     and #$20
     beq @calm
     ; Too many sprites on some line, so start the list elsewhere: parts flicker, none vanish.
@@ -333,7 +343,7 @@ irq_below:
     lda #<((TOP_ROW + 20) * 32)
     sta $2006
     inc irqstep
-    lda #VIEW_END
+    lda lines+4
     sta $5203
     pla
     tax
@@ -427,11 +437,12 @@ irq_upload:
     sta $2003
     lda #>OAM
     sta $4014
-    inc vcount
-    lda vcount
-    sta lastup
+    lda $5204
+    and #$40                    ; still in a picture, with the screen off?
+    sta counting
+    bit counting                ; the split below counts on these cycles as well
+    nop
     lda #0
-    sta ticks
     sta $5130
     sta $2005
     sta $2005
@@ -443,6 +454,25 @@ irq_upload:
 picture_on:
     sta $2001
     jsr upload_ex
+    inc vcount
+    lda vcount
+    sta lastup
+    lda #0
+    sta ticks
+    ; The MMC5 starts over when the screen comes back, but FCEUmm's goes on from where it stopped.
+    lda counting
+    beq @fresh
+    ldx #4
+@later:
+    lda lines,x
+    clc
+    adc #VIEW_END+1
+    sta lines,x
+    dex
+    bpl @later
+    lda lines
+    sta $5203
+@fresh:
     bit $2002
     lda #PPUCTRL_ON
     sta $2000
