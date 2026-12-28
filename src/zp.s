@@ -152,7 +152,8 @@ p_lx:     .res 2
 p_ly:     .res 2
 mixed:    .res 1        ; nonzero: a floor or ceiling of another height was in the way
 mixhome:  .res 1        ; and what it is before any was
-          .res 2
+lowest:   .res 1        ; toprow, or the first row below the horizon if that is lower
+          .res 1
 p_lu:     .res 2
 p_lv:     .res 2
 ; frame hand-off

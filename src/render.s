@@ -874,6 +874,8 @@ col_oct:
     sta exact,y
     lda #ROW0
     sta toprow
+    lda #ROWMID
+    sta lowest
     lda #NOLINE
     sta blo
     lda #0
@@ -904,20 +906,7 @@ new_octant:
     sta raycode
     lda octants+1,x
     sta raycode+1
-    lda majbacks,x
-    sta majback
-    lda majbacks+1,x
-    sta minback
-    lda fmins,x
-    tax
-    lda 0,x
-    sta fmin
     rts
-
-majbacks:                       ; does the ray go backward on its main axis, and on the other one
-    .byte 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1
-fmins:
-    .byte fyp, 0, fyp, 0, fym, 0, fym, 0, fxp, 0, fxm, 0, fxp, 0, fxm, 0
 
 octants:
     .word oct0, oct1, oct2, oct3, oct4, oct5, oct6, oct7
@@ -1364,13 +1353,10 @@ FLOOR  = 0                      ; the first set, before the baker's others
 
 ; The waiting line meets what is drawn next, whose palette is PAL. X = the row after its last one then.
 .macro MEET_BOT pal
-    .local slow, inside, row, near_side, put, met
+    .local inside, row, near_side, put, met
     ldx blo
-    cpx #ROWMID
-    bcc slow
-    cpx toprow
+    cpx lowest
     bcs inside
-slow:
     .if .not .xmatch(pal, spal)
     lda pal
     sta spal
@@ -1463,8 +1449,9 @@ met:
 .endmacro
 
 ; A = height of a floor line of KIND: sets it up to wait, with `spal` below it. X = the row after its
-; last one. UP and DOWN: how much further such lines reach when they are far away.
-.macro BOT_LINE kind, up, down
+; last one. UP and DOWN: how much further such lines reach when they are far away. Goes to HIDDEN
+; if no open row is left below it for sure.
+.macro BOT_LINE kind, up, down, hidden
     .local far, done
     sta boty
     lsr
@@ -1506,6 +1493,12 @@ far:
     lda boty
     adc riseat,y
     sta bplace
+    .ifnblank hidden
+    ldx blo
+    inx
+    cpx botend
+    bcs hidden
+    .endif
     clc
     lda boty
     adc lastadd,y
@@ -1686,6 +1679,7 @@ meet_top_slow:
     cpx lim
     bcs :-
     sta toprow
+    sta lowest
     lda topy
     sta ey
     lda tplace
@@ -1925,17 +1919,18 @@ step_line:                          ; carry is set
     sta spal
     MEET_BOT spal
     lda stepy
-    BOT_LINE NOSING, 0, 2
+    BOT_LINE NOSING, 0, 2, step_done
     cpx toprow
     bcs :+
     ldx toprow
 :   cpx botend
-    bcs :+
+    bcs step_done
     lda botend
     sta rend
     stx botend
     jsr side_rows
-:   jmp floor_done
+step_done:
+    jmp floor_done
 
 ceiling_line:
     lda lc,x
@@ -1988,7 +1983,10 @@ ceiling_line:
     cpx rend
     bcs @done
     sta toprow
-    jsr side_rows
+    cmp #ROWMID
+    bcc :+
+    sta lowest
+:   jsr side_rows
 @done:
     ldy new
     jmp ceil_done
@@ -2516,8 +2514,7 @@ open_wall:
     ; Unless it was hit in the next cell, there could be a gap between them.
     lda my
     tax
-    sec
-    sbc wcell
+    sbc wcell                   ; carry is set
     stx wcell
     cmp #1
     beq @close
@@ -2529,6 +2526,15 @@ open_wall:
     beq @close
     bne @same
 @other:
+    ldx octn                    ; what `between` needs to know about the rays here
+    lda majbacks,x
+    sta majback
+    lda majbacks+1,x
+    sta minback
+    lda fmins,x
+    tax
+    lda 0,x
+    sta fmin
     lda s
     sec
     sbc la                      ; log of the wall's distance
@@ -2582,6 +2588,11 @@ open_wall:
     lda gradeof,y
     sta wgrade
 :   jmp exact_wall
+
+majbacks:                       ; does the ray go backward on its main axis, and on the other one
+    .byte 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1
+fmins:
+    .byte fyp, 0, fyp, 0, fym, 0, fym, 0, fxp, 0, fxm, 0, fxp, 0, fxm, 0
 
 DRAPED = $20                    ; in `wfull`: satin, which isn't in the tables
 

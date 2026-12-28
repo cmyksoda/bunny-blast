@@ -294,6 +294,7 @@ strip_lines:
     pha
     lda lim
     sta toprow
+    sta lowest
     ldy cur
     lda lf,y
     sta lh
