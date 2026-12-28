@@ -30,7 +30,8 @@ end
 on("nmi", function() enter = now() end)
 on("irq", function() enter = now() end)
 local function leave() if enter then intr = intr + now() - enter + 13 enter = nil end end
-on("nmi_end", leave) on("split_end", leave) on("wait_end", leave) on("upload_end", leave)
+on("nmi_end", leave) on("top_end", leave) on("split_end", leave)
+on("below_end", leave) on("wait_end", leave) on("upload_end", leave)
 on("frame_done", function()
   if not t0 then return end
   local total = now() - t0

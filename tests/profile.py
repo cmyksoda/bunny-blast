@@ -21,7 +21,7 @@ lua = (
     "SYM={"
     + ",".join(
         f"{n}={sym[n]}"
-        for n in "px py theta eye frame_begin frame_done nmi irq frozen start_over nmi_end split_end wait_end upload_end cbank".split()
+        for n in "px py theta eye frame_begin frame_done nmi irq frozen start_over nmi_end top_end split_end below_end wait_end upload_end cbank".split()
     )
     + "}\n"
 )
@@ -47,7 +47,8 @@ emu.addMemoryCallback(function(a)
     on, last, pc0 = true, now(), a
   elseif a == SYM.nmi or a == SYM.irq then
     inside = true
-  elseif a == SYM.nmi_end or a == SYM.split_end or a == SYM.wait_end or a == SYM.upload_end then
+  elseif a == SYM.nmi_end or a == SYM.top_end or a == SYM.split_end or a == SYM.below_end
+      or a == SYM.wait_end or a == SYM.upload_end then
     inside, resume = false, true
   elseif inside then
     return

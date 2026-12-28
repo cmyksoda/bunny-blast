@@ -54,7 +54,7 @@ web/build.sh
 web/pack.py "a sentence about speed" "a sentence about copied columns"
 ```
 
-The side-by-side video is made in code too. `trailer/record.js` plays the game by pressing buttons and films it, and `trailer/compare.py` puts the video together with one you give it. They need `node`, `ffmpeg`, Pillow, and NumPy. Version 1's trailer came from `trailer/make.py`, with the clips and the level of the 1.0.0 tag.
+The side-by-side video is made in code too. `trailer/record.js` plays the game by pressing buttons and films it, and `trailer/compare.py` puts the video together with one you give it. They need `node`, `ffmpeg`, Pillow, and NumPy. The trailer for version 1 is made by the code of its own tag.
 
 ```sh
 node trailer/record.js CLIPS

@@ -30,7 +30,7 @@ sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
-names = "px py theta eye frame_begin frame_done frozen start_over nmi irq nmi_end split_end wait_end upload_end".split()
+names = "px py theta eye frame_begin frame_done frozen start_over nmi irq nmi_end top_end split_end below_end wait_end upload_end".split()
 lua = (
     "SYM={"
     + ",".join(f"{n}={sym[n]}" for n in names)

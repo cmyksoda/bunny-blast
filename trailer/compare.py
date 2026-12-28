@@ -2,20 +2,17 @@
 compare.py CLIPS-FOLDER FONTS-FOLDER OUT.mp4 HIS-VIDEO [frame ...]
 With frame numbers, saves those as pictures next to OUT.mp4 instead."""
 
-import math, os, subprocess, sys
-
-theirs, wanted = sys.argv[4], [int(n) for n in sys.argv[5:]]
-del sys.argv[4:]  # the trailer reads the rest
+import math, subprocess, sys
 import numpy as np
 from PIL import Image
-import make
-from make import BERRY, END, FPS, H, HAZE, PAPER, PINK, SECTION, TITLE, W, WIPE, ease, font, text
+import scenes
 from pixels import Sprite
+from scenes import BERRY, END, FPS, HAZE, PAPER, PINK, SECTION, TITLE, ease, font, text
 from sticker import sticker
 
+theirs = sys.argv[4]
 PATTERNS = 3  # of the song, as long as his video
 LENGTH = SECTION * PATTERNS
-TOTAL = TITLE + LENGTH + END
 ZOOM = 3
 OURS = (1440 - 128 * ZOOM, 30 * ZOOM)
 HIS = (480 - 360, 105, 720, 639)  # his pixels as big as ours
@@ -42,7 +39,7 @@ CARDS = [
 CARD = LENGTH // len(CARDS)
 CARD_AT = (232, 836, 1456, 216)
 
-make.TAGLINE = text(["Side by side with Gemasoft’s video"], font("MochiyPopOne", 58), BERRY, 90)
+scenes.TAGLINE = text(["Side by side with Gemasoft’s video"], font("MochiyPopOne", 58), BERRY, 90)
 NAMES = [
     text([n], font("MPLUSRounded1cwght800", 46), BERRY, 64) for n in ("Gemasoft", "BUNNY BLAST v2")
 ]
@@ -63,9 +60,9 @@ def title(f):
     """The trailer's title, but a sticker lands on it and knocks the logo a little"""
     t = f - SLAP
     if t < -FALL:
-        return make.title(f)
+        return scenes.title(f)
     jolt = round(5 * math.exp(-t / 5) * math.cos(t * 1.5)) if t >= 0 else 0
-    px = make.title(f, jolt)
+    px = scenes.title(f, jolt)
     before = px[::5, ::5]
     after = before.copy()
     x, y = SPOT
@@ -78,12 +75,12 @@ def title(f):
             for angle, speed, color in BITS:
                 r = 30 + 34 * speed * ease(t / 26)
                 at = x + 1.25 * r * math.cos(angle), y + r * math.sin(angle) + t * t / 60
-                make.paste(after, make.heart_art(color), round(at[0]) - 3, round(at[1]) - 3)
+                scenes.paste(after, scenes.heart_art(color), round(at[0]) - 3, round(at[1]) - 3)
         give = math.exp(-t / 5) * math.cos(t * 0.9)
         sticker(after, x, y + jolt, 1 + 0.16 * give, 1 - 0.2 * give)
     # the words are finer than the sticker's pixels, so only what it covers is replaced
-    new = make.grow((after != before).any(2), 5)
-    px[new] = make.grow(after, 5)[new]
+    new = scenes.grow((after != before).any(2), 5)
+    px[new] = scenes.grow(after, 5)[new]
     return px
 
 
@@ -109,7 +106,7 @@ def card(n):
     name, words = CARDS[n]
     body = font("MPLUSRounded1cwght500", 40)
     im.alpha_composite(text([name], font("MochiyPopOne", 48), BERRY, 66), (48, 18))
-    im.alpha_composite(text(make.wrap(words, body, im.width - 100), body, BERRY, 56), (50, 88))
+    im.alpha_composite(text(scenes.wrap(words, body, im.width - 100), body, BERRY, 56), (50, 88))
     return im
 
 
@@ -118,9 +115,9 @@ DECK = [card(n) for n in range(len(CARDS))]
 
 def room():
     px = np.empty((360, 640, 3), np.uint8)
-    px[:] = make.rgb(HAZE)
-    make.cloth(px, 30 + 196)  # it goes on where the game's own ends
-    return make.grow(px, ZOOM)
+    px[:] = scenes.rgb(HAZE)
+    scenes.cloth(px, 30 + 196)  # it goes on where the game's own ends
+    return scenes.grow(px, ZOOM)
 
 
 ROOM = room()
@@ -150,28 +147,26 @@ FLIP = 9
 
 def side_by_side(t):
     if not films:
-        films.extend((make.Film("walk"), Video()))
+        films.extend((scenes.Film("walk"), Video()))
     ours, his = films
     px = ROOM.copy()
     x, y, w, h = HIS
     px[y - 9 : y + h + 9, x - 9 : x + w + 9] = 255
     px[y : y + h, x : x + w] = his.frame(t)
     x, y = OURS
-    px[y : y + 240 * ZOOM, x : x + 256 * ZOOM] = make.grow(ours.frame(t), ZOOM)
+    px[y : y + 240 * ZOOM, x : x + 256 * ZOOM] = scenes.grow(ours.frame(t), ZOOM)
     for name, middle in zip(NAMES, (480, 1440)):
-        make.blend(px, name, middle - name.width // 2, 18)
+        scenes.blend(px, name, middle - name.width // 2, 18)
     # the card turns over to the next one
     n, k = divmod(t, CARD)
-    turn = (
-        min(k, CARD - 1 - k if n + 1 < len(CARDS) else FLIP, FLIP) / FLIP
-        if n or k >= CARD - FLIP
-        else 1
-    )
+    since = k if n else FLIP
+    until = CARD - 1 - k if n + 1 < len(CARDS) else FLIP
+    turn = min(since, until, FLIP) / FLIP
     face, tall = DECK[n], CARD_AT[3]
     if turn < 1:
         tall = max(8, round(tall * math.sin(turn * math.pi / 2) / 4) * 4)
         face = face.resize((face.width, tall), Image.BILINEAR)
-    make.blend(px, face, CARD_AT[0], CARD_AT[1] + (CARD_AT[3] - tall) // 2)
+    scenes.blend(px, face, CARD_AT[0], CARD_AT[1] + (CARD_AT[3] - tall) // 2)
     return px
 
 
@@ -183,31 +178,16 @@ def scene(n):
         return title(n)
     if n < TITLE + LENGTH:
         return side_by_side(n - TITLE)
-    return make.ending(n - TITLE - LENGTH)
+    return scenes.ending(n - TITLE - LENGTH)
 
 
 def frame(n):
-    px = scene(n)
-    for cut in (TITLE, TITLE + LENGTH):
-        d = n - cut
-        if -WIPE <= d < WIPE:
-            k = (-d if d < 0 else d + 1) / WIPE
-            hole, rim = make.heart_masks(k * k)
-            px = px * hole + 255 * (rim - hole) + make.rgb(PINK) * (1 - rim)
-            px = (px + 0.5).astype(np.uint8)
-    left = (TOTAL - 1 - n) / 24
-    if left < 1:
-        px = (px * left + make.rgb(HAZE) * (1 - left)).astype(np.uint8)
-    return px
+    px = scenes.wipe(scene(n), n, (TITLE, TITLE + LENGTH))
+    return scenes.fade(px, TITLE + LENGTH + END - 1 - n)
 
 
-if __name__ == "__main__":
-    out = make.out
-    if wanted:
-        for n in wanted:
-            Image.fromarray(frame(n)).save(f"{out}-{n:04d}.png")
-        raise SystemExit
-    # the trailer's encoder and sound, with these scenes
-    make.frame, make.TOTAL, make.MAIN = frame, TOTAL, LENGTH
-    make.CLIPS, make.EXTRA = [("walk", TITLE, LENGTH)], [(slap, SLAP)]
-    make.build()
+wanted = [int(n) for n in sys.argv[5:]]
+for n in wanted:
+    Image.fromarray(frame(n)).save(f"{scenes.out}-{n:04d}.png")
+if not wanted:
+    scenes.build(frame, LENGTH, [("walk", TITLE, LENGTH)], [(slap, SLAP)])
