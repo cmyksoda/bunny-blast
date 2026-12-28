@@ -9,6 +9,7 @@ BTN_LEFT   = $02
 BTN_RIGHT  = $01
 
 EYE_HEIGHT = STRIP_EYE
+GRAVITY    = 5
 STEP_UP    = 24                 ; tallest step that can be walked
 HEADROOM   = 50
 REACH      = 40                 ; how much higher or lower others can be and still touch the player
@@ -92,6 +93,7 @@ dstate:   .res 48               ; doors: 0 shut, 1 lifting, 2 open, 3 lowering
 dtimer:   .res 48
 pfloor:   .res 1                ; floor the player stands on
 eyebase:  .res 1                ; eye before the bob
+falling:  .res 1                ; how far it falls with every picture
 bobt:     .res 1
 hearts:   .res 1
 stars:    .res 1
@@ -409,6 +411,7 @@ new_game:
     bpl @thing
     lda #0
     sta round
+    sta falling
     jsr floor_here
     lda fh,y
     sta pfloor
@@ -1046,9 +1049,21 @@ stand:
     lda #7
     bne @move
 @fall:
-    cmp #<-9
-    bcs @move
-    lda #<-9
+    sta t0
+    lda falling
+    clc
+    adc #GRAVITY
+    sta falling
+    adc t0
+    bcs @land                   ; not as far as that
+    lda falling
+    eor #$FF
+    adc #1
+    jmp @move
+@land:
+    lda #0
+    sta falling
+    lda t0
 @move:
     clc
     adc eyebase
