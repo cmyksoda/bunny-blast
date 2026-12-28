@@ -240,7 +240,7 @@ fn main() {
                         let (x, y) = (pose.x as f64 + dir.dx * z, pose.y as f64 + dir.dy * z);
                         map.sector_at(x.floor() as i32, y.floor() as i32)
                     };
-                    let z = (1..).find(|z| map.sector(at(*z as f64 / 4.0)).solid).unwrap();
+                    let z = (1..).find(|z| map.sector(at(*z as f64 / 4.0)).shut()).unwrap();
                     let want = geom::s_of_z(z as f64 / 1024.0);
                     // Closer than the game lets anyone get, the tables stop.
                     if want < 180.0 {

@@ -1326,7 +1326,11 @@ event:
     lda rpal,x
     sta spal
     jsr resolve_bot
-    lda stepy
+    lda topy
+    cmp stepy
+    bcc :+
+    jmp @closed
+:   lda stepy
     sta ny
     lda #NOSING*DISTS
     jsr line_below
@@ -1403,6 +1407,15 @@ event:
     lda bpal
     sta spal
     jsr resolve_top
+    jmp @full
+@closed:                        ; it goes up past all that is still open
+    jsr resolve_top
+    lda botend
+    sta rend
+    ldx toprow
+    cpx rend
+    bcs @full
+    jsr side_rows
 @full:                          ; nothing beyond this shows
     ldy col
     lda s

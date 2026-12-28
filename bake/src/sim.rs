@@ -378,6 +378,13 @@ impl Column<'_> {
                 let y = self.project(b.floor, f.s);
                 if y < self.bot_y - THIN {
                     self.resolve_bot(riser);
+                    if y <= self.top_y {
+                        // It goes up past all that is still open.
+                        self.resolve_top(riser);
+                        self.side(f, &b, self.top_row, self.bot_row);
+                        self.top_row = self.bot_row + 1;
+                        return true;
+                    }
                     let e = self.line(NOSING, y.min(159), f, riser);
                     let from = (e.hi + 1).max(self.top_row);
                     self.side(f, &b, from, self.bot_row);
