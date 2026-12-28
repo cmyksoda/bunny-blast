@@ -628,7 +628,7 @@ heights:
     bne @ceiling
 @usual:                         ; water has tiles for this height only
     lda rpat,y
-    asl
+    asl                         ; WATERY
     lda fpal,y
     bcc :+
     ora #TWIN
@@ -1184,8 +1184,8 @@ MIRRORED = $80                  ; the ceiling mirrors the floor
 LINED    = $40                  ; and its last row may show a line
 
 ; Floor rows from X to botend-1 of the floor `lh` below the eye; then X is botend. While nothing else
-; was drawn, a ceiling as far over the eye mirrors them, so both are drawn at once, all but one row: its
-; line may round to another row than this floor's. Shows other banks, so it can't live in the drawing one.
+; was drawn, a ceiling as far over the eye mirrors them, so both are drawn at once, all but one row:
+; its line may round to another row than this floor's. Shows other banks, so it can't live in DRAW.
 floor_rows:
     lda botend
     stx botend
@@ -1341,8 +1341,8 @@ early_flat:
 
 ; ---------------------------------------------------------------- lines across a column
 
-; What is on one side of such a line is known when the ray crosses it. It waits until the other side is,
-; too, with everything its tiles need: floor lines at `boty`, ceiling lines at `topy`.
+; What is on one side of a line is known when the ray crosses it. It waits until the other side is, too,
+; with everything its tiles need: floor lines at `boty`, ceiling lines at `topy`.
 NOLINE = $FF                    ; in `blo`: none waits. In `tend` that is 0
 FLOOR  = 0                      ; the first set, before the baker's others
 
@@ -1537,8 +1537,8 @@ far:
 done:
 .endmacro
 
-; The same for a ceiling line that meets its wall at once, with `spal` above it: A = the row it begins in.
-; It is never far down.
+; The same for a ceiling line that meets its wall at once, with `spal` above it: A = the row it begins
+; in. It is never far down.
 .macro TOP_LINE kind, up, down
     .local far, done
     sta topy
@@ -1830,8 +1830,8 @@ hidden_floor:                   ; the floor's far end is out of sight
 :   clc
     rts
 
-; The ray moves from sector `cur` into the cell or sector `new` at scale `s`, in Y as well, through a face
-; of slope class `kface`, in X as well. Carry set: column finished.
+; The ray moves from sector `cur` into the cell or sector `new` at scale `s`, in Y as well, through a
+; face of slope class `kface`, in X as well. Carry set: column finished.
 event:
     lda steplo,x
     sta kp
@@ -1937,7 +1937,7 @@ step_up:
     tay
     bcc step_near
     lda expf+256,y
-step_line:                          ; carry is set
+step_line:                      ; carry is set
     sta stepy
     adc #THIN-1
     cmp boty
@@ -2346,6 +2346,7 @@ SATIN = 2
 OUTSIDE = $20
 STYLED = $40
 WATERY = $80
+    .assert WATERY = $80, error, "heights looks for it in the carry"
 SMOOTH = 8                      ; steps in scale that two columns of a slant may be apart, 12%
 
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
@@ -2678,7 +2679,6 @@ new_strip:
     lda cpal,x
     eor wtint
     sta wceil
-wall_lean:
     lda wmode
     bmi @slanted
     LEAN_OF_AXIS
