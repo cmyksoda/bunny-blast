@@ -62,7 +62,7 @@ share = (
 <meta property="og:type" content="website">
 <meta property="og:url" content="{address}">
 <meta property="og:image" content="{address}share.png">
-<meta property="og:image:alt" content="The BUNNY BLAST title screen, and a smiling purple imp in a pink café">
+<meta property="og:image:alt" content="The BUNNY BLAST title screen, and a smiling purple imp in a pink castle courtyard">
 <meta name="twitter:card" content="summary_large_image">'''
     if address
     else ""
