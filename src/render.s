@@ -2815,42 +2815,50 @@ new_base:
     sta spal
     lda boty
     jsr rise_at
-    sty t1
-    lda #BASE*DISTS
-    adc wdist
+    lda edist
+    adc #BASE*DISTS
     tax
-    jsr near_bot
-    lda bset
-    ldx #0
-    beq new_reach
+    stx bset
+    lda spal
+    ora lowchr,x
+    sta bpal
+    lda firstadd,y
+    sbc reachup,x               ; carry is clear, and the table has one more for that
+    sta wfirst
+    lda lowpage,x               ; now it is set
+    adc risepage,y
+    sta bline+1
+    lda lastadd,y
+    adc reachdown,x
+    sta wlast
+    lda riseat,y
+    sta wplaces
+    lda #$80
+    sta wseen
+    rts
 new_molding:
     lda topy
     jsr rise_at
-    sty t1
-    lda #MOLDING*DISTS
-    adc wdist
+    lda edist
+    adc #MOLDING*DISTS
     tax
-    jsr near_top
-    lda tset
-    ldx #1
-new_reach:
-    stx t2
-    tax
-    ldy t1
-    clc
+    stx tset
+    lda spal
+    ora highchr,x
+    sta tpal
+    lda highpage,x
+    adc risepage,y
+    sta tline+1
     lda lastadd,y
     adc reachdown,x
-    pha
+    sta wlast+1
     lda firstadd,y
-    sbc reachup,x               ; the table has one more, for this carry
-    ldx t2
-    sta wfirst,x
-    pla
-    sta wlast,x
+    sbc reachup,x
+    sta wfirst+1
     lda riseat,y
-    sta wplaces,x
+    sta wplaces+1
     lda #$80
-    sta wseen,x
+    sta wseen+1
     rts
 
 ; The column to the right of `col`, between two that show the same wall
