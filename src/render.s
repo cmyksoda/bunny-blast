@@ -3010,8 +3010,10 @@ wall_parts:
     lda s
     cmp #S_PLAIN
     bcs :+
-    lda botend                  ; too far away for pictures
+    lda botend                  ; too far away for pictures, so nothing for the columns beside it
     sta rend
+    sta rfrom
+    sta rto
     ldx toprow
     lda tile
     jsr const_rows
