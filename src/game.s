@@ -11,6 +11,7 @@ BTN_RIGHT  = $01
 EYE_HEIGHT = STRIP_EYE
 STEP_UP    = 24                 ; tallest step that can be walked
 HEADROOM   = 50
+REACH      = 40                 ; how much higher or lower others can be and still touch the player
 RADIUS     = 80                 ; how close the camera gets to a wall, 1/256 cells
 WALK       = 48                 ; top speed, 1/256 cells a picture
 NUDGE      = 3                  ; how far a slanted wall pushes back, so sliding never sticks
@@ -1158,6 +1159,10 @@ copy_view:
     lda $8020 + r*256,x
     sta $6020 + r*256,x
     .endrepeat
+    .repeat 6, i
+    lda VEIL + $2000 + i*32,x
+    sta VEIL + i*32,x
+    .endrepeat
     dex
     cpx #COL_FIRST
     bcc :+
@@ -1253,6 +1258,9 @@ think:
     lda rely
     eor rely+1
     bmi @go
+    jsr same_floor
+    bcs @go
+    ldy kind,x
     lda #0
     sta kind,x
     sta close,x
@@ -1353,6 +1361,8 @@ think:
     bne @skip
     lda over
     bne @skip
+    jsr same_floor
+    bcs @skip
     lda #SFX_OUCH
     sta sfxreq
     lda #8
@@ -1403,6 +1413,27 @@ measure:
     bpl :+
     ldx #THINGS-1
 :   rts
+
+; Does thing X stand about as high as the player? Carry set: no. Keeps X.
+same_floor:
+    stx savend
+    lda xlo,x
+    sta atx
+    lda ylo,x
+    sta aty
+    ldy yhi,x
+    lda xhi,x
+    tax
+    jsr sector_in
+    ldx savend
+    lda fh,y
+    sec
+    sbc pfloor
+    bcs :+
+    eor #$FF
+    adc #1
+:   cmp #REACH
+    rts
 
 cap:
     cmp #99
@@ -1864,13 +1895,27 @@ draw_thing:
     lda eye
     sec
     sbc fh,y
-    beq @hidden
-    bcc @hidden
+    bcc @above
+    tay
+    lda logt,y
+    beq @level
+    clc
+    adc sprs
+    LOOKUP expf
+    jmp @stands
+@level:
+    lda #VIEW_LINES / 2
+    bne @stands
+@above:
+    eor #$FF
+    adc #1
     tay
     lda logt,y
     clc
     adc sprs
-    LOOKUP expf
+    LOOKUP expc
+    beq @hidden
+@stands:
     clc
     adc #TOP_ROW * 8
     sec
@@ -1946,8 +1991,26 @@ draw_thing:
     lda sprs
     cmp zbuf+16
     bcc @step
-    stx target
+    ldx #16
+    jsr veil
+    bcs @clear
+    lda imp_rows,y              ; its middle has to show
+    asl
+    asl
+    asl
+    eor #$FF
+    sec
+    adc sprbot
+    sbc #8
+    cmp t0
+    bcc @step
+    cmp t1
+    bcs @step
+@clear:
+    lda savend
+    sta target
 @step:
+    ldx savend
     lda timer,x
     and #4
     beq @walkb
@@ -2079,6 +2142,7 @@ put_sprite:
     SPRITE_PART 2
 @one:
     SPRITE_PART 1
+    jsr trim
     lda sprrow
     asl
     asl
@@ -2097,6 +2161,73 @@ put_sprite:
     beq @full
     jmp @column
 @full:
+    rts
+
+; Takes away what a step or an arch hides of the column of sprites at Y.
+trim:
+    lda sprx
+    clc
+    adc #4
+    lsr
+    lsr
+    lsr
+    tax
+    jsr veil
+    bcs @open
+    ldx #0
+@trim:
+    lda sprys,x
+    cmp t0
+    bcc @behind
+    cmp t1
+    bcc @seen
+@behind:
+    lda #$F8
+    sta OAM,y
+@seen:
+    iny
+    iny
+    iny
+    iny
+    inx
+    cpx sprrow
+    bne @trim
+@open:
+    rts
+
+; What is in front of a thing at scale `sprs` in column X, but not all the way up? Carry clear: a
+; step or an arch, and the thing's tiles show from t0 to t1-1. Keeps Y.
+veil:
+    lda exact,x
+    bne :+
+    dex                         ; borrowed
+:   lda sprs
+    cmp FAR_VEIL,x
+    bcc @far
+    cmp VEIL,x
+    bcs @out
+    lda VEIL_END,x
+    pha
+    lda VEIL_TOP,x
+    jmp @lines
+@far:
+    lda FAR_VEIL+VEIL_END-VEIL,x
+    pha
+    lda FAR_VEIL+VEIL_TOP-VEIL,x
+@lines:
+    clc                         ; a tile that is half hidden goes
+    adc #TOP_ROW*8 - 8
+    sec
+    sbc bobbed
+    sta t0
+    pla
+    clc
+    adc #TOP_ROW*8 - 8
+    sec
+    sbc bobbed
+    sta t1
+    clc
+@out:
     rts
 
 ; ---------------------------------------------------------------- status bar

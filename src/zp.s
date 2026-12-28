@@ -223,3 +223,11 @@ pose:     .res 6        ; camera of the last picture: px to eye
 posed:    .res 1        ; nonzero while nothing else in view has moved since
 nsec:     .res 1
 frames:   .res 2
+
+; For the sprites, by column and in the same bank as the picture: scale of the nearest step or arch,
+; 0 if there is none, and the first and last line that show anything beyond it. Then the same for
+; the farthest one.
+VEIL     = $6240
+VEIL_TOP = VEIL + 32
+VEIL_END = VEIL + 64
+FAR_VEIL = VEIL + 96

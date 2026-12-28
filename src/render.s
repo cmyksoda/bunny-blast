@@ -125,6 +125,11 @@ render_frame:
     stx posed
     inx
     stx colnew+COL_LAST+1       ; nothing to borrow there
+    txa
+    .repeat COL_LAST-COL_FIRST+1, c
+    sta VEIL+COL_FIRST+c
+    sta FAR_VEIL+COL_FIRST+c
+    .endrepeat
     ; Every other column first, and those between two that show the same wall
     lda #COLUMNS_ODD
     sta left
@@ -1132,12 +1137,8 @@ lone_rows:                      ; without the ceiling
     lda topen
     bne @alone
     ldy cur
-    lda lc,y
-    cmp lh
-    bne @alone
-    lda rpat,y
-    and #OUTSIDE
-    bne @alone
+    lda full,y                  ; elsewhere, the two have tiles of their own
+    bpl @alone
     lda cpal,y
     eor spal
     sta cflip
@@ -1374,6 +1375,23 @@ event:
     lda topy
     cmp boty
     bcs @met
+    ldy col                     ; what stands beyond this shows only between these heights
+    lda VEIL,y
+    bne @again
+    lda s
+    sta VEIL,y
+    lda topy
+    sta VEIL_TOP,y
+    lda boty
+    sta VEIL_END,y
+    rts
+@again:
+    lda s
+    sta FAR_VEIL,y
+    lda topy
+    sta FAR_VEIL+VEIL_TOP-VEIL,y
+    lda boty
+    sta FAR_VEIL+VEIL_END-VEIL,y
 @out:
     rts
 @met:                           ; each is what the other's waiting edge was waiting for
