@@ -105,8 +105,13 @@ render_frame:
 
     CODEBANK STRIPS_BANK
     jsr gridlines
-    jsr heights
-    jsr aim_windows
+    lda posed                   ; the eye and all doors are where they were: so is the rest
+    beq :+
+    lda eye
+    cmp pose+5
+    beq :++
+:   jsr heights
+:   jsr aim_windows
     jsr floor_axes
 
     lda theta
@@ -174,16 +179,19 @@ render_frame:
     sta left
     lda #COL_LAST-1
     sta col
-@even:
     lda #$80
     sta again
+@even:
     jsr column
     bit again
     bmi :+
     jsr between
-:   dec col
-    dec col
-    lda col
+    lda #$80
+    sta again
+:   lda col
+    sec
+    sbc #2
+    sta col
     cmp #COL_FIRST
     bcs @even
     ; Then the ones between two different walls, which need rays. Unless there isn't time for all of
@@ -609,51 +617,44 @@ heights:
     lda eye
     sec
     sbc fh,y
-    bcs @seen
+    bcs :+
     lda #0
-@seen:
-    tax
+:   tax
     lda logt,x
     sta lf,y
+    lda fpal,y
+    cpx #STRIP_EYE
+    beq @usual
+    sta fflat,y
+    lda #ROOFED
+    bne @ceiling
+@usual:                         ; water has tiles for this height only
+    lda rpat,y
+    asl
+    lda fpal,y
+    bcc :+
+    ora #TWIN
+:   sta fflat,y
+    lda #FULL | ROOFED
+@ceiling:
+    sta full,y
     lda ch,y
     sec
     sbc eye
-    bcs @seenc
+    bcs :+
     lda #0
-@seenc:
-    tax
+:   tax
     lda logt,x
     sta lc,y
-    ldx #0
+    cpx #STRIP_TALL - STRIP_EYE
+    bne @other
     lda rpat,y
     and #OUTSIDE
-    bne :+
-    lda ch,y
-    sec
-    sbc eye
-    cmp #STRIP_TALL - STRIP_EYE
-    bne :+
-    ldx #ROOFED
-    lda eye
-    sbc fh,y
-    cmp #STRIP_EYE
-    bne :+
-    ldx #FULL | ROOFED
-:   txa
-    sta full,y
-    lda eye                     ; water has tiles for the usual height
-    sec
-    sbc fh,y
-    eor #STRIP_EYE
-    beq :+
+    beq @known
+@other:
     lda #0
-    beq :++
-:   lda rpat,y
-    and #WATERY
-    beq :+
-    lda #TWIN
-:   ora fpal,y
-    sta fflat,y
+    sta full,y
+@known:
     dey
     bpl @next
     rts
@@ -687,30 +688,34 @@ heights:
     sta t1
 .endmacro
 
-.macro PATCH label, back
+; The two reads of an octant look at the same window, BACK cells before t0/t1.
+.macro PATCH octant, back
     lda t0
+    .if back
     sec
     sbc #back
-    sta label+1
+    .endif
+    sta .ident(.concat(octant, "_a"))+1
+    sta .ident(.concat(octant, "_b"))+1
     lda t1
+    .if back
     sbc #0
-    sta label+2
-.endmacro
-
-.macro PATCHES pp, np, pn, nn
-    PATCH pp, 0
-    PATCH np, 23
-    PATCH pn, 216
-    PATCH nn, 239
+    .endif
+    sta .ident(.concat(octant, "_a"))+2
+    sta .ident(.concat(octant, "_b"))+2
 .endmacro
 
 aim_windows:
     AIM px+1, py+1, MAPN
-    PATCHES oct0_a, oct1_a, oct2_a, oct3_a
-    PATCHES oct0_b, oct1_b, oct2_b, oct3_b
+    PATCH "oct0", 0
+    PATCH "oct1", 23
+    PATCH "oct2", 216
+    PATCH "oct3", 239
     AIM py+1, px+1, MAPT
-    PATCHES oct4_a, oct6_a, oct5_a, oct7_a
-    PATCHES oct4_b, oct6_b, oct5_b, oct7_b
+    PATCH "oct4", 0
+    PATCH "oct6", 23
+    PATCH "oct5", 216
+    PATCH "oct7", 239
     ; the sector under the camera
     lda t0
     sta jv
