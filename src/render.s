@@ -2166,6 +2166,41 @@ last_haze:
 no_floor:
     jmp wall_met
 
+; Low byte of `wdp` for a wall along one of the map's axes, and the high one in A
+.macro LEAN_OF_AXIS
+    lda octn                    ; which way the wall runs
+    cmp #8
+    lda #0
+    rol
+    eor wmode
+    tax
+    lda leanlo,x
+    sta wdp
+    lda leanhi,x
+.endmacro
+
+; Ceiling line at a wall, if one shows, or on to NONE. A = its first row.
+.macro CEIL_LINE none
+    ldx cur
+    lda lc,x
+    beq none
+    sta lh
+    clc
+    adc s
+    LOOKUP expc
+    cmp topy
+    beq none
+    bcc none
+    sta ny
+    lda cpal,x
+    sta spal
+    lda tend
+    beq :+
+    jsr resolve_top
+:   lda ny
+    TOP_LINE MOLDING, 0, 2
+.endmacro
+
 ; Floor up to the wall `new` and the wall's base, then the same from above. What is left between toprow
 ; and botend is the wall's.
 wall_floor:
@@ -2198,24 +2233,7 @@ wall_met:
     rts
 
 wall_ceil:
-    ldx cur
-    lda lc,x
-    beq ceil_met
-    sta lh
-    clc
-    adc s
-    LOOKUP expc
-    cmp topy
-    beq ceil_met
-    bcc ceil_met
-    sta ny
-    lda cpal,x
-    sta spal
-    lda tend
-    beq :+
-    jsr resolve_top
-:   lda ny
-    TOP_LINE MOLDING, 0, 2
+    CEIL_LINE ceil_met
 ceil_end:
     jsr ceil_to
 ceil_met:
@@ -2609,15 +2627,7 @@ new_strip:
 wall_lean:
     lda wmode
     bmi @slanted
-    lda octn                    ; which way the wall runs
-    cmp #8
-    lda #0
-    rol
-    eor wmode
-    tax
-    lda leanlo,x
-    sta wdp
-    lda leanhi,x
+    LEAN_OF_AXIS
     sta wdp+1
     rts
 @slanted:
@@ -3073,51 +3083,53 @@ project:
 ; The rest of the column is satin.
 satin_wall:
     lda umode
-    bmi @partly
+    bmi satin_partly
     lda topy
-    bne @partly
+    bne satin_partly
     lda boty
     cmp #160
-    bne @partly
+    bne satin_partly
     ldx cur
     lda full,x
     cmp #ROOFED
-    beq @partly
+    beq satin_partly
     jmp open_wall
-@partly:
-    lda umode
-    sta wmode
-    jsr wall_floor
-    jsr wall_ceil
-    lda toprow
-    cmp botend
-    bcs @done
-    jsr satin_lean
-    jmp satin_rows
-@done:
-    rts
 
 ; `wdp` for satin: how wide a pixel of it is, by column
 satin_lean:
     lda wmode
-    bmi @slanted
-    lda octn                    ; which way the wall runs
-    cmp #8
-    lda #0
-    rol
-    eor wmode
-    tax
-    lda leanlo,x
-    sta wdp
-    lda leanhi,x
-    bne :+
-@slanted:
+    bmi satin_slant
+    LEAN_OF_AXIS
+    ora #$10
+    sta wdp+1
+    rts
+satin_slant:
     lda wturn
     jsr lean_page
     lda wdp+1
-:   ora #$10
+    ora #$10
     sta wdp+1
     rts
+
+satin_partly:
+    lda umode
+    sta wmode
+    jsr wall_floor
+    CEIL_LINE satin_met
+    jsr ceil_to
+satin_met:
+    MEET_TOP wpal
+    lda toprow
+    cmp botend
+    bcc :+
+    rts
+:   lda wmode
+    bpl :+
+    jsr satin_slant
+    jmp satin_rows
+:   LEAN_OF_AXIS
+    ora #$10
+    sta wdp+1
 
 ; Rows toprow to botend-1 show satin. One tile is enough for a whole column. Leaves carry set, and another
 ; bank at $8000.
