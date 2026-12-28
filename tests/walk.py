@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Walks the player across every edge between two kinds of floor, both ways, and along every slanted
-wall, in the running ROM. Shut doors have to open on the way. Fails if a walk gets stuck."""
+wall, in the running ROM. Shut doors have to open on the way. Fails if a walk gets stuck, or if one
+gets up a ledge that is too tall."""
 
 import math, os, re, subprocess, sys
 import level
@@ -40,7 +41,8 @@ for y, row in enumerate(level.rows):
             if not (0 < ex < 24 and 0 < ey < 24) or level.sector(sx, sy) == level.sector(ex, ey):
                 continue
             if roomy(sx, sy) and roomy(ex, ey):
-                walks.append((sx, sy, a, 1.0))
+                tall = level.floor(ex, ey) - level.floor(sx, sy) > 24
+                walks.append((sx, sy, a, 0.0 if tall else 1.0))
 crossings = len(walks)
 
 # Slanted walls, walked into at an angle: the player has to slide along
@@ -104,7 +106,7 @@ for i, (x, y, angle, far) in enumerate(walks):
     else:
         got = max(math.hypot(px - x, py - y) for px, py in steps)
     inside = [p for p in steps if level.sector(*p) in level.solid]
-    if got < far - 0.01 or inside:
+    if got < far - 0.01 or inside or far == 0 and got > 0.5:
         bad += 1
         kind = "crossing" if i < crossings else "slide"
         end = "%.2f,%.2f" % steps[-1]
@@ -113,6 +115,7 @@ for i, (x, y, angle, far) in enumerate(walks):
             "IN A WALL" * bool(inside),
         )
 print(
-    f"{len(walks) - bad} of {len(walks)} walks fine: {crossings} crossings, {len(walks) - crossings} slides"
+    f"{len(walks) - bad} of {len(walks)} walks fine: {crossings} crossings, "
+    f"{sum(w[3] == 0 for w in walks)} of them up a ledge, {len(walks) - crossings} slides"
 )
 sys.exit(bool(bad))
