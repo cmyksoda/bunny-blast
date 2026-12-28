@@ -87,7 +87,7 @@ render_frame:
     ; column data for this view angle
     lda theta
     and #31
-    ora #$80
+    ora #$A0
     sta p_oct+1
     sta p_m+1
     sta p_lx+1
@@ -105,6 +105,8 @@ render_frame:
 
     CODEBANK STRIPS_BANK
     jsr gridlines
+    lda #STEPS_BANK
+    sta $5114
     lda posed
     bne :+
     jsr shut_doors
@@ -281,8 +283,6 @@ render_frame:
     dex
     bne :-
 @done:
-    lda #STEPS_BANK
-    sta $5114
     rts
 
 ; The same view again: its borrowed columns get walls of their own now, as far as there is time.
@@ -310,8 +310,6 @@ still_view:
     cmp #COL_FIRST
     bcs @next
 @out:
-    lda #STEPS_BANK
-    sta $5114
     rts
 
 ; From the left and right edges inward. The last one is drawn first.
@@ -523,7 +521,7 @@ copy_column:
 ; What floors and ceilings need to know about this column. Leaves it in Y.
 own_axes:
     lda thbank
-    sta $5114
+    sta $5115
     ldy col
     tya
     ora #32
@@ -611,8 +609,6 @@ gridlines:
 FULL   = $80
 ROOFED = $40
 heights:
-    lda #STEPS_BANK
-    sta $5114
     ldy nsec
     dey
 @next:
@@ -831,40 +827,38 @@ floor_axes:
 ; Here because its tables' pages are filled in for every picture.
 column:
     lda thbank
-    sta $5114
+    sta $5115
     ldy col
     tya
     ora #32
     sta colx
 col_m:
-    lda $8000 + P_M,y
+    lda $A000 + P_M,y
     sta m
 col_lx:
-    lda $8000 + T_LX,y
+    lda $A000 + T_LX,y
     sta lx
 col_ly:
-    lda $8000 + T_LX + 32,y
+    lda $A000 + T_LX + 32,y
     sta ly
 col_kx:
-    lda $8000 + T_KX,y
+    lda $A000 + T_KX,y
     sta kx
 col_ky:
-    lda $8000 + T_KX + 32,y
+    lda $A000 + T_KX + 32,y
     sta ky
 col_lu:
-    lda $8000 + P_LU,y
+    lda $A000 + P_LU,y
     sta lu
 col_lv:
-    lda $8000 + P_LU + 32,y
+    lda $A000 + P_LU + 32,y
     sta lv
 col_oct:
-    lda $8000,y
+    lda $A000,y
     cmp octv
     beq :+                      ; most columns look the same way as the one before
     jsr new_octant
-:   lda #STEPS_BANK
-    sta $5114
-    lda home
+:   lda home
     sta cur
     lda #160
     sta boty
@@ -2023,7 +2017,7 @@ ceil_to:
 ; The same for the sky. Its rows are drawn from the last one up.
 sky_rows:
     lda #$80 | B_SKY
-    sta $5114
+    sta $5115
     ldy col
     lda (skyline),y
     clc
@@ -2042,7 +2036,7 @@ sky_rows:
     jmp (jv)
 @lower:                         ; something hangs in front of its top
     sta rp+1
-    eor #ROW0 ^ $80             ; its page in the picture of the sky: row numbers fit in 5 bits
+    eor #ROW0 ^ $A0             ; its page in the picture of the sky: row numbers fit in 5 bits
     sta jv+1
     lda #0
     sta jv
@@ -2072,14 +2066,12 @@ sky_rows:
     bcs sky_done
     .repeat ROWMID - ROW0, n
 .ident(.sprintf("skyrow%d", ROWMID - ROW0 - 1 - n)):
-    lda $8000 + (ROWMID - ROW0 - 1 - n)*256,y
+    lda $A000 + (ROWMID - ROW0 - 1 - n)*256,y
     sta 256*(ROWMID - 1 - n),x
-    lda $8000 + (2*(ROWMID - ROW0) - 1 - n)*256,y
+    lda $A000 + (2*(ROWMID - ROW0) - 1 - n)*256,y
     sta 256*(ROWMID - 1 - n) + 32,x
     .endrepeat
 sky_done:
-    lda #STEPS_BANK
-    sta $5114
     rts
 skyrow_lo:
     .repeat ROWMID - ROW0, r
@@ -2300,9 +2292,7 @@ side_rows:
     beq @plain
     jsr satin_lean
     jsr satin_rows
-    lda #STEPS_BANK
-    sta $5114
-    bne @done
+    jmp @done
 @plain:
     jsr new_strip
     jsr wall
@@ -2829,7 +2819,7 @@ new_reach:
 between:
     inc col
     lda thbank
-    sta $5114
+    sta $5115
     ldy col
     tya
     ora #32
@@ -2853,8 +2843,6 @@ between:
     sta s
     sta zbuf,y
     sta done,y
-    lda #STEPS_BANK
-    sta $5114
     lda #ROWEND
     sta botend
     lda #ROW0
@@ -2875,8 +2863,6 @@ between:
     adc $5205
     jmp @flip
 @halfway:                       ; along a slant
-    lda #STEPS_BANK
-    sta $5114
     lda #ROWEND
     sta botend
     lda #ROW0
@@ -3095,19 +3081,19 @@ satin_wall:
     beq satin_partly
     jmp open_wall
 
-; `wdp` for satin: how wide a pixel of it is, by column
+; `wdp` for satin: how wide a pixel of it is, by column, at $A000
 satin_lean:
     lda wmode
     bmi satin_slant
     LEAN_OF_AXIS
-    ora #$10
+    ora #$30
     sta wdp+1
     rts
 satin_slant:
     lda wturn
     jsr lean_page
     lda wdp+1
-    ora #$10
+    ora #$30
     sta wdp+1
     rts
 
@@ -3128,18 +3114,14 @@ satin_met:
     jsr satin_slant
     jmp satin_rows
 :   LEAN_OF_AXIS
-    ora #$10
+    ora #$30
     sta wdp+1
 
-; Rows toprow to botend-1 show satin. One tile is enough for a whole column. Leaves carry set, and another
-; bank at $8000.
+; Rows toprow to botend-1 show satin. One tile is enough for a whole column. Leaves carry set.
 satin_rows:
     lda #$80 | B_LEANS
-    sta $5114
-    lda #$80 | (B_FOLDS + 1)
     sta $5115
     ldy col
-    ldx s
     lda (wdp),y
     clc
     sbc s
@@ -3147,6 +3129,9 @@ satin_rows:
     lda #$FF
 :   lsr
     lsr
+    ldx #$80 | (B_FOLDS + 1)
+    stx $5115
+    ldx s
     ora $A000,x                 ; how hazy
     tay
     cpx #FOLD_HAZY
@@ -3154,6 +3139,7 @@ satin_rows:
     lda $A400,y
     sta jv
     lda $A500,y
+    ora #$20                    ; the baker means them for $8000
     sta jv+1
     lda $A600,y
     bcc @both
@@ -3161,13 +3147,14 @@ satin_rows:
     lda $A100,y
     sta jv
     lda $A200,y
+    ora #$20
     sta jv+1
     lda $A300,y
 @both:
     ora wpal
     sta exv
     lda #$80 | B_FOLDS
-    sta $5114
+    sta $5115
     lda uu
     lsr
     and #63
