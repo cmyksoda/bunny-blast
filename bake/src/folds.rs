@@ -37,25 +37,18 @@ fn width(class: usize) -> f64 {
     64.0 / FX * 2f64.powf(log / S_OCT)
 }
 
-/// Satin at a place in a pair of folds: a broad one with a shine and a narrow one behind it
-fn satin(u: f64, pixel: f64) -> Mix {
+/// Candy stripes at a place in a pair of them, with a thin white line on both sides of the pale one
+fn stripes(u: f64, pixel: f64) -> Mix {
     let u = u.rem_euclid(PAIR);
-    let crease = |at: f64, thick: f64| {
-        let d = centered(u - at, PAIR).abs();
-        d < (thick / 2.0).max(pixel * 0.5)
-    };
-    // Too far away for creases, they would come and go.
-    if pixel < 2.6 && (crease(0.0, 1.5) || pixel < 1.6 && crease(20.0, 1.0)) {
-        return solid(3);
+    let line = |at: f64| centered(u - at, PAIR).abs() < 0.8f64.max(pixel * 0.5);
+    // Too far away for lines, they would come and go.
+    if pixel < 2.6 && (line(0.0) || line(PAIR / 2.0)) {
+        return solid(1);
     }
-    let bump = |mid: f64, half: f64| (1.0 - (centered(u - mid, PAIR) / half).powi(2)).max(0.0);
-    let calm = (3.4 - pixel).clamp(0.0, 1.0);
-    let shine = (bump(7.5, 5.0) * 1.15 + bump(24.5, 2.6) * 0.75).min(1.0) * calm;
-    let shade = (bump(17.5, 3.2) * 0.3 + bump(30.5, 2.6) * 0.34) * calm;
-    if shade > 0.0 {
-        blend(2, 3, shade)
+    if u < PAIR / 2.0 {
+        blend(2, 1, 0.5 * (3.4 - pixel).clamp(0.5, 1.0))
     } else {
-        blend(2, 1, shine)
+        solid(2)
     }
 }
 
@@ -63,7 +56,7 @@ fn tile(class: usize, haze: usize, place: usize) -> Tile {
     let wide = width(class);
     let mid = (place as f64 + 0.5) * PAIR / PLACES as f64;
     let fog = haze as f64 / (HAZES - 1) as f64;
-    paint::paint(|_, _| fog, |x, _| satin(mid + x * wide, wide))
+    paint::paint(|_, _| fog, |x, _| stripes(mid + x * wide, wide))
 }
 
 #[derive(Default)]
