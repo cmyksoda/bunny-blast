@@ -262,13 +262,7 @@ strip_flats:
     ldx lim
     cpx #ROWEND
     bcs :+
-    ldy cur
-    lda lf,y
-    sta lh
-    lda fflat,y
-    sta spal
-    eor cpal,y
-    sta cflip
+    lda #MIRRORED
     jsr both_rows
     sec                         ; column finished
     rts

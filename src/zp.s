@@ -205,10 +205,8 @@ lxp:      .res 24       ; scale at each gridline, by direction
 lxm:      .res 24
 lyp:      .res 24
 lym:      .res 24
-floortop: .res 32       ; first row of the nearest floor by column, its log height and palette
-floorlh:  .res 32
-floorpal: .res 32
-floorceil: .res 32      ; and what makes it the ceiling's, where that mirrors it
+floortop: .res 32       ; first row of the nearest floor by column, and its sector
+floorcur: .res 32
 ; Odd columns that wait, and from its end back, far ones that wait even longer
 flats:    .res 16
 nfar:     .res 1        ; place for the next one of those

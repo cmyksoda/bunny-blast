@@ -395,25 +395,30 @@ late_column:
     ldx lim
     cpx #ROWEND
     bcs @ceiling
-    lda floorlh-1,y
-    sta lh
-    lda floorpal-1,y
-    sta spal
     lda #ROWEND
     sta botend
-    lda floorceil-1,y
-    cmp #ALONE
-    bne :+
+    lda floorcur-1,y
+    and #CUT-1                  ; the sector
+    tay
+    sty cur
+    lda lf,y
+    sta lh
+    ldy col
+    lda floorcur-1,y
+    bmi :+
+    ldy cur
+    stx botend
     jsr lone_rows
     jmp @ceiling
 :   pha
-    and #$C0 | TWIN
-    sta cflip
     txa                         ; the ceiling is done as far as this floor goes,
     eor #$FF
     clc
     adc #ROW0 + ROWEND + 1
     sta toprow
+    pla
+    pha
+    and #MIRRORED | LINED
     jsr both_rows
     pla
     and #LINED
@@ -1104,98 +1109,125 @@ home_ray:
     bit @done-1                 ; an RTS has bit 6 set
     rts
 
-; Entries of the floor and ceiling code, by the ninth bits of `ku` and `kv`
+; Ends the routine it is in. Entries of the floor and ceiling code, by the ninth bits of `ku` and `kv`
 .macro DRAW_FLAT variant
     jsr FLATCODE + variant * 15
-    jmp flat_done
+    CODEBANK DRAW_BANK
+    rts
 .endmacro
 
-; In `floorceil`, whose palette takes up bits 6 and 7
-ALONE = 1                       ; the ceiling doesn't mirror the floor
-LINED = 2                       ; its last mirrored row may show a line
+; In `floorcur`, above the sector
+MIRRORED = $80                  ; the ceiling mirrors the floor
+LINED    = $40                  ; and its last row may show a line
 
 ; Floor rows from X to botend-1 of the floor `lh` below the eye; then X is botend. While nothing else
 ; was drawn, a ceiling as far over the eye mirrors them, so both are drawn at once, all but one row: its
 ; line may round to another row than this floor's. Shows other banks, so it can't live in the drawing one.
 floor_rows:
-    ldy cur
-    lda fflat,y
-    sta spal
-    lda toprow
-    .byte $2C                   ; skips the next instruction
-lone_rows:                      ; without the ceiling
-    lda #0
-    sta t0
-    ldy lh
-    lda fplaces,y
-    ora col
-    sta fplace
-    lda vbank
-    sta $5115
     lda botend
     stx botend
     cmp #ROWEND
     bne @early
-    lda t0
-    cmp #ROW0
-    bne @alone
-    lda tend
-    bne @alone
     ldy cur
     lda full,y
-    bpl @alone
-    lda cpal,y
-    eor spal
-    sta cflip
+    bpl lone_rows
+    lda toprow
+    cmp #ROW0
+    bne lone_rows
+    lda tend
+    bne lone_rows
     txa
     eor #$FF
     clc
     adc #ROW0 + ROWEND
     sta toprow
-    jsr keep_floor
-    lda cflip
-    ora #LINED
-    bne mirrored_rows
-@alone:
-    jsr keep_floor
-    lda #ALONE
-    sta floorceil,y
-    ldy lh
-    lda fbank
-    bne full_flat
+    lda #MIRRORED | LINED
+    bne both_rows
 @early:
     sbc #ROWMID                 ; carry is clear
     sta flast
-    ldy lh
-    lda fbank
-    bne early_flat
-
-; Floor rows from X to the end of the view and the ceiling rows that mirror them
-both_rows:
+    ldy cur
+    lda fflat,y
+    sta spal
     ldy lh
     lda fplaces,y
     ora col
     sta fplace
     lda vbank
     sta $5115
-    jsr keep_floor
-    lda cflip
-mirrored_rows:
-    sta floorceil,y
-    ldy lh
-    lda tbank
-    bne full_flat
+    lda fbank
+    jmp early_flat
 
-; For a column that may have to borrow this one's wall. Leaves the column in Y.
-keep_floor:
-    ldy col
+; Floor rows from X to the end of the view without the ceiling. Y = `cur`; X is `botend`, too.
+lone_rows:
     txa
-    sta floortop,y
-    lda spal
-    sta floorpal,y
-    lda lh
-    sta floorlh,y
-    rts
+    ldx col                     ; for a column that may have to borrow this one's wall
+    sta floortop,x
+    tya
+    sta floorcur,x
+    lda fflat,y
+    sta spal
+    ldy lh
+    lda fplaces,y
+    ora col
+    sta fplace
+    lda vbank
+    sta $5115
+    lda fbank
+    ldx botend
+    jmp full_flat
+
+; The same and the ceiling rows that mirror them. A = how, for `floorcur`
+both_rows:
+    ldy cur
+    ora cur
+    sta t0
+    txa
+    ldx col
+    sta floortop,x
+    lda t0
+    sta floorcur,x
+    lda fflat,y
+    sta spal
+    eor cpal,y
+    sta cflip
+    lda lf,y
+    sta lh
+    tay
+    lda fplaces,y
+    ora col
+    sta fplace
+    lda vbank
+    sta $5115
+    lda floortop,x
+    tax
+    lda tbank
+
+; X = first row, Y = `lh`, A = bank
+full_flat:
+    sta cbank
+    sta $5116
+    tya
+    clc
+    adc lu
+    sta ku
+    bcc @u0
+    tya
+    clc
+    adc lv
+    sta kv
+    bcc @v0
+    DRAW_FLAT 3
+@v0:
+    DRAW_FLAT 2
+@u0:
+    tya
+    adc lv
+    sta kv
+    bcs @v1
+    DRAW_FLAT 0
+@v1:
+    DRAW_FLAT 1
 
 ; Ceiling rows from toprow to rend-1
 ceil_rows:
@@ -1231,37 +1263,7 @@ early_flat:
     adc lu
     sta ku
     ror fvar
-    clc
     DRAW_FLAT 4
-full_flat:
-    sta cbank
-    sta $5116
-    tya
-    clc
-    adc lu
-    sta ku
-    bcs @u1
-    tya
-    adc lv
-    sta kv
-    bcs @v1
-    DRAW_FLAT 0
-@v1:
-    clc
-    DRAW_FLAT 1
-@u1:
-    tya
-    clc
-    adc lv
-    sta kv
-    bcs @uv1
-    DRAW_FLAT 2
-@uv1:
-    clc
-    DRAW_FLAT 3
-flat_done:
-    CODEBANK DRAW_BANK
-    rts
 
 ; A = scale + log height already added: screen y from one of the 512-entry tables.
 .macro LOOKUP table
