@@ -29,6 +29,7 @@ colabove   = $6140              ; and what the tiles at its ends have beside the
 colbelow   = $6160
 colcur     = $6180              ; the sector before it
 colceil    = $61A0              ; first row under the ceiling, 0 if there is more than one
+skyend     = $61C0              ; first row under the sky, 0 if the view doesn't begin with it
 
 ; The last slanted wall
 wslant     = $6340              ; how the view is turned to it,
@@ -170,6 +171,7 @@ render_frame:
     stx colnew+COL_LAST+1       ; nothing to borrow there
     txa
     .repeat COL_LAST-COL_FIRST+1, c
+    sta skyend+COL_FIRST+c
     sta VEIL+COL_FIRST+c
     sta FAR_VEIL+COL_FIRST+c
     .endrepeat
@@ -487,7 +489,13 @@ late_column:
     sta (jv),y
 @ceiling:
     ldy col
-    lda colceil-1,y
+    lda skyend-1,y
+    beq :+
+    sta rend
+    lda #ROW0
+    sta toprow
+    jmp sky_rows
+:   lda colceil-1,y
     beq @done
     lda rfrom
     sta rend
@@ -2047,7 +2055,9 @@ sky_rows:
     sta jv
     lda skyrow_hi-ROW0-1,x
     sta jv+1
+    txa
     ldx col
+    sta skyend,x
     jmp (jv)
 @lower:                         ; something hangs in front of its top
     sta rp+1
