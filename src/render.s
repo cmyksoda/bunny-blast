@@ -37,16 +37,6 @@ wplace     = $6342
 smid       = $6343              ; and what is halfway to this one's
 umid       = $6344
 
-; What `edge_rows` draws
-eset       = $6345              ; its set, rise, place, and height
-erise      = $6346
-eplace     = $6347
-ey         = $6348
-epa        = $6349              ; palettes above and below
-epb        = $634A
-echr       = $634B
-split      = $634C              ; first row that uses the lower one
-
 ; X = col
 .macro REMEMBER
     lda new
@@ -1346,10 +1336,49 @@ early_flat:
 NOLINE = $FF                    ; in `blo`: none waits. In `tend` that is 0
 FLOOR  = 0                      ; the first set, before the baker's others
 
+; Rows X to END-1 of a line, NEAR side below or above: where its tiles are, its height, and the palette
+; and tile set of that side. The other side's palette is PAL, its tile set in table CHR at SET.
+; Carry must be clear.
+.macro LINE_ROWS near, line, place, at, nearpal, pal, chr, set, end
+    .local row, near_side, put
+row:
+    lda place
+    adc rowneg-ROW0,x
+    tay
+    lda (line),y
+    stx rp+1
+    ldy col
+    sta (rp),y
+    txa
+    ldy at
+    cmp splitof,y
+    .if .xmatch(near, below)
+    bcs near_side
+    .else
+    bcc near_side
+    .endif
+    lda pal
+    ldy set
+    ora chr,y
+    .if .xmatch(near, below)
+    bcc put
+    .else
+    bcs put
+    .endif
+near_side:
+    lda nearpal
+put:
+    ldy colx
+    sta (rp),y
+    inx
+    cpx end
+    bcc row
+.endmacro
+
 ; The waiting line meets what is drawn next, whose palette is PAL. X = the row after its last one then.
 ; With a KIND, it is one of this face that was just set up.
 .macro MEET_BOT pal, kind
-    .local inside, row, near_side, put, met
+    .local inside, met
     ldx blo
     cpx lowest
     bcs inside
@@ -1371,46 +1400,20 @@ inside:
     .ifblank kind
     ldy bset
     lda lowbank,y
+    sta $5115
+    LINE_ROWS below, bline, bplace, boty, bpal, pal, lowchr, bset, botend
     .else
     ldy edist
     lda lowbank+kind*DISTS,y
-    .endif
     sta $5115
-row:
-    lda bplace                  ; carry is clear
-    adc rowneg-ROW0,x
-    tay
-    lda (bline),y
-    stx rp+1
-    ldy col
-    sta (rp),y
-    txa
-    ldy boty
-    cmp splitof,y
-    bcs near_side
-    lda pal
-    .ifblank kind
-    ldy bset
-    ora lowchr,y
-    .else
-    ldy edist
-    ora lowchr+kind*DISTS,y
+    LINE_ROWS below, bline, bplace, boty, bpal, pal, lowchr+kind*DISTS, edist, botend
     .endif
-    bcc put
-near_side:
-    lda bpal
-put:
-    ldy colx
-    sta (rp),y
-    inx
-    cpx botend
-    bcc row
     lda blo
     sta botend
 met:
 .endmacro
 .macro MEET_TOP pal, kind
-    .local fits, high, row, near_side, put, met
+    .local fits, high, met
     lda tend
     cmp botend
     bcc fits
@@ -1420,15 +1423,14 @@ fits:
     cmp #ROWMID+1
     bcc high
     .if .not .xmatch(pal, spal)
-    ldx pal
-    stx spal
+    lda pal
+    sta spal
     .endif
     .ifnblank kind
     lda edist
     clc
     adc #kind*DISTS
     sta tset
-    lda tend
     .endif
     jsr meet_top_slow
     jmp met
@@ -1439,40 +1441,14 @@ high:
     .ifblank kind
     ldy tset
     lda highbank,y
+    sta $5115
+    LINE_ROWS above, tline, tplace, topy, tpal, pal, highchr, tset, tend
     .else
     ldy edist
     lda highbank+kind*DISTS,y
-    .endif
     sta $5115
-row:
-    lda tplace                  ; carry is clear
-    adc rowneg-ROW0,x
-    tay
-    lda (tline),y
-    stx rp+1
-    ldy col
-    sta (rp),y
-    txa
-    ldy topy
-    cmp splitof,y
-    bcc near_side
-    lda pal
-    .ifblank kind
-    ldy tset
-    ora highchr,y
-    .else
-    ldy edist
-    ora highchr+kind*DISTS,y
+    LINE_ROWS above, tline, tplace, topy, tpal, pal, highchr+kind*DISTS, edist, tend
     .endif
-    bcs put
-near_side:
-    lda tpal
-put:
-    ldy colx
-    sta (rp),y
-    inx
-    cpx tend
-    bcc row
     stx toprow
 met:
 .endmacro
@@ -1674,115 +1650,84 @@ resolve_top:
     MEET_TOP spal
     rts
 
-; The same if something hides its upper end, or if it begins above the horizon
+; The same if something hides its upper end, or if it begins above the horizon: each half of the screen
+; has its own tiles, and those above aren't what it was set up with.
 meet_bot_slow:
     cpx toprow
     bcs :+
     ldx toprow
-:   lda botend
-    sta lim
-    cpx lim
-    bcs :+
-    stx botend
-    lda boty
-    sta ey
-    lda bplace
-    sta eplace
-    lda spal
-    sta epa
+:   cpx botend
+    bcc :+
+    rts
+:   stx t0
+    cpx #ROWMID
+    bcs bot_below
+    lda botend
+    cmp #ROWMID+1
+    bcc :+
+    lda #ROWMID
+:   sta lim
+    ldy bset
+    lda highbank,y
+    sta $5115
     lda bpal
     and #$C0
-    sta epb
-    ldy bset
+    ora highchr,y
+    sta t1
     lda bline+1
     clc
     sbc lowpage,y
-    jmp edge_rows
-:   rts
+    clc
+    adc highpage,y
+    sta jv+1
+    lda #0
+    sta jv
+    LINE_ROWS below, jv, bplace, boty, t1, spal, highchr, bset, lim
+    cpx botend
+    bcs bot_done
+bot_below:
+    ldy bset
+    lda lowbank,y
+    sta $5115
+    clc
+    LINE_ROWS below, bline, bplace, boty, bpal, spal, lowchr, bset, botend
+bot_done:
+    lda t0
+    sta botend
+    rts
 
-; The same for a ceiling line that ends below the horizon, before row A
+; The same for a ceiling line that ends below the horizon
 meet_top_slow:
-    sta lim
     ldx toprow
-    cpx lim
-    bcs :-
-    sta toprow
-    sta lowest
-    lda topy
-    sta ey
-    lda tplace
-    sta eplace
+    cpx tend
+    bcc :+
+    rts
+:   cpx #ROWMID
+    bcs top_below
+    lda #ROWMID
+    sta lim
+    ldy tset
+    lda highbank,y
+    sta $5115
+    LINE_ROWS above, tline, tplace, topy, tpal, spal, highchr, tset, lim
+top_below:
+    ldy tset
+    lda lowbank,y
+    sta $5115
     lda tpal
     and #$C0
-    sta epa
-    lda spal
-    sta epb
-    ldy tset
+    ora lowchr,y
+    sta t1
     lda tline+1
     sec
     sbc highpage,y
-
-; Rows X to lim-1 of the line at `ey`, wherever they are. Y = its set, A = the pages its rise is on past
-; the first one, and epa and epb: palettes above and below it.
-edge_rows:
-    sty eset
-    sta erise
-    ldy ey
-    lda splitof,y
-    sta split
+    adc lowpage,y               ; one less than the page, for the carry
+    sta jv+1
     lda #0
     sta jv
-    cpx #ROWMID
-    bcs @low
-    lda lim
-    cmp #ROWMID+1
-    bcc @high
-    pha                         ; each half of the screen has its own tiles
-    lda #ROWMID
-    sta lim
-    jsr @high
-    pla
-    sta lim
-    ldx #ROWMID
-@low:
-    ldy eset
-    lda lowbank,y
-    sta $5115
-    lda lowchr,y
-    sta echr
-    lda lowpage,y
-    sec
-    bcs @draw
-@high:
-    ldy eset
-    lda highbank,y
-    sta $5115
-    lda highchr,y
-    sta echr
-    lda highpage,y
-    clc
-@draw:
-    adc erise
-    sta jv+1
-@row:
-    lda eplace
-    clc
-    adc rowneg-ROW0,x
-    tay
-    lda (jv),y
-    stx rp+1
-    ldy col
-    sta (rp),y
-    ldy colx
-    lda epb
-    cpx split
-    bcs :+
-    lda epa
-:   ora echr
-    sta (rp),y
-    inx
-    cpx lim
-    bcc @row
+    LINE_ROWS above, jv, tplace, topy, t1, spal, lowchr, tset, tend
+    stx toprow
+    stx lowest
     rts
 
 ; ---------------------------------------------------------------- crossings
