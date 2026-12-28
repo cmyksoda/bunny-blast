@@ -10,7 +10,7 @@ subprocess.run(
     [
         f"{root}/project-data/target/release/bake",
         "expect",
-        os.environ.get("LEVEL") or f"{root}/levels/bunny-parlor.txt",
+        os.environ.get("LEVEL") or f"{root}/levels/bunny-castle.txt",
         f"{build}/expect.txt",
     ],
     check=True,

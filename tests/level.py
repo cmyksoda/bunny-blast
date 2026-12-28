@@ -4,7 +4,7 @@ import math, os, re
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 head, cells = (
-    open(os.environ.get("LEVEL") or f"{root}/levels/bunny-parlor.txt").read().split("\nmap\n")
+    open(os.environ.get("LEVEL") or f"{root}/levels/bunny-castle.txt").read().split("\nmap\n")
 )
 rows = cells.split()
 solid = set(re.findall(r"^solid (\S)", head, re.M))

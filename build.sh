@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 out=${OUT:-project-data/build}
-level=${LEVEL:-levels/bunny-parlor.txt}
+level=${LEVEL:-levels/bunny-castle.txt}
 mkdir -p $out
 cargo build --release --quiet --manifest-path bake/Cargo.toml
 if [ ! -f $out/chr.bin ] || [ project-data/target/release/bake -nt $out/chr.bin ] || ! cmp -s $level $out/level.txt; then

@@ -2,10 +2,10 @@
 """Walks the player from the start to every imp and pickup in the running ROM, and back again,
 without ever being moved by hand. Fails if the way is blocked. Imps are kept away."""
 
-import re, subprocess, sys
+import os, re, subprocess, sys
 import level
 
-build = f"{level.root}/project-data/build"
+build = os.path.abspath(os.environ.get("OUT") or f"{level.root}/project-data/build")
 sym = {
     m[2]: int(m[1], 16)
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
