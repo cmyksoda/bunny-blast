@@ -1,5 +1,5 @@
 """Builds the video that shows Gemasoft's game and version 2 of ours side by side:
-compare.py CLIPS-FOLDER FONTS-FOLDER OUT.mp4 HIS-VIDEO [frame ...]
+compare.py CLIPS-FOLDER FONTS-FOLDER OUT.mp4 THEIR-VIDEO [frame ...]
 With frame numbers, saves those as pictures next to OUT.mp4 instead."""
 
 import math, subprocess, sys
@@ -10,12 +10,12 @@ from pixels import Sprite
 from scenes import BERRY, END, FPS, HAZE, PAPER, PINK, SECTION, TITLE, ease, font, text
 from sticker import sticker
 
-theirs = sys.argv[4]
-PATTERNS = 3  # of the song, as long as his video
+video = sys.argv[4]
+PATTERNS = 3  # of the song, as long as their video
 LENGTH = SECTION * PATTERNS
 ZOOM = 3
 OURS = (1440 - 128 * ZOOM, 30 * ZOOM)
-HIS = (480 - 360, 105, 720, 639)  # his pixels as big as ours
+THEIRS = (480 - 360, 105, 720, 639)  # their pixels as big as ours
 
 # What the cards say, one after the other
 CARDS = [
@@ -124,19 +124,21 @@ ROOM = room()
 
 
 class Video:
-    """His clip at our frame rate"""
+    """Their clip at our frame rate"""
 
     def __init__(self):
-        cmd = f"ffmpeg -v error -i {theirs} -vf fps={FPS},crop=iw-8:ih-8,scale={HIS[2]}:{HIS[3]}"
+        cmd = (
+            f"ffmpeg -v error -i {video} -vf fps={FPS},crop=iw-8:ih-8,scale={THEIRS[2]}:{THEIRS[3]}"
+        )
         cmd += ":flags=lanczos -f rawvideo -pix_fmt rgb24 -"
         self.run = subprocess.Popen(cmd.split(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.at, self.px = -1, None
 
     def frame(self, n):
         while self.at < n:
-            raw = self.run.stdout.read(HIS[2] * HIS[3] * 3)
-            if len(raw) == HIS[2] * HIS[3] * 3:
-                self.px = np.frombuffer(raw, np.uint8).reshape(HIS[3], HIS[2], 3)
+            raw = self.run.stdout.read(THEIRS[2] * THEIRS[3] * 3)
+            if len(raw) == THEIRS[2] * THEIRS[3] * 3:
+                self.px = np.frombuffer(raw, np.uint8).reshape(THEIRS[3], THEIRS[2], 3)
             self.at += 1
         return self.px
 
@@ -148,11 +150,11 @@ FLIP = 9
 def side_by_side(t):
     if not films:
         films.extend((scenes.Film("walk"), Video()))
-    ours, his = films
+    ours, theirs = films
     px = ROOM.copy()
-    x, y, w, h = HIS
+    x, y, w, h = THEIRS
     px[y - 9 : y + h + 9, x - 9 : x + w + 9] = 255
-    px[y : y + h, x : x + w] = his.frame(t)
+    px[y : y + h, x : x + w] = theirs.frame(t)
     x, y = OURS
     px[y : y + 240 * ZOOM, x : x + 256 * ZOOM] = scenes.grow(ours.frame(t), ZOOM)
     for name, middle in zip(NAMES, (480, 1440)):

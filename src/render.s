@@ -1101,12 +1101,9 @@ home_ray:
 ALONE = 1                       ; the ceiling doesn't mirror the floor
 LINED = 2                       ; its last mirrored row may show a line
 
-; Floor rows from X to botend-1 of the floor `lh` below the eye. Shows other banks meanwhile, so it
-; can't live in the drawing bank.
-;
-; A ceiling as far over the eye has the same tiles, upside down. As long as nothing else was drawn,
-; that one is in view up to where this floor ends, so both are drawn at once. All but one row of it,
-; since its line may round to another row than this floor's.
+; Floor rows from X to botend-1 of the floor `lh` below the eye. While nothing else was drawn, a
+; ceiling as far over the eye mirrors them, so both are drawn at once, all but one row: its line may
+; round to another row than this floor's. Shows other banks, so it can't live in the drawing one.
 floor_rows:
     ldy cur
     lda fflat,y
