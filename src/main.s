@@ -374,7 +374,7 @@ zone_lines:
 ; the end of the third video frame, 8,400 cycles after tick 13.
 hurry:
     .res 9, 255
-    .byte 12, 6, 0, 0, 0, 255
+    .byte 15, 10, 4, 0, 0, 255
 ; With fewer than this at first, all of them can be whole.
 roomy:
     .res 9, 255
@@ -382,7 +382,7 @@ roomy:
 ; With fewer than this, time for a wall of its own at least
 rush:
     .res 10, 255
-    .byte 10, 5, 0, 0, 255
+    .byte 12, 6, 0, 0, 255
 
 irq_wait:
     inc ticks

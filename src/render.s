@@ -347,8 +347,9 @@ odd_column:
     lda nfound                  ; sprites come last, and a crowd of them needs a while
     cmp #CROWD
     bcc :+
-    cpx #TICKS*3-2
+    cpx #TICKS*3-3
     bcs :+
+    inx
     inx
 :   lda left
     cmp hurry,x
