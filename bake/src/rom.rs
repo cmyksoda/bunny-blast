@@ -2,7 +2,7 @@
 //! them.
 
 use crate::{
-    folds, folds::Folds, geom::*, map::Map, paint, paint::*, sim, sim::*, sky::Sky, strips,
+    folds, folds::Folds, geom::*, map::Map, paint, paint::*, sim, sim::*, sky, sky::Sky, strips,
     strips::Strips, tables::*, vq,
 };
 use rayon::prelude::*;
@@ -24,9 +24,12 @@ pub const B_CODE: usize = 82;
 pub const B_SHAPES: usize = 93; // 3 banks: where the shape of a lean and a distance is
 pub const B_FLAT: usize = 96; // 16 banks: floors, then ceilings, by view angle
 
+pub const B_SKY: usize = 123;
+pub const B_FOLDS: usize = 124; // 2 banks: tiles by place, then what leads there
+
 /// Banks with the walls' tables
 fn strip_banks() -> Vec<usize> {
-    (B_EDGE_END..B_LEANS).chain(B_FLAT + 2 * ANGLES..126).collect()
+    (B_EDGE_END..B_LEANS).chain(B_FLAT + 2 * ANGLES..B_SKY).collect()
 }
 
 // CHR banks (4 KB) inside each zone's 256 KB window; a zone is five rows of the view
@@ -257,8 +260,8 @@ pub fn build(map: &Map) -> Rom {
     b.walls();
     b.strips();
     b.folds(&seen);
-    if map.sectors.iter().any(|s| s.outside()) {
-        b.sky();
+    if let Some(outside) = map.sectors.iter().find(|s| s.outside()) {
+        b.sky(outside.ceil_mat.pal);
     }
     b.plain(&seen);
     b.flats(&seen);
@@ -321,6 +324,8 @@ impl Build {
             self.put_prg(*bank, 0, data);
         }
         self.put_prg(B_LEANS, 0, &strips.leans);
+        let wide = self.rom.t.wide.clone();
+        self.put_prg(B_LEANS, 0x1000, &wide);
         for (lean, shapes) in strips.shapes.iter().enumerate() {
             let (bank, page) = (B_SHAPES + lean / 16, lean % 16 * 256);
             let bytes = |f: &dyn Fn(usize) -> usize| {
@@ -352,17 +357,38 @@ impl Build {
         for (bank, tiles) in banks.iter().zip(&folds.tiles) {
             self.put_tiles(0..ZONES, *bank, tiles);
         }
+        self.put_prg(B_FOLDS, 0, &folds.places);
+        let haze: Vec<u8> = (0..256).map(|s| folds::haze_class(s) << 6).collect();
+        self.put_prg(B_FOLDS + 1, 0, &haze);
+        // Half of the hazes each: where the tiles are, low and high, and their bank
+        for (half, groups) in folds.group.chunks(256).enumerate() {
+            let at = 256 + half * 768;
+            let list = |f: &dyn Fn(usize) -> usize| {
+                groups.iter().map(|g| f(*g as usize) as u8).collect::<Vec<_>>()
+            };
+            self.put_prg(B_FOLDS + 1, at, &list(&|g| g * folds::PLACES));
+            self.put_prg(B_FOLDS + 1, at + 256, &list(&|g| 0x80 + g * folds::PLACES / 256));
+            self.put_prg(B_FOLDS + 1, at + 512, &list(&|g| *folds.bank.get(g).unwrap_or(&0) as usize));
+        }
         self.rom.report += &folds.report;
         self.rom.folds = folds;
     }
 
-    fn sky(&mut self) {
+    fn sky(&mut self, pal: u8) {
         let banks: Vec<usize> = (C_SKY..C_SKY + SKY_BANKS).collect();
         let sky = Sky::build(&banks);
         for (zone, tiles) in sky.books.iter().enumerate() {
             for (bank, tiles) in banks.iter().zip(tiles.chunks(256)) {
                 self.put_tiles(zone..zone + 1, *bank, tiles);
             }
+        }
+        // A page for each row: tiles, then banks, by a tile's first pixel within its width and place
+        for i in 0..sky::TALL * sky::AROUND {
+            let (row, at) = (i / sky::AROUND, i % sky::AROUND);
+            let x = at / (sky::AROUND / 8) + at % (sky::AROUND / 8) * 8;
+            let (tile, bank) = sky.find(row as u8, x as u8);
+            self.put_prg(B_SKY, row * 256 + at, &[tile]);
+            self.put_prg(B_SKY, (sky::TALL + row) * 256 + at, &[bank | pal << 6]);
         }
         self.rom.report += &sky.report;
         self.rom.sky = sky;

@@ -84,7 +84,7 @@ impl Folds {
             return out;
         }
         let keys: Vec<(usize, usize)> = uses.keys().copied().collect();
-        assert!(keys.len() <= 256, "too many kinds of folds");
+        assert!(keys.len() <= 128, "{} kinds of folds don't fit a bank", keys.len());
         for (i, group) in out.group.iter_mut().enumerate() {
             let (haze, class) = (i / WIDTHS, i % WIDTHS);
             let far = |k: &(usize, usize)| k.0.abs_diff(class) + 6 * k.1.abs_diff(haze);

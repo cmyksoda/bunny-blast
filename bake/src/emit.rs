@@ -1,6 +1,8 @@
 //! Writes the cartridge data and the unrolled drawing code for the assembler.
 
-use crate::{art, decor, geom::*, map::*, music, nes, paint::*, rom::*, sim, strips, tables::*};
+use crate::{
+    art, decor, folds, geom::*, map::*, music, nes, paint::*, rom::*, sim, sky, strips, tables::*,
+};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -544,6 +546,14 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         );
         bytes(&mut t, &format!("{name}chr"), &list.iter().map(|s| s.chr).collect::<Vec<_>>());
     }
+    // The sky by view angle: where a tile's pixels begin, times the tiles around, and the first tile
+    let across = sky::AROUND / 8;
+    let turned = |f: &dyn Fn(usize) -> usize| {
+        (0..64).map(|a| f(sky::turned(a)) as u8).collect::<Vec<u8>>()
+    };
+    bytes(&mut t, "skyphase", &turned(&|x| x % 8 * across));
+    bytes(&mut t, "skyfirst", &turned(&|x| x / 8));
+    bytes(&mut t, "skywrap", &(0..across + COLS).map(|i| (i % across) as u8).collect::<Vec<_>>());
     put("draw.inc", t.as_bytes());
 
     game_tables(dir);
@@ -615,6 +625,9 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("B_STATES", B_STATES),
         ("B_FLAT", B_FLAT),
         ("B_LEANS", B_LEANS),
+        ("B_SKY", B_SKY),
+        ("B_FOLDS", B_FOLDS),
+        ("FOLD_HAZY", (0..).find(|s| folds::haze_class(*s) < 4).unwrap()),
         ("ANGLES", ANGLES),
         ("FAR_LOGS", FAR_LOGS),
         ("logt", 0x8000 + LOGT_PAGE * 256),
@@ -691,13 +704,16 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
                 s.ceil as u8,
                 s.floor_mat.pal << 6,
                 s.ceil_mat.pal << 6,
-                s.riser.pat | s.styled as u8 * 64 | (s.floor_mat.pat == WATER) as u8 * 128,
+                s.riser.pat
+                    | s.outside() as u8 * 32
+                    | s.styled as u8 * 64
+                    | (s.floor_mat.pat == WATER) as u8 * 128,
                 s.riser.pal << 6,
                 same(&|s| (s.floor, s.floor_mat), c),
-                same(&|s| (s.ceil, s.ceil_mat), c),
+                same(&|s| (if s.outside() { 0 } else { s.ceil }, s.ceil_mat), c),
                 s.lift as u8,
                 // An open door's ceiling can go on beyond it.
-                same(&|s| (s.ceil.max(s.lift), s.ceil_mat), c),
+                same(&|s| (if s.outside() { 0 } else { s.ceil.max(s.lift) }, s.ceil_mat), c),
             ]
             .into_iter()
             .enumerate()

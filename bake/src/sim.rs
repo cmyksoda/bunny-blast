@@ -445,7 +445,7 @@ impl Column<'_> {
 
     /// Do the walls around this sector have their upper ends where the tables have them?
     fn roofed(&self, a: &Sector) -> bool {
-        a.ceil - self.pose.eye == strips::TALL - strips::EYE
+        a.ceil - self.pose.eye == strips::TALL - strips::EYE && !a.outside()
     }
 
     /// The open rows show such a wall and the ceiling over it. False: a line that waits is in the
@@ -489,7 +489,7 @@ impl Column<'_> {
 
     /// Do walls around this sector come from the tables?
     fn full(&self, a: &Sector) -> bool {
-        a.ceil - a.floor == strips::TALL && self.pose.eye == a.floor + strips::EYE
+        self.roofed(a) && self.pose.eye == a.floor + strips::EYE
     }
 
     /// A wall from the tables, then the floor before it and the ceiling, with lines that still wait

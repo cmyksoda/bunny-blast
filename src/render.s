@@ -438,6 +438,7 @@ late_column:
     beq @done
     bcc @done
     ldx colcur-1,y
+    stx cur
     lda lc,x
     sta lh
     lda cpal,x
@@ -570,6 +571,9 @@ heights:
     lda logt,x
     sta lc,y
     ldx #0
+    lda rpat,y
+    and #OUTSIDE
+    bne :+
     lda ch,y
     sec
     sbc eye
@@ -1131,6 +1135,9 @@ lone_rows:                      ; without the ceiling
     lda lc,y
     cmp lh
     bne @alone
+    lda rpat,y
+    and #OUTSIDE
+    bne @alone
     lda cpal,y
     eor spal
     sta cflip
@@ -1186,7 +1193,12 @@ keep_floor:
 
 ; Ceiling rows from toprow to rend-1
 ceil_rows:
-    ldx rend
+    ldy cur
+    lda rpat,y
+    and #OUTSIDE
+    beq :+
+    jmp sky_rows
+:   ldx rend
     ldy lh
     lda fplaces,y
     ora col
@@ -1462,6 +1474,21 @@ side_rows:
     sta exv
     jsr wall_tile
     jmp const_rows
+:   lda rpat,y
+    and #SATIN
+    beq :+
+    stx rfrom
+    lda spal
+    sta wpal
+    FIND_U
+    lda umode
+    sta wmode
+    lda #$FF
+    sta wcol
+    jsr wall_lean
+    jsr satin
+    ldx rfrom
+    jmp const_rows
 :   lda toprow
     pha
     lda botend
@@ -1504,6 +1531,9 @@ last_haze:
     sta spal
     jsr resolve_bot
     ldx cur
+    lda rpat,x
+    and #OUTSIDE
+    bne @outside
     lda lc,x
     beq @noceil
     sta lh
@@ -1516,6 +1546,22 @@ last_haze:
     sta ny
     lda #CEILING*DISTS
     jsr fill_ceil
+    jmp @noceil
+@outside:                       ; the sky goes down to the horizon, and no line ends it
+    lda cpal,x
+    sta spal
+    jsr resolve_top
+    lda botend
+    cmp #ROWMID
+    bcc :+
+    lda #ROWMID
+:   sta rend
+    cmp toprow
+    beq @noceil
+    bcc @noceil
+    jsr sky_rows
+    lda rend
+    sta toprow
 @noceil:
     lda #0
     sta spal
@@ -1564,7 +1610,10 @@ last_haze:
     lda rowof,y
 .endmacro
 
-STYLED = $40                    ; in an open sector's `rpat`
+; In `rpat`: hung with satin, and for open sectors
+SATIN = 2
+OUTSIDE = $20
+STYLED = $40
 WATERY = $80
 SMOOTH = 8                      ; steps in scale that two columns of a slant may be apart, 12%
 
@@ -1610,6 +1659,10 @@ last_wall:
     ldx cur                     ; only where floors change color: still a wall like any other
     lda full,x
     bpl partly_wall
+    ldy new
+    lda rpat,y
+    and #SATIN
+    bne partly_wall
     lda umode
     sta wmode
     lda mixed
@@ -1703,6 +1756,10 @@ partly_known:
     lda full,x
     cmp #ROOFED
     bcc exact_ceil
+    ldy new
+    lda rpat,y
+    and #SATIN
+    bne exact_ceil
     lda toprow
     cmp botend
     bcs exact_ceil
@@ -1783,7 +1840,12 @@ exact_ceil:
 slanted_wall:
     ldx cur
     lda full,x
-    bmi :++
+    bpl @partly
+    ldy new
+    lda rpat,y
+    and #SATIN
+    beq :++
+@partly:
     jmp partly_wall
 @behind:
     lda mixed
@@ -1934,9 +1996,14 @@ open_wall:
     lda col
     sta wcol
     jsr new_strip
+    ldy new
+    lda rpat,y
+    and #SATIN
+    eor #SATIN
+    beq :+                      ; satin isn't in the tables
     ldx cur
     lda full,x
-    sta wfull
+:   sta wfull
     bpl @measure
     jmp open_strip
 @measure:
@@ -1971,6 +2038,7 @@ new_strip:
     lda cpal,x
     eor wtint
     sta wceil
+wall_lean:
     lda wmode
     bmi @slanted
     lda octn                    ; which way the wall runs
@@ -2130,7 +2198,12 @@ exact_wall:
     lda toprow
     cmp botend
     bcs :+
-    ldx s
+    ldy new
+    lda rpat,y
+    and #SATIN
+    beq :+
+    jmp satin_wall
+:   ldx s
     lda levelof,x
     ora wgrade
     jmp wall_parts
@@ -2379,8 +2452,25 @@ wall_tile:
     ora levelof,y
     rts
 
+; The open rows show satin.
+satin_wall:
+    jsr satin
+    ldx botend
+    stx rend
+    ldx toprow
+    jsr const_rows
+    lda #0                      ; nothing the columns beside this one could use
+    sta rfrom
+    sta rto
+    sec
+    rts
+
 ; The open rows show the wall. Leaves carry set.
 wall:
+    ldy new
+    lda rpat,y
+    and #SATIN
+    bne satin_wall
     jsr wall_tile
 ; The same with its plain tile in A. That one shows where the tables end: higher up than they know,
 ; or lower.
@@ -2695,6 +2785,107 @@ edge_rows:
 ; ---------------------------------------------------------------- walls
 
 .segment "DRAW"
+
+; The one tile a column of satin takes, in A. Sets `exv`.
+satin:
+    lda #$80 | B_LEANS
+    sta $5114
+    lda wdp
+    sta jv
+    lda wdp+1
+    ora #$10
+    sta jv+1
+    lda #$80 | (B_FOLDS + 1)
+    sta $5115
+    ldy col
+    ldx s
+    txa
+    eor #$FF
+    clc
+    adc (jv),y                  ; how wide a pixel is there
+    bcc :+
+    lda #$FF
+:   lsr
+    lsr
+    ora $A000,x                 ; how hazy
+    tay
+    cpx #FOLD_HAZY
+    bcs @near
+    lda $A400,y
+    sta jv
+    lda $A500,y
+    sta jv+1
+    lda $A600,y
+    bcc @both
+@near:
+    lda $A100,y
+    sta jv
+    lda $A200,y
+    sta jv+1
+    lda $A300,y
+@both:
+    ora wpal
+    sta exv
+    lda #$80 | B_FOLDS
+    sta $5114
+    lda uu
+    lsr
+    and #63
+    tay
+    lda (jv),y
+    ldy #STEPS_BANK
+    sty $5114
+    rts
+
+; Rows toprow to rend-1 show the sky.
+sky_rows:
+    lda #$80 | B_SKY
+    sta $5114
+    lda theta
+    and #63
+    tay
+    lda skyfirst,y
+    clc
+    adc col
+    tax
+    lda skyphase,y
+    adc skywrap,x               ; carry is clear
+    tay
+    ldx toprow
+    lda skyrow_lo-ROW0,x
+    sta jv
+    lda skyrow_hi-ROW0,x
+    sta jv+1
+    ldx col
+    jmp (jv)
+    .repeat ROWMID - ROW0, r
+.ident(.sprintf("skyrow%d", r)):
+    lda $8000 + r*256,y
+    sta 256*(ROW0 + r),x
+    lda $8000 + (ROWMID - ROW0 + r)*256,y
+    sta 256*(ROW0 + r) + 32,x
+    lda #ROW0 + r + 1
+    cmp rend
+    bcs .ident(.sprintf("skyend%d", r / 5))
+    .if r .mod 5 = 4
+    .if r < 9
+    bcc :+
+    .endif
+.ident(.sprintf("skyend%d", r / 5)):
+    lda #STEPS_BANK
+    sta $5114
+    rts
+:
+    .endif
+    .endrepeat
+skyrow_lo:
+    .repeat ROWMID - ROW0, r
+    .byte <.ident(.sprintf("skyrow%d", r))
+    .endrepeat
+skyrow_hi:
+    .repeat ROWMID - ROW0, r
+    .byte >.ident(.sprintf("skyrow%d", r))
+    .endrepeat
 
 ; One tile (A) from row X to rend-1.
 const_rows:
