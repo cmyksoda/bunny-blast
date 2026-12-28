@@ -105,9 +105,11 @@ render_frame:
 
     CODEBANK STRIPS_BANK
     jsr gridlines
-    lda posed                   ; the eye and all doors are where they were: so is the rest
-    beq :+
-    lda eye
+    lda posed
+    bne :+
+    jsr shut_doors
+    beq :++
+:   lda eye                     ; the eye and all doors are where they were: so is the rest
     cmp pose+5
     beq :++
 :   jsr heights
@@ -659,6 +661,24 @@ heights:
     bpl @next
     rts
 
+; `nowfid`: a shut door is a wall. Leaves Z set.
+shut_doors:
+    ldx nsec
+    dex
+@next:
+    lda ch,x
+    cmp fh,x
+    beq @shut
+    lda fid,x
+    bpl :+
+@shut:
+    lda #$80
+:   sta nowfid,x
+    dex
+    bpl @next
+    lda #0
+    rts
+
 ; Point the ray code's map reads at the camera. Going down in x starts at window column 23,
 ; going down in y at window row 9.
 .macro AIM major, minor, base
@@ -1022,14 +1042,14 @@ mc2:
     jmp mj
 beyond:
     .if ymaj
-    lda kx
+    ldx kx
     .else
-    lda ky
+    ldx ky
     .endif
-    sta kface
-    lda #0
-    sta s
-    sta new
+    stx kface
+    ldy #0
+    sty s
+    sty new
     jmp event
 done:
     rts
@@ -1068,12 +1088,13 @@ done:
     bcs ok
     lda #0
 ok: sta s
+    tay
     .if .xmatch(axis, x)
-    lda kx
+    ldx kx
     .else
-    lda ky
+    ldx ky
     .endif
-    sta kface
+    stx kface
     lda #minor
     sta umode
 .endmacro
@@ -1114,20 +1135,22 @@ cut_cell:
     lda new
     cmp cur
     beq cut_line
+    ldx kface
+    ldy s
     jsr event
     bcc cut_line
     rts
 cut_line:
     lda into
-    bmi @missed
-    CODEBANK 91
+    bpl :+
+    clc                         ; missed
+    rts
+:   CODEBANK 91
     jsr slant_face
     CODEBANK DRAW_BANK
-    jmp event
-@missed:
-    clc
-    rts
 to_event:
+    ldx kface
+    ldy s
     jmp event
 
 ; A ray that starts in a cut cell. A and carry = what is left across when it leaves; both are kept.
@@ -1765,29 +1788,44 @@ near_floor:
     bcs floor_line
 to_riser:
     jmp riser
+to_step:
+    jmp step_up
+to_ceiling:
+    jmp ceiling_line
+hidden_floor:                   ; the floor's far end is out of sight
+    ldy new
+    lda fh,x
+    cmp fh,y
+    bcc to_step
+    lda cid,x
+    cmp cid,y
+    bne to_ceiling
+    sty cur                     ; nothing shows of this crossing
+    lda full,y
+    bmi :+
+    lda #1
+    sta mixed
+:   clc
+    rts
 
-; The ray moves from sector `cur` into the cell or sector `new` at scale `s`. Carry set: column
-; finished.
+; The ray moves from sector `cur` into the cell or sector `new` at scale `s`, in Y as well, through a face
+; of slope class `kface`, in X as well. Carry set: column finished.
 event:
-    ldy kface
-    lda steplo,y
+    lda steplo,x
     sta kp
-    lda stephi,y
+    lda stephi,x
     sta kp+1
-    ldy s
-    .assert S_FAR = 1, error
-    beq at_far
+    cpy #S_FAR
+    bcc at_far
     lda distof,y
     sta edist
     ldx cur
     ldy new
     cpy #SOLID
     bcs at_solid
-    lda ch,y
-    cmp fh,y
-    beq at_wall                 ; a shut door
-    lda fid,x
-    cmp fid,y
+    lda nowfid,y
+    bmi at_wall                 ; a shut door
+    cmp nowfid,x
     beq same_floor
     lda lf,x
     beq to_riser
@@ -1801,7 +1839,7 @@ floor_line:                     ; carry is set
     sta ny
     adc #THIN-1
     cmp boty
-    bcs to_riser
+    bcs hidden_floor
     lda fpal,x
     sta spal
     MEET_BOT spal

@@ -183,6 +183,7 @@ rpat:     .res 64       ; style of a wall, or for an open sector, bit 7: water
 rpal:     .res 64
 fid:      .res 64       ; same number: same floor, no boundary between them
 cid:      .res 64
+nowfid:   .res 48       ; `fid`, or $80 for a shut door
 lf:       .res 48       ; log height of the eye above each floor, 0 = not below the eye
 lc:       .res 48
 lines:    .res 5        ; where they are
