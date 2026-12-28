@@ -2260,24 +2260,6 @@ STYLED = $40
 WATERY = $80
 SMOOTH = 8                      ; steps in scale that two columns of a slant may be apart, 12%
 
-; Z set and A = 0: this wall was hit in the cell the last one was hit in, or next to it.
-.macro CELLS_AWAY
-    lda my
-    sec
-    sbc wcell
-    beq :++
-    cmp #1
-    beq :+
-    cmp #<-1
-    beq :+
-    cmp #24
-    beq :+
-    cmp #<-24
-    bne :++
-:   lda #0
-:
-.endmacro
-
 ; The rest of the column is the wall `new`: floor and ceiling up to it, then the wall itself. All
 ; its lines are drawn at once, since both sides are known.
 last_wall:
@@ -2449,22 +2431,10 @@ beside:
 ; A wall with nothing in front of it. When the column two back shows the same one, much of what was
 ; worked out there still holds, and the column between them needs no ray.
 open_wall:
-    lda s
-    sec
-    sbc la
-    tax                         ; log of the wall's distance
     lda col
     clc
     adc #2
     cmp wcol
-    bne @other
-    cpx wlog
-    bne @other
-    lda new
-    cmp wnew
-    bne @other
-    lda cur
-    cmp wcur
     bne @other
     lda octv
     cmp woct
@@ -2472,12 +2442,16 @@ open_wall:
     lda umode
     cmp wmode
     bne @other
-    ; Unless it was hit in the same cell or the next one, there could be a gap between them.
-    CELLS_AWAY
-    bne :+
+    lda cur
+    cmp wcur
+    bne @other
+    lda my
+    cmp wcell
+    bne @moved
+@close:                         ; if hit in the same cell, all else is the same as well
+    lda #0
     sta again
-:   lda my
-    sta wcell
+@same:
     lda col
     sta wcol
     lda wfull
@@ -2487,8 +2461,35 @@ open_wall:
     cmp wdist
     bne @measure
     jmp exact_wall
+@moved:
+    lda new
+    cmp wnew
+    bne @other
+    lda s
+    sec
+    sbc la
+    cmp wlog
+    bne @other
+    ; Unless it was hit in the next cell, there could be a gap between them.
+    lda my
+    tax
+    sec
+    sbc wcell
+    stx wcell
+    cmp #1
+    beq @close
+    cmp #<-1
+    beq @close
+    cmp #24
+    beq @close
+    cmp #<-24
+    beq @close
+    bne @same
 @other:
-    stx wlog
+    lda s
+    sec
+    sbc la                      ; log of the wall's distance
+    sta wlog
     lda new
     sta wnew
     lda cur
@@ -2506,9 +2507,9 @@ open_wall:
     and #SATIN
     beq :+
     jsr satin_lean
-    lda #0                      ; satin isn't in the tables
+    lda #DRAPED
     sta wfull
-    beq @measure
+    bne @measure
 :   jsr new_strip
     ldx cur
     lda full,x
@@ -2521,6 +2522,12 @@ open_wall:
     ldx new
     lda rpal,x
     sta wpal
+    lda #0                      ; no line of it seen yet
+    sta wseen
+    sta wseen+1
+    lda wfull
+    cmp #DRAPED
+    beq :+
     lda s
     lsr
     lsr
@@ -2531,10 +2538,9 @@ open_wall:
     tay
     lda gradeof,y
     sta wgrade
-    lda #0                      ; no line of it seen yet
-    sta wseen
-    sta wseen+1
-    jmp exact_wall
+:   jmp exact_wall
+
+DRAPED = $20                    ; in `wfull`: satin, which isn't in the tables
 
 ; What the tables need to know about a wall: `wdp`, `wstyle`, `wfloor`, `wceil`, and `wown`
 new_strip:
@@ -2601,28 +2607,27 @@ to_strip:
     CODEBANK STRIPS_BANK
     jmp strip_wall
 
+no_base:
+    jmp exact_top
+
 ; The same, with all that known already
 exact_wall:
     ldx cur
     lda lf,x
-    beq @nofloor
+    beq no_base
     sta lh
     clc
     adc s
     LOOKUP expf
     cmp #160
-    bcs @nofloor
+    bcs no_base
     sta boty
-    lda wseen
+    ldy wseen
     bmi :+
     jsr new_base
-:   lda boty
-    clc
-    adc wplaces
-    sta bplace
     clc
     lda boty
-    adc wfirst
+:   adc wfirst
     tay
     lda rowof,y
     sta blo
@@ -2631,22 +2636,23 @@ exact_wall:
     tay
     ldx rowof,y
     inx
+    lda boty
+    adc wplaces
+    sta bplace
     cpx #ROWEND
     bcs :+
     jsr floor_rows
-:   lda wpal
-    sta spal
-    jsr resolve_bot
-@nofloor:
+:   MEET_BOT wpal
 
+exact_top:
     ldx cur
     lda lc,x
-    beq @noceil
+    beq exact_open
     sta lh
     clc
     adc s
     LOOKUP expc
-    beq @noceil
+    beq exact_open
     sta topy
     lda cpal,x
     sta spal
@@ -2669,14 +2675,13 @@ exact_wall:
     tay
     lda rowof,y
     jsr ceil_end
-@noceil:
+exact_open:
     lda toprow
     cmp botend
-    bcs :+
-    ldy new
-    lda rpat,y
-    and #SATIN
-    beq :+
+    bcs :++
+    lda wfull
+    cmp #DRAPED
+    bne :+
     jmp satin_rows
 :   ldx s
     lda levelof,x
