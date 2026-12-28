@@ -2,28 +2,28 @@
 # stairs or ledges: `bake holes` counts views where that happens. Stripes look right from anywhere.
 solid # bunny
 solid C icecream
-solid S satin
-solid M mintsatin
-solid L lilacsatin
-solid B mintsatin
-open  T 96 240 tiles/strawberry sky/lavender     satin
-open  K 32 240 tiles/lavender   sky/lavender     satin
-open  W 8  240 water/mint       sky/lavender     mintsatin
-open  o 8  72  water/mint       lamps/lavender   satin
-open  P 8  104 water/mint       lamps/lavender   satin
-open  a 32 192 tiles/butter     lamps/lavender   lilacsatin
-open  b 56 192 tiles/butter     lamps/lavender   lilacsatin
-open  c 80 192 tiles/butter     lamps/lavender   lilacsatin
-open  g 32 112 tiles/lavender   lamps/butter     satin
-open  H 32 128 tiles/mint       lamps/butter     satin
-open  R 32 224 tiles/strawberry lamps/lavender   mintsatin
-open  s 56 224 tiles/butter     lamps/lavender   mintsatin
-open  D 32 32  tiles/strawberry lamps/lavender   buttersatin  112
-open  E 32 32  tiles/mint       lamps/butter     buttersatin  128
-open  F 32 32  tiles/mint       lamps/butter     buttersatin  128
-open  u 32 136 tiles/butter     lamps/strawberry mintsatin
-open  t 56 136 tiles/butter     lamps/strawberry satin
-open  k 80 176 tiles/mint       lamps/strawberry mintsatin
+solid S candy
+solid M mintcandy
+solid L lilaccandy
+solid B mintcandy
+open  T 96 240 tiles/strawberry sky/lavender     candy
+open  K 32 240 tiles/lavender   sky/lavender     candy
+open  W 8  240 water/mint       sky/lavender     mintcandy
+open  o 8  72  water/mint       lamps/lavender   candy
+open  P 8  104 water/mint       lamps/lavender   candy
+open  a 32 192 tiles/butter     lamps/lavender   lilaccandy
+open  b 56 192 tiles/butter     lamps/lavender   lilaccandy
+open  c 80 192 tiles/butter     lamps/lavender   lilaccandy
+open  g 32 112 tiles/lavender   lamps/butter     candy
+open  H 32 128 tiles/mint       lamps/butter     candy
+open  R 32 224 tiles/strawberry lamps/lavender   mintcandy
+open  s 56 224 tiles/butter     lamps/lavender   mintcandy
+open  D 32 32  tiles/strawberry lamps/lavender   buttercandy  112
+open  E 32 32  tiles/mint       lamps/butter     buttercandy  128
+open  F 32 32  tiles/mint       lamps/butter     buttercandy  128
+open  u 32 136 tiles/butter     lamps/strawberry mintcandy
+open  t 56 136 tiles/butter     lamps/strawberry candy
+open  k 80 176 tiles/mint       lamps/strawberry mintcandy
 start 3.4 9.5 0
 slant 9 14 12 11 K B
 slant 9 6 12 9 B K

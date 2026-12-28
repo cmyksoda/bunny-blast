@@ -1,7 +1,7 @@
 //! Writes the cartridge data and the unrolled drawing code for the assembler.
 
 use crate::{
-    art, decor, folds, geom::*, map::*, music, nes, paint::*, rom::*, sim, sky, strips, tables::*,
+    art, candy, decor, geom::*, map::*, music, nes, paint::*, rom::*, sim, sky, strips, tables::*,
 };
 use std::fmt::Write;
 use std::path::Path;
@@ -548,9 +548,8 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
     }
     // The sky by view angle: where a tile's pixels begin, times the tiles around, and the first tile
     let across = sky::AROUND / 8;
-    let turned = |f: &dyn Fn(usize) -> usize| {
-        (0..64).map(|a| f(sky::turned(a)) as u8).collect::<Vec<u8>>()
-    };
+    let turned =
+        |f: &dyn Fn(usize) -> usize| (0..64).map(|a| f(sky::turned(a)) as u8).collect::<Vec<u8>>();
     bytes(&mut t, "skyphase", &turned(&|x| x % 8 * across));
     bytes(&mut t, "skyfirst", &turned(&|x| x / 8));
     bytes(&mut t, "skywrap", &(0..across + COLS).map(|i| (i % across) as u8).collect::<Vec<_>>());
@@ -626,8 +625,8 @@ pub fn write_all(rom: &Rom, map: &Map, dir: &Path) {
         ("B_FLAT", B_FLAT),
         ("B_LEANS", B_LEANS),
         ("B_SKY", B_SKY),
-        ("B_FOLDS", B_FOLDS),
-        ("FOLD_HAZY", (0..).find(|s| folds::haze_class(*s) < 4).unwrap()),
+        ("B_CANDY", B_CANDY),
+        ("CANDY_HAZY", (0..).find(|s| candy::haze_class(*s) < 4).unwrap()),
         ("ANGLES", ANGLES),
         ("FAR_LOGS", FAR_LOGS),
         ("logt", 0x8000 + LOGT_PAGE * 256),

@@ -1176,7 +1176,8 @@ home_ray:
     bit @done-1                 ; an RTS has bit 6 set
     rts
 
-; Ends the routine it is in. Entries of the floor and ceiling code, by the ninth bits of `ku` and `kv`
+; Ends the routine it is in. Entries of the floor and ceiling code, by the ninth bits of `ku` and
+; `kv`
 .macro DRAW_FLAT variant
     jsr FLATCODE + variant * 15
     CODEBANK DRAW_BANK
@@ -1187,9 +1188,9 @@ home_ray:
 MIRRORED = $80                  ; the ceiling mirrors the floor
 LINED    = $40                  ; and its last row may show a line
 
-; Floor rows from X to botend-1 of the floor `lh` below the eye; then X is botend. While nothing else
-; was drawn, a ceiling as far over the eye mirrors them, so both are drawn at once, all but one row:
-; its line may round to another row than this floor's. Shows other banks, so it can't live in DRAW.
+; Floor rows from X to botend-1 of the floor `lh` below the eye; then X is botend. While nothing
+; else was drawn, the ceiling mirrors them, all but one row that its line may round to. Shows other
+; banks, so it can't live in DRAW.
 floor_rows:
     lda botend
     stx botend
@@ -1345,14 +1346,14 @@ early_flat:
 
 ; ---------------------------------------------------------------- lines across a column
 
-; What is on one side of a line is known when the ray crosses it. It waits until the other side is, too,
-; with everything its tiles need: floor lines at `boty`, ceiling lines at `topy`.
+; What is on one side of a line is known when the ray crosses it. It waits until the other side is,
+; too, with everything its tiles need: floor lines at `boty`, ceiling lines at `topy`.
 NOLINE = $FF                    ; in `blo`: none waits. In `tend` that is 0
 FLOOR  = 0                      ; the first set, before the baker's others
 
-; Rows X to END-1 of a line, NEAR side below or above: where its tiles are, its height, and the palette
-; and tile set of that side. The other side's palette is PAL, its tile set in table CHR at SET.
-; Carry must be clear.
+; Rows X to END-1 of a line, NEAR side below or above: where its tiles are, its height, and the
+; palette and tile set of that side. The other side's palette is PAL, its tile set in table CHR at
+; SET. Carry must be clear.
 .macro LINE_ROWS near, line, place, at, nearpal, pal, chr, set, end
     .local row, near_side, put
 row:
@@ -1389,8 +1390,8 @@ put:
     bcc row
 .endmacro
 
-; The waiting line meets what is drawn next, whose palette is PAL. X = the row after its last one then.
-; With a KIND, it is one of this face that was just set up.
+; The waiting line meets what is drawn next, whose palette is PAL. X = the row after its last one
+; then. With a KIND, it is one of this face that was just set up.
 .macro MEET_BOT pal, kind
     .local inside, met
     ldx blo
@@ -1467,9 +1468,9 @@ high:
 met:
 .endmacro
 
-; A = height of a floor line of KIND: sets it up to wait, with `spal` below it. X = the row after its
-; last one. UP and DOWN: how much further such lines reach when they are far away. Goes to HIDDEN
-; if no open row is left below it for sure.
+; A = height of a floor line of KIND: sets it up to wait, with `spal` below it. X = the row after
+; its last one. UP, DOWN: how much further it reaches far away. Goes to HIDDEN if no open row is
+; left.
 .macro BOT_LINE kind, up, down, hidden
     .local far, done
     sta boty
@@ -1527,8 +1528,8 @@ far:
 done:
 .endmacro
 
-; The same for a ceiling line that meets its wall at once, with `spal` above it: A = the row it begins
-; in. It is never far down.
+; The same for a ceiling line that meets its wall at once, with `spal` above it: A = the row it
+; begins in. It is never far down.
 .macro TOP_LINE kind, up, down
     .local far, done
     sta topy
@@ -1664,8 +1665,8 @@ resolve_top:
     MEET_TOP spal
     rts
 
-; The same if something hides its upper end, or if it begins above the horizon: each half of the screen
-; has its own tiles, and those above aren't what it was set up with.
+; The same if something hides its upper end, or if it begins above the horizon: each half of the
+; screen has its own tiles, and those above aren't what it was set up with.
 meet_bot_slow:
     cpx toprow
     bcs :+
@@ -1789,8 +1790,8 @@ hidden_floor:                   ; the floor's far end is out of sight
 :   clc
     rts
 
-; The ray moves from sector `cur` into the cell or sector `new` at scale `s`, in Y as well, through a
-; face of slope class `kface`, in X as well. Carry set: column finished.
+; The ray moves from sector `cur` into the cell or sector `new` at scale `s`, in Y as well, through
+; a face of slope class `kface`, in X as well. Carry set: column finished.
 event:
     lda steplo,x
     sta kp
@@ -2010,7 +2011,8 @@ ceiling_line:
     ldy new
     jmp ceil_done
 
-; Ceiling of sector X from the open top down to a new line at `ny`. A = the line's set for distance 0.
+; Ceiling of sector X from the open top down to a new line at `ny`. A = the line's set for distance
+; 0.
 fill_ceil:
     pha
     lda cpal,x
@@ -2222,8 +2224,8 @@ no_floor:
     TOP_LINE MOLDING, 0, 2
 .endmacro
 
-; Floor up to the wall `new` and the wall's base, then the same from above. What is left between toprow
-; and botend is the wall's.
+; Floor up to the wall `new` and the wall's base, then the same from above. What is left between
+; toprow and botend is the wall's.
 wall_floor:
     ldx new
     lda rpal,x
@@ -2296,9 +2298,9 @@ ceil_end:
 side_rows:
     ldy new
     lda rpat,y
-    and #STYLED | SATIN
-    cmp #STYLED | SATIN
-    beq side_satin
+    and #STYLED | CANDY
+    cmp #STYLED | CANDY
+    beq side_candy
     and #STYLED
     bne :+
     lda #C_WALL
@@ -2328,7 +2330,7 @@ side_done:
     pla
     sta toprow
     rts
-side_satin:
+side_candy:
     lda toprow
     pha
     lda botend
@@ -2345,14 +2347,14 @@ side_satin:
     LEAN_OF_AXIS
     ora #$30
     sta wdp+1
-:   jsr satin_rows
+:   jsr candy_rows
     jmp side_done
 @slanted:
-    jsr satin_slant
+    jsr candy_slant
     jmp :-
 
-; In `rpat`: hung with satin, and for open sectors
-SATIN = 2
+; In `rpat`: candy stripes, and for open sectors
+CANDY = 2
 OUTSIDE = $20
 STYLED = $40
 WATERY = $80
@@ -2368,9 +2370,9 @@ last_wall:
     FIND_U
     ldy new
     lda rpat,y
-    and #SATIN
+    and #CANDY
     beq @strips
-    jmp satin_wall
+    jmp candy_wall
 @strips:
     lda umode
     bpl :+
@@ -2608,11 +2610,11 @@ open_wall:
     jsr count_lines
     ldy new
     lda rpat,y
-    and #SATIN
+    and #CANDY
     beq :+
-    jsr satin_lean
+    jsr candy_lean
     stx waxis
-    lda #DRAPED
+    lda #STRIPED
     sta wfull
     bne @measure
 :   jsr new_strip
@@ -2632,7 +2634,7 @@ open_wall:
     sta wseen
     sta wseen+1
     lda wfull
-    cmp #DRAPED
+    cmp #STRIPED
     beq :+
     lda s
     lsr
@@ -2677,7 +2679,7 @@ majbacks:                       ; does the ray go backward on its main axis, and
 fmins:
     .byte fyp, 0, fyp, 0, fym, 0, fym, 0, fxp, 0, fxm, 0, fxp, 0, fxm, 0
 
-DRAPED = $20                    ; in `wfull`: satin, which isn't in the tables
+STRIPED = $20                    ; in `wfull`: candy stripes, which aren't in the tables
 
 ; What the tables need to know about a wall: `wdp`, `wstyle`, `wfloor`, `wceil`, and `wown`
 new_strip:
@@ -2809,17 +2811,17 @@ exact_open:
     cmp botend
     bcs :++
     lda wfull
-    cmp #DRAPED
+    cmp #STRIPED
     bne :+
-    jmp satin_rows
+    jmp candy_rows
 :   ldx s
     lda levelof,x
     ora wgrade
     jmp wall_parts
 :   rts
 
-; A line of this wall is on the screen for the first time: what stays the same all along it, and what to
-; add to a height for its first and last row
+; A line of this wall is on the screen for the first time: what stays the same all along it, and
+; what to add to a height for its first and last row
 new_base:
     lda fpal,x
     sta spal
@@ -3124,30 +3126,30 @@ project:
 
 .segment "DRAW"
 
-; The rest of the column is satin.
-satin_wall:
+; The rest of the column has candy stripes.
+candy_wall:
     lda umode
-    bmi satin_partly
+    bmi candy_partly
     lda topy
-    bne satin_partly
+    bne candy_partly
     lda boty
     cmp #160
-    bne satin_partly
+    bne candy_partly
     ldx cur
     lda full,x
     cmp #ROOFED
-    beq satin_partly
+    beq candy_partly
     jmp open_wall
 
-; `wdp` for satin: how wide a pixel of it is, by column, at $A000
-satin_lean:
+; `wdp` for candy stripes: how wide a pixel of them is, by column, at $A000
+candy_lean:
     lda wmode
-    bmi satin_slant
+    bmi candy_slant
     LEAN_OF_AXIS
     ora #$30
     sta wdp+1
     rts
-satin_slant:
+candy_slant:
     lda wturn
     jsr lean_page
     lda wdp+1
@@ -3155,35 +3157,36 @@ satin_slant:
     sta wdp+1
     rts
 
-satin_met:
+candy_met:
     lda wpal
     sta spal
     lda tend
     beq :+
     jsr resolve_top
-:   jmp satin_open
-satin_partly:
+:   jmp candy_open
+candy_partly:
     lda umode
     sta wmode
     jsr wall_floor
-    CEIL_LINE satin_met
+    CEIL_LINE candy_met
     jsr ceil_to
     MEET_TOP wpal, MOLDING
-satin_open:
+candy_open:
     lda toprow
     cmp botend
     bcc :+
     rts
 :   lda wmode
     bpl :+
-    jsr satin_slant
-    jmp satin_rows
+    jsr candy_slant
+    jmp candy_rows
 :   LEAN_OF_AXIS
     ora #$30
     sta wdp+1
 
-; Rows toprow to botend-1 show satin. One tile is enough for a whole column. Leaves carry set.
-satin_rows:
+; Rows toprow to botend-1 show candy stripes. One tile is enough for a whole column. Leaves carry
+; set.
+candy_rows:
     lda #$80 | B_LEANS
     sta $5115
     ldy col
@@ -3194,12 +3197,12 @@ satin_rows:
     lda #$FF
 :   lsr
     lsr
-    ldx #$80 | (B_FOLDS + 1)
+    ldx #$80 | (B_CANDY + 1)
     stx $5115
     ldx s
     ora $A000,x                 ; how hazy
     tay
-    cpx #FOLD_HAZY
+    cpx #CANDY_HAZY
     bcs @near
     lda $A400,y
     sta jv
@@ -3218,7 +3221,7 @@ satin_rows:
 @both:
     ora wpal
     sta exv
-    lda #$80 | B_FOLDS
+    lda #$80 | B_CANDY
     sta $5115
     lda uu
     lsr

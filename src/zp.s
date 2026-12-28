@@ -68,9 +68,9 @@ boty:     .res 1
 topy:     .res 1
 botend:   .res 1
 toprow:   .res 1
-; Lines waiting for their far side, one from below and one from above: the page with their tiles, what
-; to add to a row's place in it, the set they are from, the palette of their near side, and their first
-; row or the one after their last
+; Lines waiting for their far side, one from below and one from above: their tiles' page, what to
+; add to a row's place in it, their set, the near side's palette, and their first row or the one
+; after their last
 bline:    .res 2
 bplace:   .res 1
 bset:     .res 1

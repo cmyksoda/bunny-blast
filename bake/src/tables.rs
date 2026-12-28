@@ -1,6 +1,6 @@
 //! Every number the renderer looks up, apart from the tiles: the console gets exactly these.
 
-use crate::{folds, geom::*, paint::*, strips};
+use crate::{candy, geom::*, paint::*, strips};
 
 /// Keeps the stored log of a ray's direction negative, so that adding it to a scale must carry.
 pub const LD_BIAS: i32 = 19;
@@ -201,7 +201,7 @@ impl Tables {
             heights,
             height_class,
             states,
-            wide: (0..128 * COLS).map(|i| folds::wide(i / COLS, i % COLS)).collect(),
+            wide: (0..128 * COLS).map(|i| candy::wide(i / COLS, i % COLS)).collect(),
         }
     }
 

@@ -1,8 +1,6 @@
 //! Reference renderer: does on the PC what the console does, byte for byte.
 
-use crate::{
-    decor, folds, geom::*, map::*, paint, paint::*, sky, strips, strips::Strips, tables::*,
-};
+use crate::{candy, decor, geom::*, map::*, paint, paint::*, sky, strips, strips::Strips, tables::*};
 
 /// Surfaces no taller than this many pixels are left out.
 pub const THIN: i32 = 3;
@@ -45,8 +43,8 @@ pub enum Look {
         rise: u8,
         y: i8,
     },
-    /// Satin: how wide a pixel is, how hazy, and where in its pair of folds
-    Fold {
+    /// Candy stripes: how wide a pixel is, how hazy, and where in its pair of them
+    Candy {
         width: u8,
         haze: u8,
         place: u8,
@@ -301,10 +299,10 @@ impl Column<'_> {
 
     /// What a wall shows where no pictures are
     fn step_look(&self, f: Face, b: &Sector) -> Look {
-        if let (true, Some(turn)) = (b.satin(), f.turn) {
-            return Look::Fold {
-                width: folds::width_class(f.s, self.t.wide[turn as usize * COLS + self.c]) as u8,
-                haze: folds::haze_class(f.s as usize),
+        if let (true, Some(turn)) = (b.candy(), f.turn) {
+            return Look::Candy {
+                width: candy::width_class(f.s, self.t.wide[turn as usize * COLS + self.c]) as u8,
+                haze: candy::haze_class(f.s as usize),
                 place: f.u % 128 / 2,
             };
         }
@@ -352,7 +350,7 @@ impl Column<'_> {
             let fresh = Run { plane, dist, kappa: f.kappa, grade, rise: [None; 3] };
             self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
         }
-        let tables = shut && !b.satin();
+        let tables = shut && !b.candy();
         if let (true, Some(turn), Some(strips)) = (tables && self.full(&a), f.turn, self.strips) {
             let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             // Behind a pool or over a step, all of it may still be in view.
@@ -569,7 +567,7 @@ impl Column<'_> {
     fn wall(&mut self, f: Face, b: &Sector) {
         let pal = b.riser.pal << 6;
         self.rows(self.step_look(f, b), self.top_row, self.bot_row, pal);
-        let near = f.s as f64 >= s_of_z(decor::PLAIN).round() && !b.satin();
+        let near = f.s as f64 >= s_of_z(decor::PLAIN).round() && !b.candy();
         if let (true, Some(turn), Some(strips)) = (near, f.turn, self.strips) {
             let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             let (from, to) = (found.span.0 as i32, found.span.1 as i32 - 1);
@@ -826,7 +824,7 @@ fn cast(
         let u = if flip != hit.falling { !u } else { u };
         let (cur, new) = (cur_cell.get(), hit.into);
         let open = col.bot_y == 160 && col.top_y == 0 && strips.is_some();
-        let pictures = map.sector(new).shut() && !map.sector(new).satin();
+        let pictures = map.sector(new).shut() && !map.sector(new).candy();
         if open && col.full(map.sector(cur)) && pictures && s as usize >= S_FAR {
             slope.set(Some(Slope { turn: turned as u8 & 127, cur, new, oct, cell, s, u }));
         }

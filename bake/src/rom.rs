@@ -2,7 +2,7 @@
 //! them.
 
 use crate::{
-    folds, folds::Folds, geom::*, map::Map, paint, paint::*, sim, sim::*, sky, sky::Sky, strips,
+    candy, candy::Candy, geom::*, map::Map, paint, paint::*, sim, sim::*, sky, sky::Sky, strips,
     strips::Strips, tables::*, vq,
 };
 use rayon::prelude::*;
@@ -25,7 +25,7 @@ pub const B_SHAPES: usize = 93; // 3 banks: where the shape of a lean and a dist
 pub const B_FLAT: usize = 96; // 16 banks: floors, then ceilings, by view angle
 
 pub const B_SKY: usize = 123;
-pub const B_FOLDS: usize = 124; // 2 banks: tiles by place, then what leads there
+pub const B_CANDY: usize = 124; // 2 banks: tiles by place, then what leads there
 
 /// Banks with the walls' tables
 fn strip_banks() -> Vec<usize> {
@@ -56,11 +56,11 @@ fn strip_pairs(zone: usize) -> Vec<usize> {
     (C_FLAT + FLAT_BANKS..C_USUAL).chain(rest).step_by(2).collect()
 }
 
-/// Satin, the same in all zones
-const C_FOLDS: usize = TWIN + 2;
-const FOLD_BANKS: usize = 6;
+/// Candy stripes, the same in all zones
+const C_CANDY: usize = TWIN + 2;
+const CANDY_BANKS: usize = 6;
 /// The sky, in the two upper zones
-const C_SKY: usize = C_FOLDS + FOLD_BANKS;
+const C_SKY: usize = C_CANDY + CANDY_BANKS;
 const SKY_BANKS: usize = 4;
 
 /// Banks nothing in the view uses, at the end of the first two windows
@@ -96,7 +96,7 @@ pub struct Rom {
     /// First tiles of the misc bank; the art comes after them.
     pub misc: Vec<Tile>,
     pub strips: Strips,
-    pub folds: Folds,
+    pub candy: Candy,
     pub sky: Sky,
     pub report: String,
 }
@@ -250,7 +250,7 @@ pub fn build(map: &Map) -> Rom {
             misc: Vec::new(),
             report: strips.report.clone(),
             strips,
-            folds: Folds::default(),
+            candy: Candy::default(),
             sky: Sky::default(),
         },
         next_page: B_EDGE * 32,
@@ -259,7 +259,7 @@ pub fn build(map: &Map) -> Rom {
     b.tables();
     b.walls();
     b.strips();
-    b.folds(&seen);
+    b.candy(&seen);
     if let Some(outside) = map.sectors.iter().find(|s| s.outside()) {
         b.sky(outside.ceil_mat.pal);
     }
@@ -344,34 +344,38 @@ impl Build {
         self.rom.strips = strips;
     }
 
-    fn folds(&mut self, seen: &Uses) {
+    fn candy(&mut self, seen: &Uses) {
         let mut uses = BTreeMap::new();
         for (look, n) in seen {
-            if let Look::Fold { width, haze, place } = *look {
+            if let Look::Candy { width, haze, place } = *look {
                 let key = (width as usize, haze as usize);
-                uses.entry(key).or_insert_with(|| vec![0.0; folds::PLACES])[place as usize] += n;
+                uses.entry(key).or_insert_with(|| vec![0.0; candy::PLACES])[place as usize] += n;
             }
         }
-        let banks: Vec<usize> = (C_FOLDS..C_FOLDS + FOLD_BANKS).collect();
-        let folds = Folds::build(&uses, &banks);
-        for (bank, tiles) in banks.iter().zip(&folds.tiles) {
+        let banks: Vec<usize> = (C_CANDY..C_CANDY + CANDY_BANKS).collect();
+        let stripes = Candy::build(&uses, &banks);
+        for (bank, tiles) in banks.iter().zip(&stripes.tiles) {
             self.put_tiles(0..ZONES, *bank, tiles);
         }
-        self.put_prg(B_FOLDS, 0, &folds.places);
-        let haze: Vec<u8> = (0..256).map(|s| folds::haze_class(s) << 6).collect();
-        self.put_prg(B_FOLDS + 1, 0, &haze);
+        self.put_prg(B_CANDY, 0, &stripes.places);
+        let haze: Vec<u8> = (0..256).map(|s| candy::haze_class(s) << 6).collect();
+        self.put_prg(B_CANDY + 1, 0, &haze);
         // Half of the hazes each: where the tiles are, low and high, and their bank
-        for (half, groups) in folds.group.chunks(256).enumerate() {
+        for (half, groups) in stripes.group.chunks(256).enumerate() {
             let at = 256 + half * 768;
             let list = |f: &dyn Fn(usize) -> usize| {
                 groups.iter().map(|g| f(*g as usize) as u8).collect::<Vec<_>>()
             };
-            self.put_prg(B_FOLDS + 1, at, &list(&|g| g * folds::PLACES));
-            self.put_prg(B_FOLDS + 1, at + 256, &list(&|g| 0x80 + g * folds::PLACES / 256));
-            self.put_prg(B_FOLDS + 1, at + 512, &list(&|g| *folds.bank.get(g).unwrap_or(&0) as usize));
+            self.put_prg(B_CANDY + 1, at, &list(&|g| g * candy::PLACES));
+            self.put_prg(B_CANDY + 1, at + 256, &list(&|g| 0x80 + g * candy::PLACES / 256));
+            self.put_prg(
+                B_CANDY + 1,
+                at + 512,
+                &list(&|g| *stripes.bank.get(g).unwrap_or(&0) as usize),
+            );
         }
-        self.rom.report += &folds.report;
-        self.rom.folds = folds;
+        self.rom.report += &stripes.report;
+        self.rom.candy = stripes;
     }
 
     fn sky(&mut self, pal: u8) {
@@ -635,7 +639,7 @@ impl Rom {
                 (self.plain[i], (C_MISC + water as usize * TWIN) as u8)
             }
             Look::Wall { tile } => (tile, C_WALL as u8),
-            Look::Fold { width, haze, place } => self.folds.find(width, haze, place),
+            Look::Candy { width, haze, place } => self.candy.find(width, haze, place),
             Look::Sky { row, x } => self.sky.find(row, x),
             Look::Strip { tile, bank, flip } => {
                 let data = |at: u32| self.strips.data[at as usize];

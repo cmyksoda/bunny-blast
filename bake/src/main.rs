@@ -1,7 +1,7 @@
 mod art;
+mod candy;
 mod decor;
 mod emit;
-mod folds;
 mod geom;
 mod map;
 mod music;
@@ -230,7 +230,9 @@ fn main() {
                     }
                 }
             }
-            println!("{bad} of {views} views have undrawn tiles, {hung} have pictures out of place");
+            println!(
+                "{bad} of {views} views have undrawn tiles, {hung} have pictures out of place"
+            );
         }
         // Wall distances against ones found by walking along each ray in tiny steps
         "depth" => {

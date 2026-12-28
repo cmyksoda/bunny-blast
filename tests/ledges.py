@@ -30,7 +30,9 @@ def spans(x, y, eye, angle, column, depth):
             return None
         for c in filter(None, (here, there)):
             end = min(end, line(level.heights[c][0], z))
-            top = max(top, line(level.heights[c][1], z)) if c not in SKY or there not in SKY else top
+            top = (
+                max(top, line(level.heights[c][1], z)) if c not in SKY or there not in SKY else top
+            )
         here = there
     return top, end
 

@@ -1,5 +1,5 @@
-//! Walls hung with satin. Folds that run from top to bottom look the same from any height, so one tile
-//! fills a whole column, on steps as well as on the tallest walls.
+//! Walls with candy stripes. They run from top to bottom and look the same from any height, so one
+//! tile fills a whole column, on steps as well as on the tallest walls.
 
 use crate::{decor, geom::*, paint, paint::*, vq};
 use std::collections::BTreeMap;
@@ -7,11 +7,11 @@ use std::fmt::Write;
 
 /// Pattern number of such walls, after the designs of the wall tables
 pub const PATTERN: u8 = decor::DESIGNS as u8;
-/// Widths and amounts of haze that are told apart, and places in a pair of folds
+/// Widths and amounts of haze that are told apart, and places in a pair of stripes
 pub const WIDTHS: usize = 64;
 pub const HAZES: usize = 8;
 pub const PLACES: usize = 64;
-/// Height units after which the folds repeat, half a cell
+/// Height units after which the stripes repeat, half a cell
 const PAIR: f64 = 32.0;
 /// Keeps the log of how stretched a wall is above zero
 const WIDE_BIAS: f64 = 24.0;
@@ -37,7 +37,7 @@ fn width(class: usize) -> f64 {
     64.0 / FX * 2f64.powf(log / S_OCT)
 }
 
-/// Candy stripes at a place in a pair of them, with a thin white line on both sides of the pale one
+/// The stripes at a place in a pair, with a thin white line on both sides of the pale one
 fn stripes(u: f64, pixel: f64) -> Mix {
     let u = u.rem_euclid(PAIR);
     let line = |at: f64| centered(u - at, PAIR).abs() < 0.8f64.max(pixel * 0.5);
@@ -60,7 +60,7 @@ fn tile(class: usize, haze: usize, place: usize) -> Tile {
 }
 
 #[derive(Default)]
-pub struct Folds {
+pub struct Candy {
     /// By haze and width
     pub group: Vec<u8>,
     /// By group: its bank, and its tiles by place
@@ -70,14 +70,14 @@ pub struct Folds {
     pub report: String,
 }
 
-impl Folds {
-    pub fn build(uses: &BTreeMap<(usize, usize), Vec<f32>>, banks: &[usize]) -> Folds {
-        let mut out = Folds { group: vec![0; HAZES * WIDTHS], ..Folds::default() };
+impl Candy {
+    pub fn build(uses: &BTreeMap<(usize, usize), Vec<f32>>, banks: &[usize]) -> Candy {
+        let mut out = Candy { group: vec![0; HAZES * WIDTHS], ..Candy::default() };
         if uses.is_empty() {
             return out;
         }
         let keys: Vec<(usize, usize)> = uses.keys().copied().collect();
-        assert!(keys.len() <= 128, "{} kinds of folds don't fit a bank", keys.len());
+        assert!(keys.len() <= 128, "{} kinds of stripes don't fit a bank", keys.len());
         for (i, group) in out.group.iter_mut().enumerate() {
             let (haze, class) = (i / WIDTHS, i % WIDTHS);
             let far = |k: &(usize, usize)| k.0.abs_diff(class) + 6 * k.1.abs_diff(haze);
@@ -91,7 +91,7 @@ impl Folds {
         out.bank = bank.iter().map(|b| banks[*b as usize] as u8).collect();
         out.places = index.concat();
         out.tiles = tiles;
-        let _ = writeln!(out.report, "folds: {} kinds, error {error:.2}", keys.len());
+        let _ = writeln!(out.report, "candy: {} kinds, error {error:.2}", keys.len());
         out
     }
 

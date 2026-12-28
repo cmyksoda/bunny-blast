@@ -40,7 +40,8 @@ fn sample(x: f64, y: f64) -> Mix {
         if dy > 6.0 {
             continue;
         }
-        let deep = PUFFS.iter().map(|(px, py, r)| r - (dx - px).hypot(dy - py)).fold(-1.0, f64::max);
+        let deep =
+            PUFFS.iter().map(|(px, py, r)| r - (dx - px).hypot(dy - py)).fold(-1.0, f64::max);
         if deep > 0.0 {
             // Lit from the upper left
             let lit = PUFFS.iter().map(|(px, py, r)| r - (dx - px + 2.2).hypot(dy - py + 2.6));
@@ -81,11 +82,8 @@ pub struct Sky {
 impl Sky {
     /// `banks`: for the upper and the lower half of its rows
     pub fn build(banks: &[usize]) -> Sky {
-        let mut out = Sky {
-            tiles: vec![0; TALL * AROUND],
-            banks: vec![0; TALL * 8],
-            ..Sky::default()
-        };
+        let mut out =
+            Sky { tiles: vec![0; TALL * AROUND], banks: vec![0; TALL * 8], ..Sky::default() };
         for zone in 0..2 {
             let keys: Vec<(usize, usize)> =
                 (0..TALL / 2 * 8).map(|i| (zone * TALL / 2 + i / 8, i % 8)).collect();
