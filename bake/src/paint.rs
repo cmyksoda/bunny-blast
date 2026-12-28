@@ -92,7 +92,7 @@ pub fn pick(mix: Mix, fog: f64, x: usize, y: usize) -> u8 {
 }
 
 /// Samples are taken with 0, 0 in the tile's middle; `fog` gets pixel centers.
-fn paint(fog: impl Fn(f64, f64) -> f64, sample: impl Fn(f64, f64) -> Mix) -> Tile {
+pub fn paint(fog: impl Fn(f64, f64) -> f64, sample: impl Fn(f64, f64) -> Mix) -> Tile {
     const N: usize = 4;
     let mut out = [0u8; 64];
     for y in 0..8 {

@@ -1,7 +1,7 @@
 //! Level data: sectors, the cell grid, and the slanted lines that cut cells in two, read from a
 //! text file.
 
-use crate::{decor, strips};
+use crate::{decor, folds, sky, strips};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mat {
@@ -30,6 +30,13 @@ impl Sector {
     /// Nothing to see in here, but its side: a wall or a shut door
     pub fn shut(&self) -> bool {
         self.solid || self.lift > 0 && self.ceil == self.floor
+    }
+    pub fn outside(&self) -> bool {
+        !self.solid && self.ceil_mat.pat == sky::PATTERN
+    }
+    /// Its side is hung with satin.
+    pub fn satin(&self) -> bool {
+        self.riser.pat == folds::PATTERN
     }
     /// What the colors its design was made in have to be turned by
     pub fn tint(&self) -> u8 {
@@ -162,14 +169,18 @@ pub struct Map {
 
 /// Walls and doors: a design, and the color of its paper. In another color than its own, the
 /// picture trades colors as well.
-const WALLS: [(&str, usize, &str); 4] = [
+const WALLS: [(&str, usize, &str); 8] = [
     ("bunny", decor::BUNNY, "mint"),
     ("icecream", 1 - decor::BUNNY, "strawberry"),
     ("honeybunny", decor::BUNNY, "butter"),
     ("sherbet", 1 - decor::BUNNY, "lavender"),
+    ("satin", folds::PATTERN as usize, "strawberry"),
+    ("mintsatin", folds::PATTERN as usize, "mint"),
+    ("lilacsatin", folds::PATTERN as usize, "lavender"),
+    ("buttersatin", folds::PATTERN as usize, "butter"),
 ];
 const FLOORS: [&str; 2] = ["tiles", "water"];
-const CEILINGS: [&str; 1] = ["lamps"];
+const CEILINGS: [&str; 2] = ["lamps", "sky"];
 const COLORS: [&str; 4] = ["strawberry", "mint", "lavender", "butter"];
 
 fn index(list: &[&str], name: &str) -> u8 {

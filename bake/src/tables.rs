@@ -1,6 +1,6 @@
 //! Every number the renderer looks up, apart from the tiles: the console gets exactly these.
 
-use crate::{geom::*, paint::*, strips};
+use crate::{folds, geom::*, paint::*, strips};
 
 /// Keeps the stored log of a ray's direction negative, so that adding it to a scale must carry.
 pub const LD_BIAS: i32 = 19;
@@ -61,6 +61,8 @@ pub struct Tables {
     pub height_class: Vec<u8>,
     /// Pattern state by [spread][mirrored][position]
     pub states: Vec<u8>,
+    /// Log of how stretched a wall is, by half a turn of angles and column
+    pub wide: Vec<u8>,
 }
 
 pub fn argmin(n: usize, f: impl Fn(usize) -> f64) -> usize {
@@ -199,6 +201,7 @@ impl Tables {
             heights,
             height_class,
             states,
+            wide: (0..128 * COLS).map(|i| folds::wide(i / COLS, i % COLS)).collect(),
         }
     }
 

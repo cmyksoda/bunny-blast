@@ -1,6 +1,8 @@
 //! Reference renderer: does on the PC what the console does, byte for byte.
 
-use crate::{decor, geom::*, map::*, paint, paint::*, strips, strips::Strips, tables::*};
+use crate::{
+    decor, folds, geom::*, map::*, paint, paint::*, sky, strips, strips::Strips, tables::*,
+};
 
 /// Surfaces no taller than this many pixels are left out.
 pub const THIN: i32 = 3;
@@ -42,6 +44,17 @@ pub enum Look {
         set: u8,
         rise: u8,
         y: i8,
+    },
+    /// Satin: how wide a pixel is, how hazy, and where in its pair of folds
+    Fold {
+        width: u8,
+        haze: u8,
+        place: u8,
+    },
+    /// `x`: the sky's first pixel in the tile
+    Sky {
+        row: u8,
+        x: u8,
     },
     /// From the wall tables: where its tile number and its bank are
     Strip {
@@ -139,6 +152,8 @@ struct Column<'a> {
     mixed: bool,
     /// The floor being drawn is water.
     wet: bool,
+    /// There is sky instead of a ceiling.
+    outside: bool,
 }
 
 /// S or another sum that must carry, since the second term is stored negative.
@@ -210,6 +225,10 @@ impl Column<'_> {
     }
 
     fn flat(&mut self, ceil: bool, lh: u8, row: i32, pal: u8) {
+        if ceil && self.outside {
+            let x = sky::place(self.pose.theta, self.c);
+            return self.put(row, Look::Sky { row: row as u8, x }, pal);
+        }
         self.frame.lh[row as usize * COLS + self.c] = lh;
         let r = if ceil { 9 - row } else { row - 10 } as usize;
         // Only the usual height has tiles for it.
@@ -278,7 +297,15 @@ impl Column<'_> {
         self.run.map_or(self.t.grade[(self.t.lean[f.kappa] | f.s >> 4) as usize], |r| r.grade)
     }
 
-    fn step_look(&self, f: Face) -> Look {
+    /// What a wall shows where no pictures are
+    fn step_look(&self, f: Face, b: &Sector) -> Look {
+        if let (true, Some(turn)) = (b.satin(), f.turn) {
+            return Look::Fold {
+                width: folds::width_class(f.s, self.t.wide[turn as usize * COLS + self.c]) as u8,
+                haze: folds::haze_class(f.s as usize),
+                place: f.u % 128 / 2,
+            };
+        }
         Look::Wall { tile: self.grade(f) << 4 | self.t.level[f.s as usize] }
     }
 
@@ -310,6 +337,7 @@ impl Column<'_> {
     fn event(&mut self, map: &Map, cur: u8, new: u8, f: Face) -> bool {
         let (a, b) = (*map.sector(cur), *map.sector(new));
         self.wet = a.floor_mat.pat == WATER;
+        self.outside = a.outside();
         let far = (f.s as usize) < S_FAR;
         let shut = b.shut() && !far;
         let last = shut || far;
@@ -322,7 +350,8 @@ impl Column<'_> {
             let fresh = Run { plane, dist, kappa: f.kappa, grade, rise: [None; 3] };
             self.run = Some(Run { kappa: f.kappa, ..same.unwrap_or(fresh) });
         }
-        if let (true, Some(turn), Some(strips)) = (shut && self.full(&a), f.turn, self.strips) {
+        let tables = shut && !b.satin();
+        if let (true, Some(turn), Some(strips)) = (tables && self.full(&a), f.turn, self.strips) {
             let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             // Behind a pool or over a step, all of it may still be in view.
             let top = self.top.map_or(self.top_row, |e| e.hi + 1);
@@ -358,10 +387,19 @@ impl Column<'_> {
                 }
             }
         }
-        if shut && self.roofed(&a) && self.roofed_wall(&a, &b, f) {
+        if tables && self.roofed(&a) && self.roofed_wall(&a, &b, f) {
             return true;
         }
-        if last || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) {
+        if far && a.outside() {
+            // It goes down to the horizon, and no line ends it.
+            self.resolve_top(pal(a.ceil_mat));
+            for row in self.top_row..=self.bot_row.min(sky::TALL as i32 - 1) {
+                self.flat(true, 0, row, pal(a.ceil_mat));
+            }
+            self.top_row = self.top_row.max(self.bot_row.min(sky::TALL as i32 - 1) + 1);
+        } else if last
+            || (a.ceil, a.ceil_mat) != (b.ceil, b.ceil_mat) && !(a.outside() && b.outside())
+        {
             let lh = self.lh(a.ceil - self.pose.eye);
             let y = self.t.exp_ceil[f.s as usize + lh as usize] as i32;
             if lh != 0 && y > self.top_y + thin {
@@ -384,7 +422,7 @@ impl Column<'_> {
             }
         }
         if last {
-            if shut {
+            if tables {
                 self.frame.strip[self.c] = f.turn.map(|t| (f.s, t));
             }
             self.frame.ends[self.c] = if far { 0 } else { f.s };
@@ -442,7 +480,7 @@ impl Column<'_> {
                 b.tint(),
             );
         }
-        self.rows(self.step_look(f), to, self.bot_row, pal);
+        self.rows(self.step_look(f, b), to, self.bot_row, pal);
         self.frame.strip[self.c] = Some((f.s, turn));
         self.frame.ends[self.c] = f.s;
         self.top_row = self.bot_row + 1;
@@ -502,7 +540,7 @@ impl Column<'_> {
     /// Rows of a step's side or a lintel's: a piece of the wall it is styled as, or one color
     fn side(&mut self, f: Face, b: &Sector, from: i32, to: i32) {
         if !b.styled {
-            return self.rows(self.step_look(f), from, to, b.riser.pal << 6);
+            return self.rows(self.step_look(f, b), from, to, b.riser.pal << 6);
         }
         let open = (self.top_row, self.bot_row);
         (self.top_row, self.bot_row) = (from, to);
@@ -517,8 +555,8 @@ impl Column<'_> {
     /// end, it is plain.
     fn wall(&mut self, f: Face, b: &Sector) {
         let pal = b.riser.pal << 6;
-        self.rows(self.step_look(f), self.top_row, self.bot_row, pal);
-        let near = f.s as f64 >= s_of_z(decor::PLAIN).round();
+        self.rows(self.step_look(f, b), self.top_row, self.bot_row, pal);
+        let near = f.s as f64 >= s_of_z(decor::PLAIN).round() && !b.satin();
         if let (true, Some(turn), Some(strips)) = (near, f.turn, self.strips) {
             let found = strips.find(f.s, turn, self.c, f.u, b.riser.pat as usize);
             let (from, to) = (found.span.0 as i32, found.span.1 as i32 - 1);
@@ -674,6 +712,7 @@ impl<'a> Column<'a> {
             strips,
             mixed: false,
             wet: false,
+            outside: false,
         };
         new.mixed = !new.full(home);
         new

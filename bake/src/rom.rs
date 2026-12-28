@@ -1,7 +1,10 @@
 //! Chooses the tiles for a level and lays out every table and tile the way the cartridge holds
 //! them.
 
-use crate::{geom::*, map::Map, paint, paint::*, sim, sim::*, strips, strips::Strips, tables::*, vq};
+use crate::{
+    folds, folds::Folds, geom::*, map::Map, paint, paint::*, sim, sim::*, sky::Sky, strips,
+    strips::Strips, tables::*, vq,
+};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
@@ -46,9 +49,16 @@ const _: () = assert!(C_EDGE + EDGE_BANKS[0] <= C_FLAT && C_EDGE + EDGE_BANKS[1]
 
 /// Banks for the walls' tiles in a zone, each followed by one for their mirror images: what is left
 fn strip_pairs(zone: usize) -> Vec<usize> {
-    let rest = if zone < 2 { TWIN..C_SPRITES } else { TWIN + 2..C_USUAL + TWIN };
+    let rest = if zone < 2 { C_SKY + SKY_BANKS..C_SPRITES } else { C_SKY..C_USUAL + TWIN };
     (C_FLAT + FLAT_BANKS..C_USUAL).chain(rest).step_by(2).collect()
 }
+
+/// Satin, the same in all zones
+const C_FOLDS: usize = TWIN + 2;
+const FOLD_BANKS: usize = 6;
+/// The sky, in the two upper zones
+const C_SKY: usize = C_FOLDS + FOLD_BANKS;
+const SKY_BANKS: usize = 4;
 
 /// Banks nothing in the view uses, at the end of the first two windows
 pub const C_SPRITES: usize = 60;
@@ -83,6 +93,8 @@ pub struct Rom {
     /// First tiles of the misc bank; the art comes after them.
     pub misc: Vec<Tile>,
     pub strips: Strips,
+    pub folds: Folds,
+    pub sky: Sky,
     pub report: String,
 }
 
@@ -235,6 +247,8 @@ pub fn build(map: &Map) -> Rom {
             misc: Vec::new(),
             report: strips.report.clone(),
             strips,
+            folds: Folds::default(),
+            sky: Sky::default(),
         },
         next_page: B_EDGE * 32,
     };
@@ -242,6 +256,10 @@ pub fn build(map: &Map) -> Rom {
     b.tables();
     b.walls();
     b.strips();
+    b.folds(&seen);
+    if map.sectors.iter().any(|s| s.outside()) {
+        b.sky();
+    }
     b.plain(&seen);
     b.flats(&seen);
     b.edges(&seen);
@@ -319,6 +337,35 @@ impl Build {
             }
         }
         self.rom.strips = strips;
+    }
+
+    fn folds(&mut self, seen: &Uses) {
+        let mut uses = BTreeMap::new();
+        for (look, n) in seen {
+            if let Look::Fold { width, haze, place } = *look {
+                let key = (width as usize, haze as usize);
+                uses.entry(key).or_insert_with(|| vec![0.0; folds::PLACES])[place as usize] += n;
+            }
+        }
+        let banks: Vec<usize> = (C_FOLDS..C_FOLDS + FOLD_BANKS).collect();
+        let folds = Folds::build(&uses, &banks);
+        for (bank, tiles) in banks.iter().zip(&folds.tiles) {
+            self.put_tiles(0..ZONES, *bank, tiles);
+        }
+        self.rom.report += &folds.report;
+        self.rom.folds = folds;
+    }
+
+    fn sky(&mut self) {
+        let banks: Vec<usize> = (C_SKY..C_SKY + SKY_BANKS).collect();
+        let sky = Sky::build(&banks);
+        for (zone, tiles) in sky.books.iter().enumerate() {
+            for (bank, tiles) in banks.iter().zip(tiles.chunks(256)) {
+                self.put_tiles(zone..zone + 1, *bank, tiles);
+            }
+        }
+        self.rom.report += &sky.report;
+        self.rom.sky = sky;
     }
 
     fn plain(&mut self, seen: &Uses) {
@@ -562,6 +609,8 @@ impl Rom {
                 (self.plain[i], (C_MISC + water as usize * TWIN) as u8)
             }
             Look::Wall { tile } => (tile, C_WALL as u8),
+            Look::Fold { width, haze, place } => self.folds.find(width, haze, place),
+            Look::Sky { row, x } => self.sky.find(row, x),
             Look::Strip { tile, bank, flip } => {
                 let data = |at: u32| self.strips.data[at as usize];
                 (data(tile), (data(bank) & 63) ^ flip as u8)
