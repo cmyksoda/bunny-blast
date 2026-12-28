@@ -1196,7 +1196,8 @@ floor_rows:
     lda botend
     stx botend
     cmp #ROWEND
-    bne @early
+    bne short_floor
+whole_floor:                    ; the same when that is all the way down, and botend is set
     ldy cur
     lda full,y
     bpl lone_rows
@@ -1212,7 +1213,7 @@ floor_rows:
     sta toprow
     lda #MIRRORED | LINED
     bne both_rows
-@early:
+short_floor:
     sbc #ROWMID                 ; carry is clear
     sta flast
     ldy cur
@@ -2545,10 +2546,6 @@ open_wall:
     bne @same
 @other:
     ldx octn                    ; what `between` needs to know about the rays here
-    lda majbacks,x
-    sta majback
-    lda majbacks+1,x
-    sta minback
     lda fmins,x
     tax
     lda 0,x
@@ -2569,15 +2566,18 @@ open_wall:
     sta wcell
     lda col
     sta wcol
+    jsr count_lines
     ldy new
     lda rpat,y
     and #SATIN
     beq :+
     jsr satin_lean
+    stx waxis
     lda #DRAPED
     sta wfull
     bne @measure
 :   jsr new_strip
+    stx waxis
     ldx cur
     lda full,x
     sta wfull
@@ -2606,6 +2606,32 @@ open_wall:
     lda gradeof,y
     sta wgrade
 :   jmp exact_wall
+
+; Gridlines between the first one ahead of the camera and this wall's
+count_lines:
+    ldy my
+    ldx octn
+    lda umode
+    bne @minor
+    lda mod24,y
+    ldy majbacks,x
+    beq @count
+    eor #$FF
+    clc
+    adc #24                     ; the window starts at column 23 then
+    bne @count
+@minor:
+    lda div24,y
+    ldy majbacks+1,x
+    beq @count
+    eor #$FF
+    clc
+    adc #10                     ; it starts at row 9
+@count:
+    tay
+    dey
+    sty wlines
+    rts
 
 majbacks:                       ; does the ray go backward on its main axis, and on the other one
     .byte 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1
@@ -2705,7 +2731,8 @@ exact_wall:
     sta bplace
     cpx #ROWEND
     bcs :+
-    jsr floor_rows
+    stx botend
+    jsr whole_floor
 :   MEET_BOT wpal
 
 exact_top:
@@ -2812,49 +2839,31 @@ between:
     lda (p_lv),y
     sta lv
     bit wmode
-    bpl :+
-    jmp @halfway
-:   lda (p_m),y
+    bmi @halfway
+    lda (p_m),y
     sta m
     sta $5205
-    lda octn
-    cmp #8
-    lda #0
-    rol
-    eor wmode                   ; which of its axes the wall is across
-    bne @y
+    lda waxis
+    bne :+
     lda (p_lx),y
-    bcc @set                    ; always: nothing carried
-@y:
-    lda (p_ly),y
-@set:
-    sta la
-    clc
+    jmp :++
+:   lda (p_ly),y
+:   clc
     adc wlog
     sta s
+    sta zbuf,y
+    sta done,y
     lda #STEPS_BANK
     sta $5114
     lda #ROWEND
     sta botend
     lda #ROW0
     sta toprow
-    ldy col
     sta exact,y
-    lda s
-    sta zbuf,y
-    sta done,y
-    ldy my
+    ldx wlines
     lda wmode
     bne @minor
     ; on the main axis: fraction + m * (distance to the first gridline + lines beyond it)
-    lda mod24,y
-    ldx majback
-    beq :+
-    eor #$FF
-    clc
-    adc #24                     ; the window starts at column 23 then
-:   tax
-    dex
     lda fmaj
     eor #$FF
     sta $5206
@@ -2865,16 +2874,24 @@ between:
     clc
     adc $5205
     jmp @flip
+@halfway:                       ; along a slant
+    lda #STEPS_BANK
+    sta $5114
+    lda #ROWEND
+    sta botend
+    lda #ROW0
+    sta toprow
+    sta exact,y
+    sta done,y
+    lda umid
+    sta uu
+    lda smid
+    sta s
+    sta zbuf,y
+    jsr to_strip
+    jmp @drawn
 @minor:
     ; the other one: distance / m
-    lda div24,y
-    ldx minback
-    beq :+
-    eor #$FF
-    clc
-    adc #10                     ; it starts at row 9
-:   tax
-    dex
     lda #0
     sec
     sbc fmin
@@ -2904,32 +2921,15 @@ between:
 @flip:
     eor uflip
     sta uu
-    jsr @draw
+    lda wfull
+    bmi :+
+    jsr exact_wall
 @drawn:
     dec left
     dec col
     rts
-@halfway:                       ; along a slant
-    lda #STEPS_BANK
-    sta $5114
-    lda #ROWEND
-    sta botend
-    lda #ROW0
-    sta toprow
-    sta exact,y
-    sta done,y
-    lda umid
-    sta uu
-    lda smid
-    sta s
-    sta zbuf,y
-    jsr to_strip
+:   jsr to_strip
     jmp @drawn
-@draw:
-    lda wfull
-    bpl :+
-    jmp to_strip
-:   jmp exact_wall
 
 ; The open rows show the wall and the ceiling over it, as the tables have them. Only the wall's foot
 ; is at another height.

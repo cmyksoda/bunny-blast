@@ -126,8 +126,8 @@ wplaces:  .res 2        ; height for places and rows
 wfirst:   .res 2
 wlast:    .res 2
 fmin:     .res 1        ; how far into its cell the camera is on the ray's lesser axis
-majback:  .res 1
-minback:  .res 1
+wlines:   .res 1        ; gridlines between the first one and this wall's
+waxis:    .res 1        ; 0: it is across x, else y
 ; floors and ceilings
 ku:       .res 1        ; log distance along both axes, before the row's share
 kv:       .res 1
