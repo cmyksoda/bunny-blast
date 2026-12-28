@@ -52,6 +52,7 @@ TITLE = SECTION
 MAIN = SECTION * len(MENU)
 CLIPS = [(m[0], TITLE + n * SECTION, SECTION) for n, m in enumerate(MENU)]
 TOTAL = TITLE + MAIN + END
+EXTRA = []  # more sounds, as functions of the sample rate, with the frame each one starts on
 
 
 def ease(t):
@@ -202,7 +203,7 @@ DRIFT = [
 ]
 
 
-def title(f):
+def title(f, jolt=0):
     px = np.empty((216, 384, 3), np.uint8)
     px[:] = rgb(HAZE)
     for x, y, speed, color in DRIFT:
@@ -223,7 +224,7 @@ def title(f):
         px[hill] = rgb("#ffffff")
         px[hill & checks] = rgb(color)
     rise = round((1 - ease(f / 46)) * 190)
-    paste(px, LOGO, 79, 24 + rise + (1 if f > 90 and f % 48 < 24 else 0))
+    paste(px, LOGO, 79, 24 + rise + jolt + (1 if f > 90 and f % 48 < 24 else 0))
     big = grow(px, 5)
     t = ease((f - 48) / 30)
     blend(big, TAGLINE, (W - TAGLINE.width) // 2, 782 + round(24 * (1 - t)), t)
@@ -484,6 +485,9 @@ def sound():
     for name, start, length in CLIPS:
         part = load(name)[: at(length)]
         mix[at(start) :][: len(part)] += part - part.mean()
+    for made, start in EXTRA:
+        part = made(rate) * np.abs(song).max()
+        mix[at(start) :][: len(part)] += part
     # the second half of the title's tune, the part that comes home
     tune = load("music")[at(512) :][: at(END)].copy()
     tune[at(512) :] = 0

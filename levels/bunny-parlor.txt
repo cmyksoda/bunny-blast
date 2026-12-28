@@ -28,7 +28,7 @@ thing imp 15.0 13.8
 thing imp 20.6 14.2
 thing imp 19.6 18.0
 thing imp 7.4 14.0
-thing imp 1.9 18.9
+thing imp 1.5 19.5
 thing imp 9.6 7.2
 thing imp 2.0 10.6
 thing heart 20.6 11.3
@@ -59,8 +59,8 @@ CCCCCFCCCCCCCCCCCCCEECCC
 #,,,,,,,,,,,,,wwwwwwwwCC
 ###,,,,,,,,,,,wwwwwwwwCC
 ###,,,,,,#CCCCwwwwwwwwCC
-#TTT,,,,,#CCCCwwwwwwwwCC
-#TTT,,,,,#CCCCwwwwwwwwCC
+#,,,,,,,,#CCCCwwwwwwwwCC
+#T,,,,,,,#CCCCwwwwwwwwCC
 ##########CCCCCCCCCCCCCC
 ##########CCCCCCCCCCCCCC
 ##########CCCCCCCCCCCCCC

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """The 20 fps check: plays the real game (imps, music, late columns and all) from every open cell in
 16 directions, and reports video frames per picture and columns copied. With "crowd", four angry imps
-stand 1 to 3 cells ahead at every spot. sweep.py [angles per spot] [crowd]"""
+stand 1 to 3 cells ahead at every spot. sweep.py [angles per spot] [crowd] [jobs=4]"""
 
 import math, os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 import level
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = os.path.abspath(os.environ.get("OUT") or f"{root}/project-data/build")
 crowd = "crowd" in sys.argv
 turns = next((int(a) for a in sys.argv[1:] if a.isdigit()), 16)
+jobs = next((int(a[5:]) for a in sys.argv if a.startswith("jobs=")), 4)  # emulators at once, 0.3 GB each
 spots = [
     (x, y, f)
     for y in range(24)
@@ -27,15 +29,6 @@ sym = {
     for m in re.finditer(r"al (\w+) \.(\w+)", open(f"{build}/longshot.lbl").read())
 }
 names = "px py theta hearts over frame_begin late_column irq_upload vcount posed kind xlo xhi ylo yhi state".split()
-lua = (
-    "SYM={"
-    + ",".join(f"{n}={sym[n]}" for n in names)
-    + "}\nPOSES={"
-    + ",".join("{%d,%d,%d}" % p for p in poses)
-    + "}\n"
-)
-
-
 def ahead(x, y, t):
     a = t * math.tau / 256
     spots = [
@@ -48,8 +41,7 @@ def ahead(x, y, t):
     return "{" + ",".join("{%d,%d}" % (max(px, 0), max(py, 0)) for px, py in spots) + "}"
 
 
-lua += "CROWD={" + (",".join(ahead(*p) for p in poses) if crowd else "") + "}\n"
-lua += """
+LUA = """
 local mem, n, i, pic, last, copies, before = emu.memType.nesDebug, 0, 1, 0, nil, 0, 0
 local function on(name, f) emu.addMemoryCallback(f, emu.callbackType.exec, SYM[name], SYM[name], emu.cpuType.nes) end
 emu.addEventCallback(function() emu.setInput({start = n > 60 and n < 66}, 0) end, emu.eventType.inputPolled)
@@ -78,23 +70,34 @@ on("irq_upload", function()
   last = n
 end)
 """
-open(f"{build}/sweep.lua", "w").write(lua)
-run = subprocess.run(
-    [
-        f"{root}/project-data/tools/mesen/Mesen",
-        "--testrunner",
-        "--timeout=3000",
-        f"{build}/longshot.nes",
-        f"{build}/sweep.lua",
-    ],
-    capture_output=True,
-    text=True,
-    timeout=3100,
-)
-got = [
-    (int(a) - 1, int(b), int(c))
-    for _, a, b, c in (l.split() for l in run.stdout.splitlines() if l.startswith("W "))
-]
+
+
+def play(job):
+    """Plays every so many poses in an emulator of its own"""
+    mine = range(job, len(poses), jobs)
+    tables = "SYM={" + ",".join(f"{n}={sym[n]}" for n in names) + "}\n"
+    tables += "POSES={" + ",".join("{%d,%d,%d}" % poses[i] for i in mine) + "}\n"
+    tables += "CROWD={" + (",".join(ahead(*poses[i]) for i in mine) if crowd else "") + "}\n"
+    script = f"{build}/sweep-{job}.lua"
+    open(script, "w").write(tables + LUA)
+    run = subprocess.run(
+        [
+            f"{root}/project-data/tools/mesen/Mesen",
+            "--testrunner",
+            "--timeout=3000",
+            f"{build}/longshot.nes",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=3100,
+    )
+    lines = [l.split() for l in run.stdout.splitlines() if l.startswith("W ")]
+    return [(mine[int(a) - 1], int(b), int(c)) for _, a, b, c in lines]
+
+
+with ThreadPoolExecutor(jobs) as pool:
+    got = sorted(sum(pool.map(play, range(jobs)), []))
 worst, pace = {}, {}
 for i, f, c in got:
     k = poses[i][0] >> 8, poses[i][1] >> 8

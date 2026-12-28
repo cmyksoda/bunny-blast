@@ -1,28 +1,31 @@
 // What happens in each clip. Everything before `shoot` gets there off camera.
 const { UP, DOWN, LEFT, RIGHT, B } = require("./record.js");
 
-const alongHall = [
+const toDoor = [
   [5, 2.4],
   [10, 2.3],
-];
-const roundBend = [
   [14.2, 2.6],
   [16.6, 4.6],
   [18.6, 6.9],
   [19.4, 9.2],
+  [19.4, 10.6],
 ];
 const throughPool = [
   [19.4, 11.4],
   [19.4, 13.2],
   [18.6, 15.2],
   [15.6, 16.2],
-];
-const toLedge = [
   [12, 16],
   [9, 15.9],
-  [6.8, 16.8],
-  [5.2, 18.3],
-  [2.4, 18.5],
+];
+const toBox = [
+  [6.4, 16.6],
+  [4.6, 18.2],
+];
+const upTheStep = [
+  [2.6, 18.9],
+  [1.6, 19.4],
+  [2.8, 18.4],
 ];
 const throughMint = [
   [5.6, 15.4],
@@ -48,37 +51,16 @@ module.exports = {
     await p.listen(name, 2 * 512 + 60, 0);
     await p.listen("song", 7 * 384 + 60, 1);
   },
-  // Close along the posters and around the bend
-  async tiles(p, name) {
-    befriend(p, ...alongHall, ...roundBend);
-    p.go(...back(roundBend), [6, 2.2], [3.4, 2.9]);
+  // Once around the whole level: close along the posters, down the long hallway and around its bend, through
+  // the pool, up the little step, and out through the mint room
+  async walk(p, name) {
+    befriend(p, ...toDoor, ...throughPool, ...toBox, ...throughMint);
+    p.go(...back(throughMint), ...back(toBox), ...back(throughPool), ...back(toDoor), [2.2, 2.9]);
     p.face(0, 0, 3);
     p.run(30);
     p.shoot(name);
-    p.go([6, 2.9], [9.4, 1.9], [12.4, 2.7], [15, 2.5], [17.2, 5.4], [18.9, 7], [19.6, 9.4]);
-    p.face(140);
-    p.run(200);
-    await p.cut();
-  },
-  // The long hallway, straight on, and what comes out of the haze behind the bend
-  async fog(p, name) {
-    befriend(p, ...alongHall, ...roundBend);
-    p.go(...back(roundBend), ...back(alongHall), [1.8, 2.5]);
-    p.face(0, 0, 3);
-    p.run(30);
-    p.shoot(name);
-    p.go(...alongHall, ...roundBend, [19.4, 10.8]);
-    p.run(200);
-    await p.cut();
-  },
-  // The pool, up on the ledge and down again, and out through the mint room's low passage
-  async all(p, name) {
-    befriend(p, ...alongHall, ...roundBend, ...throughPool, ...toLedge, ...throughMint);
-    p.go(...back(throughMint), ...back(toLedge), ...back(throughPool), [19.4, 10.6]);
-    p.face(64, 0, 3);
-    p.run(120);
-    p.shoot(name);
-    p.go(...throughPool, ...toLedge, ...throughMint, [4.5, 3.2], [7, 2.5]);
+    p.go([4.6, 2.9], [7.6, 1.9], [10.4, 2.8], [13.4, 2.2], [16.2, 4.2], [18.4, 6.7], [19.4, 9.2]);
+    p.go(...throughPool, ...toBox, ...upTheStep, ...throughMint, [4.5, 3.2], [7, 2.5]);
     p.run(20);
     await p.cut();
   },
