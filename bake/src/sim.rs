@@ -84,6 +84,8 @@ pub struct Frame {
     pub ends: [u8; COLS],
     /// Walls that come from the tables, by column: scale and angle
     pub strip: [Option<(u8, u8)>; COLS],
+    /// A picture shows that is made for another eye height.
+    pub hung: bool,
 }
 
 /// A line across the column, with the rows its trim touches
@@ -394,6 +396,10 @@ impl Column<'_> {
                 }
             }
         }
+        let near = f.s as f64 >= s_of_z(decor::PLAIN).round();
+        if tables && near && self.pose.eye != a.eye() && self.top_row <= self.bot_row {
+            self.frame.hung = true;
+        }
         if tables && self.roofed(&a) && self.roofed_wall(&a, &b, f) {
             return true;
         }
@@ -619,6 +625,7 @@ pub fn render(t: &Tables, map: &Map, pose: Pose, strips: Option<&Strips>) -> Fra
         lh: [0; COLS * ROWS],
         ends: [0; COLS],
         strip: [None; COLS],
+        hung: false,
     };
     let mut done = [false; COLS];
     let mut last = None;
@@ -819,7 +826,8 @@ fn cast(
         let u = if flip != hit.falling { !u } else { u };
         let (cur, new) = (cur_cell.get(), hit.into);
         let open = col.bot_y == 160 && col.top_y == 0 && strips.is_some();
-        if open && col.full(map.sector(cur)) && map.sector(new).shut() && s as usize >= S_FAR {
+        let pictures = map.sector(new).shut() && !map.sector(new).satin();
+        if open && col.full(map.sector(cur)) && pictures && s as usize >= S_FAR {
             slope.set(Some(Slope { turn: turned as u8 & 127, cur, new, oct, cell, s, u }));
         }
         let face = Face {

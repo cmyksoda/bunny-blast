@@ -1,3 +1,5 @@
+# Pictures only look right from the floor they stand on, so nothing with a picture may be in view of
+# stairs or ledges: `bake holes` counts views where that happens. Stripes look right from anywhere.
 solid # bunny
 solid C icecream
 solid S satin
@@ -8,7 +10,7 @@ open  T 96 240 tiles/strawberry sky/lavender     satin
 open  K 32 240 tiles/lavender   sky/lavender     satin
 open  W 8  240 water/mint       sky/lavender     mintsatin
 open  o 8  72  water/mint       lamps/lavender   satin
-open  P 8  104 water/mint       lamps/strawberry lilacsatin
+open  P 8  104 water/mint       lamps/lavender   satin
 open  a 32 192 tiles/butter     lamps/lavender   lilacsatin
 open  b 56 192 tiles/butter     lamps/lavender   lilacsatin
 open  c 80 192 tiles/butter     lamps/lavender   lilacsatin
@@ -16,8 +18,10 @@ open  g 32 112 tiles/lavender   lamps/butter     satin
 open  H 32 128 tiles/mint       lamps/butter     satin
 open  R 32 224 tiles/strawberry lamps/lavender   mintsatin
 open  s 56 224 tiles/butter     lamps/lavender   mintsatin
-open  D 32 32  tiles/strawberry lamps/lavender   honeybunny   112
-open  E 32 32  tiles/strawberry lamps/lavender   honeybunny   112
+open  D 32 32  tiles/strawberry lamps/lavender   buttersatin  112
+open  E 32 32  tiles/strawberry lamps/lavender   buttersatin  112
+open  F 32 32  tiles/strawberry lamps/lavender   buttersatin  112
+open  u 32 136 tiles/butter     lamps/strawberry mintsatin
 open  t 56 136 tiles/butter     lamps/strawberry satin
 open  k 80 176 tiles/mint       lamps/strawberry mintsatin
 start 3.4 9.5 0
@@ -26,7 +30,7 @@ slant 9 6 12 9 B K
 slant 17 14 18 16 R M
 slant 22 16 23 14 R M
 slant 10 22 12 20 H C
-slant 10 2 12 4 C P
+slant 10 2 12 4 S P
 # thing: imp, heart or star, then where
 thing imp 8.5 10.5
 thing imp 6.6 12.6
@@ -39,18 +43,18 @@ thing imp 19.6 12.0
 thing imp 20.4 3.6
 thing imp 19.6 18.2
 thing heart 7.5 6.6
-thing heart 11.3 17.5
+thing heart 10.6 18.6
 thing heart 21.4 3.5
 thing star 1.6 7.6
 thing star 9.6 2.5
 thing star 21.4 19.4
 map
 ########################
-#LLLLCCCCCCCCCCMMMMMMMMM
-LbbaaPPPPPPCCCCMMMMMMMMM
-LbbaaPPPPPPPCCCMMssssssM
-LbbaaPPPPPPPCCCMMssssssM
-LccLCSoSSCCCCCCMMRRRRRRM
+#LLLLSSSSSSSSCCMMMMMMMMM
+LbbaaPPPPPPSSCCMMMMMMMMM
+LbbaaPPPPPPPSCCMMssssssM
+LbbaaPPPPPPPSCCMMssssssM
+LccLSSoSSSSSCCCMMRRRRRRM
 LccLLSWWWBBSSSSMMRMRRMRM
 LTTTTWWWKBBBSSSMMRRRRRRM
 LTTTTWWKKKBBSSSMMRRRRRRM
@@ -59,13 +63,13 @@ LTTTTKKKKKKKggggDRMRRMRM
 LTTTTKKKKKKBSSSMMRRRRRRM
 LTTTTKKKKKBBSSSMMRRRRRRM
 LccLSKKKKBBSSSSMMRRRRRRM
-LccLSSKKBBSSSSSMMRRRRRRM
-LbbLSSggSSSSSSSMMMRRRRMM
-LbbLSSggSSSSSSSMMMkkkkMM
-CHHHHHHHHHHHCCCMMMkkkkMM
-CHHHHHHHHHHHCCCMMMkkkkMM
-CHHHHHHHHHHHEtttttkkkkMM
-CHHHHHHHHHHHEtttttkkkkMM
-CHHHHHHHHHHCCCCMMMMMMMMM
+LbbLSSKKBBSSSSSMMRRRRRRM
+LaaLSSggSSSSSSSMMMRRRRMM
+LaaLSSggSSSSSSSMMMkkkkMM
+CFF##SggS###CCCMMMkkkkMM
+CHHHHHHHHHHHCMMMMMkkkkMM
+CHHHHHHHHHHHEuutttkkkkMM
+CHHHHHHHHHHHEuutttkkkkMM
+CHHHHHHHHHHCCMMMMMMMMMMM
 CCCCCCCCCCCCCCCMMMMMMMMM
 CCCCCCCCCCCCCCCMMMMMMMMM

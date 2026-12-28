@@ -190,10 +190,11 @@ fn main() {
             }
             sheet(&rom, &map, out, &poses, 3, 2)
         }
-        // Views of every open cell with tiles that nothing draws
+        // Views of every open cell with tiles that nothing draws, or with pictures out of place
         "holes" => {
             let mut views = 0;
             let mut bad = 0;
+            let mut hung = 0;
             for at in 0..24 * 24i32 {
                 let (x, y) = (at % 24, at / 24);
                 for (fx, fy) in [(20, 40), (90, 90), (128, 230), (166, 171), (236, 100)] {
@@ -213,6 +214,8 @@ fn main() {
                             .filter(|i| geom::VIEW.contains(&(i % COLS)) && !f.drawn[*i])
                             .count();
                         views += 1;
+                        // On steps, everything is on its way to its place.
+                        hung += (f.hung && pose.eye == s.eye()) as usize;
                         if n > 0 {
                             bad += 1;
                             if bad < 9 {
@@ -227,7 +230,7 @@ fn main() {
                     }
                 }
             }
-            println!("{bad} of {views} views have undrawn tiles");
+            println!("{bad} of {views} views have undrawn tiles, {hung} have pictures out of place");
         }
         // Wall distances against ones found by walking along each ray in tiny steps
         "depth" => {
