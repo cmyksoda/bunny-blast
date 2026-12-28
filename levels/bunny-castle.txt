@@ -19,8 +19,8 @@ open  H 32 128 tiles/mint       lamps/butter     satin
 open  R 32 224 tiles/strawberry lamps/lavender   mintsatin
 open  s 56 224 tiles/butter     lamps/lavender   mintsatin
 open  D 32 32  tiles/strawberry lamps/lavender   buttersatin  112
-open  E 32 32  tiles/strawberry lamps/lavender   buttersatin  112
-open  F 32 32  tiles/strawberry lamps/lavender   buttersatin  112
+open  E 32 32  tiles/mint       lamps/butter     buttersatin  128
+open  F 32 32  tiles/mint       lamps/butter     buttersatin  128
 open  u 32 136 tiles/butter     lamps/strawberry mintsatin
 open  t 56 136 tiles/butter     lamps/strawberry satin
 open  k 80 176 tiles/mint       lamps/strawberry mintsatin

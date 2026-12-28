@@ -1,10 +1,10 @@
 # BUNNY BLAST
 
-BUNNY BLAST is a first-person game for the NTSC NES with an MMC5 cartridge, drawn at 20 pictures a second. Nine grumpy imps are loose in a pink café, and you love them until they smile.
+BUNNY BLAST is a first-person game for the NTSC NES with an MMC5 cartridge, drawn at 20 pictures a second. Ten grumpy imps are loose in a candy castle, and you love them until they smile. The castle has a courtyard under the sky, a moat, stairwells, a tunnel, and a ledge high above a hall of pillars.
 
 It began as an answer to [a bounty by CommodoreKulor](https://x.com/CommodoreKulor/status/2136576394117460235), who asked for a ROM for the NES and MMC5 with free movement, floors and ceilings at different heights with their own textures, distance fog, head bob, and at least 20 fps.
 
-[Play it in your browser](https://cmyksoda.github.io/bunny-blast/), or get the ROM from the [releases page](https://github.com/cmyksoda/bunny-blast/releases).
+[Play it in your browser](https://cmyksoda.github.io/bunny-blast/) ([version 1](https://cmyksoda.github.io/bunny-blast/v1/) and [version 2](https://cmyksoda.github.io/bunny-blast/v2/) are there too), or get the ROM from the [releases page](https://github.com/cmyksoda/bunny-blast/releases).
 
 ## Controls
 
@@ -15,25 +15,29 @@ It began as an answer to [a bounty by CommodoreKulor](https://x.com/CommodoreKul
 | A | Send love, which uses a star |
 | Start | Begin |
 
-Doors open when you walk up to them. You start with 50 hearts and 40 stars. Hearts are your health, and a heart on the floor gives back 15. A star on the floor gives you 20 more stars.
+Doors open when you walk up to them. You can climb steps up to 24 units tall and jump down from any height. You start with 50 hearts and 40 stars. Hearts are your health, and a heart on the floor gives back 15. A star on the floor gives you 20 more stars.
 
 ## How it draws
 
-- The level is a 24×24 grid. Every cell is solid wall or has its own floor height, ceiling height, and colors.
-- A slanted line can cut a cell in two, with solid wall or another floor and ceiling on its far side. The bend in the hallway is made of two long ones.
+- The level is a 24×24 grid. Every cell is solid wall or has its own floor height, ceiling height, and colors. The castle's floors lie at five heights from 8 to 96, and your eyes are 48 above the one you stand on.
+- A slanted line can cut a cell in two, with solid wall or another floor and ceiling on its far side. The castle has six of them.
+- A ceiling can be open sky. The clouds are a panorama that turns with you.
 - One ray is cast for each 8-pixel column, 28 in all. Distances are kept as logarithms, so projecting an edge takes one addition and one table lookup.
 - The picture is built from 8×8 tiles that `bake` draws ahead of time on a PC. The console picks the tile, its bank, and its palette for every spot of every picture.
-- Walls have bunny portraits or ice cream windows on them. The cartridge holds 872 ways a wall can cross a column, by slope and distance, each with up to 80 places along the wall. The console looks up the nearest one and copies the whole column of tiles.
-- Floors are tiled, ceilings have lamps, and the pool has a net of light on it. The haze is a dither in the tiles themselves. It starts 3.5 cells away and covers everything past 11.
+- Walls in ordinary rooms have bunny portraits or ice cream windows on them. The cartridge holds 774 ways such a wall can cross a column, by slope and distance, each with up to 80 places along the wall. The console looks up the nearest one and copies the whole column of tiles.
+- Those pictures are made for one eye height, so walls near stairs, ledges, and open sky wear candy stripes instead. Stripes look the same from any height, and one tile fills a column of any length.
+- Every column remembers its nearest and farthest ledge or arch, which is how an imp can peek over one.
+- Floors are tiled, ceilings have lamps, and the water has a net of light on it. The haze is a dither in the tiles themselves. It starts 3.5 cells away and covers everything past 11.
 - The MMC5's extended attributes give each tile its own palette and bank. A scanline interrupt switches banks at the horizon, so the top and bottom halves have 16,384 tiles each to choose from.
 - A picture takes three video frames. When a view is too busy for that, some columns copy the column beside them.
 
 ## Limits
 
-- All 8,000 ordinary test views were drawn in full and on time. With four imps right in front of you, all 4,000 were on time, but 36 had copied columns, typically 4 of the 28 and at most 10.
-- The slowest spot is the passage by the pool. With four imps there, 17 of 325 test views took four video frames instead of three.
+- All 4,328 ordinary test views were on time. In 474 of them some columns copied the one beside them, typically 5 of the 28 and at most 14.
+- With four imps right in front of you, 4,324 of the 4,328 views were on time, and the others took four video frames instead of three. Copied columns showed up in 1,167 of them, typically 7.
 - Walls farther than 6.5 cells away have no pictures, because the haze would only turn them into speckles.
-- The table of walls is made for one eye height in rooms 96 units high. Views from the step, or into rooms at another height, take longer to draw.
+- Small steps cost the most to draw, since you see their tops. A drop taller than you are costs less, because only its edge shows.
+- Sprites are hidden by whole 8×16 tiles, so an imp's feet can stick out up to half a tile past a ledge.
 - This is a ray caster over a grid, and Doom's own engine is a BSP renderer. Doom's walls can have any length and angle. Here a cell holds one slanted line at most, the lines bend only at the edges of cells, and a level can only have a few different slopes.
 - It has run in Mesen, FCEUmm, Nestopia, and TetaNES, and never on a real NES. Given the same buttons, TetaNES and Mesen drew 178 of 179 pictures exactly alike.
 - TetaNES 1.0.0 draws the sprites with the wrong tiles, because it applies `$5130` to banks that were chosen earlier. `web/tetanes-core.patch` changes that for the play page.
@@ -67,9 +71,10 @@ python3 trailer/compare.py CLIPS FONTS side-by-side.mp4 THEIR-VIDEO.mp4
 The tests need Python 3 and a Mesen 2 build at `project-data/tools/mesen/Mesen`. They were written with MesenCE. The two that film also need `ffmpeg`.
 
 - `tests/parity.py` compares 180 pictures, tile for tile, with a simulator on the PC.
-- `project-data/target/release/bake holes levels/bunny-parlor.txt` looks for tiles that nothing draws, in 39,968 views. `bake depth` checks wall distances against ones found by walking along each ray in tiny steps.
+- `project-data/target/release/bake holes levels/bunny-castle.txt` looks for tiles that nothing draws, in 43,072 views, and for pictures seen from a wrong height. `bake depth` checks wall distances against ones found by walking along each ray in tiny steps.
 - `tests/sight.py` puts an imp at 360 known spots and checks that the game sees it there.
-- `tests/walk.py` walks through every doorway, step, and door in both directions, and slides along every slanted wall.
+- `tests/ledges.py` puts an imp in 600 random spots and checks which of its tiles show past ledges, arches, and walls.
+- `tests/walk.py` walks through every doorway, step, and door in both directions, tries to climb every ledge that is too tall, and slides along every slanted wall.
 - `tests/tour.py` walks from the start to every imp and pickup and back again.
 - `tests/sweep.py` plays from every open cell in 16 directions, in four emulators at once, and counts video frames per picture. `sweep.py 8` uses 8 directions, and `sweep.py 8 crowd` puts four imps in front of you.
 - `tests/agree.py` plays the same buttons in Mesen and in the play page's emulator and compares the pictures. It needs `node`.
