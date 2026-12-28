@@ -28,6 +28,13 @@ colbelow   = $6160
 colcur     = $6180              ; the sector before it
 colceil    = $61A0              ; first row under the ceiling, 0 if there is more than one
 
+; The last slanted wall
+wslant     = $6340              ; how the view is turned to it,
+wscale     = $6341              ; its scale and place along the cell,
+wplace     = $6342
+smid       = $6343              ; and what is halfway to this one's
+umid       = $6344
+
 ; X = col
 .macro REMEMBER
     lda new
@@ -339,9 +346,10 @@ late_column:
     lda cpal,x
     eor wtint
     sta wceil
+    lda #NOLINE
+    sta blo
     lda #0
-    sta bopen
-    sta topen
+    sta tend
     sta mixed
     lda #ROW0
     sta toprow
@@ -785,10 +793,11 @@ column:
     sta exact,y
     lda #ROW0
     sta toprow
+    lda #NOLINE
+    sta blo
     lda #0
     sta topy
-    sta bopen
-    sta topen
+    sta tend
     sta colnew,y
     sta colceil,y
     ldx home
@@ -1105,9 +1114,9 @@ home_ray:
 ALONE = 1                       ; the ceiling doesn't mirror the floor
 LINED = 2                       ; its last mirrored row may show a line
 
-; Floor rows from X to botend-1 of the floor `lh` below the eye. While nothing else was drawn, a
-; ceiling as far over the eye mirrors them, so both are drawn at once, all but one row: its line may
-; round to another row than this floor's. Shows other banks, so it can't live in the drawing one.
+; Floor rows from X to botend-1 of the floor `lh` below the eye; then X is botend. While nothing else
+; was drawn, a ceiling as far over the eye mirrors them, so both are drawn at once, all but one row: its
+; line may round to another row than this floor's. Shows other banks, so it can't live in the drawing one.
 floor_rows:
     ldy cur
     lda fflat,y
@@ -1124,20 +1133,17 @@ lone_rows:                      ; without the ceiling
     lda vbank
     sta $5115
     lda botend
+    stx botend
     cmp #ROWEND
     bne @early
     lda t0
     cmp #ROW0
     bne @alone
-    lda topen
+    lda tend
     bne @alone
     ldy cur
-    lda lc,y
-    cmp lh
-    bne @alone
-    lda rpat,y
-    and #OUTSIDE
-    bne @alone
+    lda full,y
+    bpl @alone
     lda cpal,y
     eor spal
     sta cflip
@@ -1271,76 +1277,482 @@ flat_done:
     .include "draw.inc"
 .segment "CODE"
 
+; ---------------------------------------------------------------- lines across a column
+
+; What is on one side of such a line is known when the ray crosses it. It waits until the other side is,
+; too, with everything its tiles need: floor lines at `boty`, ceiling lines at `topy`.
+NOLINE = $FF                    ; in `blo`: none waits. In `tend` that is 0
+FLOOR  = 0                      ; the first set, before the baker's others
+
+; Rows X to lim-1 of a waiting line. SET and CHR: where to look up its tile set for its open side.
+; Carry must be clear.
+.macro LINE_ROWS line, place, at, above, below, set, chr
+:   lda place
+    adc rowneg-ROW0,x
+    tay
+    lda (line),y
+    stx rp+1
+    ldy col
+    sta (rp),y
+    txa
+    ldy at
+    cmp splitof,y
+    .ifblank above
+    bcc :++
+    lda below
+    .else
+    bcs :++
+    lda above
+    .endif
+:   ldy colx
+    sta (rp),y
+    inx
+    cpx lim
+    bcc :--
+    rts
+:   lda spal
+    ldy set
+    ora chr,y
+    .ifblank above
+    bcc :--
+    .else
+    bcs :--
+    .endif
+.endmacro
+
+; A = height of a floor line of KIND: sets it up to wait, with `spal` below it. X = the row after its
+; last one. UP and DOWN: how much further such lines reach when they are far away. At NEAR, `near_bot`
+; does the same for those that aren't.
+.macro BOT_LINE kind, up, down, near
+    sta boty
+    lsr
+    lsr
+    tay
+    lda (kp),y
+    tay
+    ldx edist
+    cpx #FAR_DIST
+    bcc near
+    lda gentle,y
+    tay
+    lda lowpage+kind*DISTS,x    ; one less than the page, for the carry
+    adc risepage,y
+    sta bline+1
+    .if kind
+    txa
+    adc #kind*DISTS
+    sta bset
+    .else
+    stx bset
+    .endif
+    lda spal
+    ora lowchr+kind*DISTS,x
+    sta bpal
+    lda boty
+    adc firstadd,y              ; one more than half the rise
+    tax
+    lda rowof-1-up,x
+    sta blo
+    lda boty
+    adc riseat,y
+    sta bplace
+    clc
+    lda boty
+    adc lastadd,y
+    tay
+    ldx rowof+down,y
+    inx
+.endmacro
+
+.segment "DRAW"
+
+; The same for the line at `boty` with rise Y and set X, however near. Carry must be clear.
+near_bot:
+    stx bset
+    lda spal
+    ora lowchr,x
+    sta bpal
+    lda boty
+    adc lastadd,y
+    adc reachdown,x
+    sta t0
+    lda boty
+    adc firstadd,y
+    sbc reachup,x
+    sta blo
+    lda lowpage,x               ; carry is set
+    adc risepage,y
+    sta bline+1
+    lda boty
+    adc riseat,y
+    sta bplace
+    ldy blo
+    lda rowof,y
+    sta blo
+    ldy t0
+    ldx rowof,y
+    inx
+    rts
+
+; Any floor line, of set X at height A
+bot_line:
+    sta boty
+    jsr rise_at
+    jmp near_bot
+
+; Ceiling lines, the same way: `spal` is above them, and A = the first row.
+near_top:
+    stx tset
+    lda spal
+    ora highchr,x
+    sta tpal
+    lda highpage,x
+    adc risepage,y
+    sta tline+1
+    lda topy
+    adc lastadd,y
+    adc reachdown,x
+    sta tend
+    lda topy
+    adc firstadd,y
+    sbc reachup,x
+    sta t0
+    clc
+    lda topy
+    adc riseat,y
+    sta tplace
+    ldy tend
+    ldx rowof,y
+    inx
+    stx tend
+    ldy t0
+    lda rowof,y
+    rts
+top_line:
+    sta topy
+    jsr rise_at
+    jmp near_top
+
+; Y = the rise of a line at height A. Keeps X, clears carry.
+rise_at:
+    lsr
+    lsr
+    tay
+    lda (kp),y
+    tay
+    lda edist
+    cmp #FAR_DIST
+    bcc :+
+    lda gentle,y
+    tay
+    clc
+:   rts
+
+; The waiting lines meet what is drawn next, whose palette is spal.
+resolve_bot:
+    ldx blo
+    cpx #ROWMID
+    bcc @slow
+    cpx toprow
+    bcc @slow
+    lda botend
+    sta lim
+    cpx lim
+    bcs @none
+    stx botend
+    ldy bset
+    lda lowbank,y
+    sta $5115
+    LINE_ROWS bline, bplace, boty, , bpal, bset, lowchr
+@none:
+    rts
+@slow:                          ; something hides its upper end, or it begins above the horizon
+    cpx toprow
+    bcs :+
+    ldx toprow
+:   lda botend
+    sta lim
+    cpx lim
+    bcs @none
+    stx botend
+    lda boty
+    sta ey
+    lda bplace
+    sta eplace
+    lda spal
+    sta epa
+    lda bpal
+    and #$C0
+    sta epb
+    ldy bset
+    lda bline+1
+    clc
+    sbc lowpage,y
+    jmp edge_rows
+
+resolve_top:
+    lda tend
+    cmp botend
+    bcc :+
+    lda botend
+:   sta lim
+    ldx toprow
+    cpx lim
+    bcs @none
+    sta toprow
+    cmp #ROWMID+1
+    bcs @slow
+    ldy tset
+    lda highbank,y
+    sta $5115
+    LINE_ROWS tline, tplace, topy, tpal, , tset, highchr
+@none:
+    rts
+@slow:
+    lda topy
+    sta ey
+    lda tplace
+    sta eplace
+    lda tpal
+    and #$C0
+    sta epa
+    lda spal
+    sta epb
+    ldy tset
+    lda tline+1
+    sec
+    sbc highpage,y
+
+; Rows X to lim-1 of the line at `ey`, wherever they are. Y = its set, A = the pages its rise is on past
+; the first one, and epa and epb: palettes above and below it.
+edge_rows:
+    sty eset
+    sta erise
+    ldy ey
+    lda splitof,y
+    sta split
+    lda #0
+    sta jv
+    cpx #ROWMID
+    bcs @low
+    lda lim
+    cmp #ROWMID+1
+    bcc @high
+    pha                         ; each half of the screen has its own tiles
+    lda #ROWMID
+    sta lim
+    jsr @high
+    pla
+    sta lim
+    ldx #ROWMID
+@low:
+    ldy eset
+    lda lowbank,y
+    sta $5115
+    lda lowchr,y
+    sta echr
+    lda lowpage,y
+    sec
+    bcs @draw
+@high:
+    ldy eset
+    lda highbank,y
+    sta $5115
+    lda highchr,y
+    sta echr
+    lda highpage,y
+    clc
+@draw:
+    adc erise
+    sta jv+1
+@row:
+    lda eplace
+    clc
+    adc rowneg-ROW0,x
+    tay
+    lda (jv),y
+    stx rp+1
+    ldy col
+    sta (rp),y
+    ldy colx
+    lda epb
+    cpx split
+    bcs :+
+    lda epa
+:   ora echr
+    sta (rp),y
+    inx
+    cpx lim
+    bcc @row
+    rts
+
 ; ---------------------------------------------------------------- crossings
+
+; Where some crossings go on
+at_solid:
+    cpy #CUT
+    bcs at_cut
+at_wall:
+    jmp last_wall
+at_far:
+    ldy new
+    cpy #CUT
+    bcs at_cut
+    jmp last_haze
+at_cut:
+    jmp cut_cell
+same_floor:
+    jmp floor_done
+near_floor:
+    lda expf,y
+    sec
+    bcs floor_line
+floor_near:
+    jsr near_bot
+    jmp floor_set
 
 ; The ray moves from sector `cur` into the cell or sector `new` at scale `s`. Carry set: column
 ; finished.
 event:
-    ldx cur
-    ldy new
-    cpy #CUT
-    bcc :+
-    jmp cut_cell
-:   ldy kface
+    ldy kface
     lda steplo,y
     sta kp
     lda stephi,y
     sta kp+1
     ldy s
+    .assert S_FAR = 1, error
+    beq at_far
     lda distof,y
     sta edist
-    cpy #S_FAR
-    bcs @near
-    jmp last_haze
-@near:
+    ldx cur
     ldy new
     cpy #SOLID
-    bcs @wall
+    bcs at_solid
     lda ch,y
     cmp fh,y
-    bne @open
-@wall:                          ; or a shut door
-    jmp last_wall
-@open:
+    beq at_wall                 ; a shut door
     lda fid,x
     cmp fid,y
-    beq @floor_done
+    beq same_floor
     lda lf,x
-    beq @riser
+    beq riser
     sta lh
     clc
     adc s
-    LOOKUP expf
+    tay
+    bcc near_floor
+    lda expf+256,y
+floor_line:                     ; carry is set
     sta ny
-    clc
-    adc #THIN
+    adc #THIN-1
     cmp boty
-    bcs @riser
-    lda #0                      ; a plain line
-    jsr fill_floor
-@riser:
-    jsr riser_top
-    bcs @floor_done
-    ldx new
-    lda rpal,x
+    bcs riser
+    lda fpal,x
     sta spal
     jsr resolve_bot
-    lda stepy
-    sta ny
-    lda #NOSING*DISTS
-    jsr line_below
-    jsr rows_below
+    lda ny
+    BOT_LINE FLOOR, 1, 0, floor_near
+floor_set:
+    cpx toprow
     bcs :+
-    ldx botend
-    jsr side_rows
-:   jsr leave_bot
-@floor_done:
-
+    ldx toprow
+:   cpx botend
+    bcs riser
+    jsr floor_rows
+riser:
+    ldx cur
+    ldy new
+    lda fh,x
+    cmp fh,y
+    bcc step_up
+floor_done:
     ldy new
     ldx cur
     lda cid,x
     cmp cid,y
-    beq @ceil_done
+    bne ceilings
+ceil_done:
+    sty cur
+    lda full,y
+    bmi :+
+    lda #1
+    sta mixed
+:   lda toprow
+    cmp botend
+    bcs @out
+    lda topy
+    cmp boty
+    bcs @met
+@out:
+    rts
+@met:                           ; each is what the other's waiting edge was waiting for
+    lda tend
+    beq @done
+    lda blo
+    bmi @done
+    lda tpal
+    and #$C0
+    sta spal
+    jsr resolve_bot
+    lda bpal
+    and #$C0
+    sta spal
+    jsr resolve_top
+@done:
+    sec
+    rts
+
+ceilings:
+    jmp ceiling_line
+
+step_near:
+    lda expf,y
+    sec
+    bcs step_line
+step_high:                      ; as high as the eye, or higher
+    lda fh,y
+    jsr project
+    sec
+    bcs step_line
+nosing_near:
+    txa
+    adc #NOSING*DISTS
+    tax
+    jsr near_bot
+    bne nosing_set
+
+; Does the step up to `new` show?
+step_up:
+    lda lf,y
+    beq step_high
+    adc s
+    tay
+    bcc step_near
+    lda expf+256,y
+step_line:                          ; carry is set
+    sta stepy
+    adc #THIN-1
+    cmp boty
+    bcs floor_done
+    ldy new
+    lda rpal,y
+    sta spal
+    jsr resolve_bot
+    lda stepy
+    BOT_LINE NOSING, 0, 2, nosing_near
+nosing_set:
+    cpx toprow
+    bcs :+
+    ldx toprow
+:   cpx botend
+    bcs :+
+    lda botend
+    sta rend
+    stx botend
+    jsr side_rows
+:   jmp floor_done
+
+ceiling_line:
     lda lc,x
     beq @lintel
     sta lh
@@ -1357,61 +1769,12 @@ event:
     lda #CEILING*DISTS
     jsr fill_ceil
 @lintel:
-    jsr lintel_bottom
-    bcs @ceil_done
-    jsr lintel
-@ceil_done:
-    ldx new
-    stx cur
-    lda full,x
-    bmi :+
-    lda #1
-    sta mixed
-:
-    lda toprow
-    cmp botend
-    bcs @out
-    lda topy
-    cmp boty
-    bcs @met
-@out:
-    rts
-@met:                           ; each is what the other's waiting edge was waiting for
-    lda topen
-    and bopen
-    beq @done
-    lda tpal
-    sta spal
-    jsr resolve_bot
-    lda bpal
-    sta spal
-    jsr resolve_top
-@done:
-    sec
-    rts
-
-; Is there a step up into `new` that shows? Carry clear: yes, its top edge is at `stepy`.
-riser_top:
-    ldx cur
-    ldy new
-    lda fh,x
-    cmp fh,y
-    bcs @out
-    lda fh,y
-    jsr project
-    sta stepy
-    clc
-    adc #THIN
-    cmp boty
-@out:
-    rts
-
-lintel_bottom:
+    ; Does a lintel or a door hang down there?
     ldy new
     ldx cur
     lda ch,y
     cmp ch,x
-    bcs @out
+    bcs @done
     jsr project
     cmp #160
     bcc :+
@@ -1421,9 +1784,198 @@ lintel_bottom:
     clc
     adc #THIN
     cmp stepy
-@out:
+    bcs @done
+    ldx new
+    lda rpal,x
+    sta spal
+    jsr resolve_top
+    lda edist
+    clc
+    adc #LINTEL*DISTS
+    tax
+    lda stepy
+    jsr top_line
+    cmp botend
+    bcc :+
+    lda botend
+:   sta rend
+    ldx toprow
+    cpx rend
+    bcs @done
+    sta toprow
+    jsr side_rows
+@done:
+    ldy new
+    jmp ceil_done
+
+; Ceiling of sector X from the open top down to a new line at `ny`. A = the line's set for distance 0.
+fill_ceil:
+    pha
+    lda cpal,x
+    sta spal
+    jsr resolve_top
+    pla
+    clc
+    adc edist
+    tax
+    lda ny
+    jsr top_line
+; Ceiling rows down to A-1, as far as they are open
+ceil_to:
+    cmp botend
+    bcc :+
+    lda botend
+:   sta rend
+    cmp toprow
+    beq :+
+    bcc :+
+    jsr ceil_rows
+    lda rend
+    sta toprow
+:   rts
+
+last_haze:
+    lda #DISTS-1
+    sta edist
+    ldy col
+    lda #0
+    sta zbuf,y
+    ldx cur
+    ldy lf,x
+    beq @nofloor
+    sty lh
+    lda expf,y
+    cmp boty
+    bcs @nofloor
+    sta ny
+    lda fpal,x
+    sta spal
+    jsr resolve_bot
+    lda ny
+    ldx #FLOOR*DISTS + DISTS-1
+    jsr bot_line
+    cpx toprow
+    bcs :+
+    ldx toprow
+:   cpx botend
+    bcs @nofloor
+    jsr floor_rows
+@nofloor:
+    lda #0
+    sta spal
+    jsr resolve_bot
+    ldx cur
+    lda rpat,x
+    and #OUTSIDE
+    bne @outside
+    ldy lc,x
+    beq @noceil
+    sty lh
+    lda expc,y
+    cmp topy
+    beq @noceil
+    bcc @noceil
+    sta ny
+    lda #CEILING*DISTS
+    jsr fill_ceil
+    jmp @noceil
+@outside:                       ; the sky goes down to the horizon, and no line ends it
+    lda cpal,x
+    sta spal
+    jsr resolve_top
+    lda botend
+    cmp #ROWMID
+    bcc :+
+    lda #ROWMID
+:   sta rend
+    cmp toprow
+    beq @noceil
+    bcc @noceil
+    jsr sky_rows
+    lda rend
+    sta toprow
+@noceil:
+    lda #0
+    sta spal
+    jsr resolve_top
+    lda #C_MISC
+    sta exv
+    lda botend
+    sta rend
+    ldx toprow
+    lda #0
+    jsr const_rows
+    sec
     rts
 
+; Floor up to the wall `new` and the wall's base, then the same from above. What is left between toprow
+; and botend is the wall's.
+wall_floor:
+    ldx new
+    lda rpal,x
+    sta wpal
+    ldx cur
+    lda lf,x
+    beq @met
+    sta lh
+    clc
+    adc s
+    LOOKUP expf
+    cmp boty
+    bcs @met
+    sta ny
+    lda fpal,x
+    sta spal
+    jsr resolve_bot
+    lda ny
+    BOT_LINE BASE, 2, 0, @near
+@set:
+    cpx toprow
+    bcs :+
+    ldx toprow
+:   cpx botend
+    bcs @met
+    jsr floor_rows
+@met:
+    lda wpal
+    sta spal
+    jmp resolve_bot
+@near:
+    txa
+    adc #BASE*DISTS
+    tax
+    jsr near_bot
+    bne @set
+
+wall_ceil:
+    ldx cur
+    lda lc,x
+    beq ceil_met
+    sta lh
+    clc
+    adc s
+    LOOKUP expc
+    cmp topy
+    beq ceil_met
+    bcc ceil_met
+    sta ny
+    lda cpal,x
+    sta spal
+    jsr resolve_top
+    lda edist
+    clc
+    adc #MOLDING*DISTS
+    tax
+    lda ny
+    jsr top_line
+ceil_end:
+    jsr ceil_to
+ceil_met:
+    lda wpal
+    sta spal
+    jmp resolve_top
+
+.segment "CODE"
 ; `uu` = where along the face this column is
 .macro FIND_U
     lda umode
@@ -1445,22 +1997,6 @@ lintel_bottom:
     sta uu
 :
 .endmacro
-
-; What hangs down from the ceiling into `new`, to `stepy`: a lintel or a door
-lintel:
-    ldx new
-    lda rpal,x
-    sta spal
-    jsr resolve_top
-    lda stepy
-    sta ny
-    lda #LINTEL*DISTS
-    jsr line_above
-    jsr rows_above
-    bcs :+
-    ldx rfrom
-    jsr side_rows
-:   jmp leave_top
 
 ; Rows X to rend-1 of a step's side, a lintel's, or a door's on its way up: a piece of the wall it
 ; is styled as, or one color.
@@ -1510,121 +2046,6 @@ side_rows:
     pla
     sta toprow
     rts
-
-last_haze:
-    ldy col
-    lda #0
-    sta zbuf,y
-    lda lf,x
-    beq @nofloor
-    sta lh
-    clc
-    adc s
-    LOOKUP expf
-    cmp boty
-    bcs @nofloor
-    sta ny
-    lda #0
-    jsr fill_floor
-@nofloor:
-    lda #0
-    sta spal
-    jsr resolve_bot
-    ldx cur
-    lda rpat,x
-    and #OUTSIDE
-    bne @outside
-    lda lc,x
-    beq @noceil
-    sta lh
-    clc
-    adc s
-    LOOKUP expc
-    cmp topy
-    beq @noceil
-    bcc @noceil
-    sta ny
-    lda #CEILING*DISTS
-    jsr fill_ceil
-    jmp @noceil
-@outside:                       ; the sky goes down to the horizon, and no line ends it
-    lda cpal,x
-    sta spal
-    jsr resolve_top
-    lda botend
-    cmp #ROWMID
-    bcc :+
-    lda #ROWMID
-:   sta rend
-    cmp toprow
-    beq @noceil
-    bcc @noceil
-    jsr sky_rows
-    lda rend
-    sta toprow
-@noceil:
-    lda #0
-    sta spal
-    jsr resolve_top
-    lda #C_MISC
-    sta exv
-    lda botend
-    sta rend
-    ldx toprow
-    lda #0
-    jsr const_rows
-    sec
-    rts
-
-; Y = the rise of a line at height `at`. Keeps X, clears carry.
-.macro RISE_AT at, rise
-    lda at
-    lsr
-    lsr
-    tay
-    lda (kp),y
-    tay
-    lda edist
-    cmp #FAR_DIST
-    bcc :+
-    lda gentle,y
-    tay
-    clc
-:   sty rise
-.endmacro
-
-; A = first or last row of a line at height `at` with rise Y and set X, page form. Carry must be
-; clear, and the last row leaves it clear.
-.macro FIRST_ROW at
-    lda at
-    adc firstadd,y              ; one more than half the rise, for the carry
-    sbc reachup,x
-    tay
-    lda rowof,y
-.endmacro
-.macro LAST_ROW at
-    lda at
-    adc lastadd,y
-    adc reachdown,x
-    tay
-    lda rowof,y
-.endmacro
-
-; A line across the column that waits for its far side: a set for distance 0 in A. Its rise and rows
-.macro WAITING_LINE set, rise, at, first, last
-    clc
-    adc edist
-    tax
-    stx set
-    lda ny
-    sta at
-    RISE_AT at, rise
-    LAST_ROW at
-    sta last
-    ldy rise
-    FIRST_ROW at
-    sta first
-.endmacro
 
 ; In `rpat`: hung with satin, and for open sectors
 SATIN = 2
@@ -1701,73 +2122,7 @@ partly_wall:
     sta wmode
     jsr new_strip
 partly_known:
-    ldx new
-    lda rpal,x
-    sta wpal
-    ldx cur
-    lda lf,x
-    beq @nofloor
-    sta lh
-    clc
-    adc s
-    LOOKUP expf
-    cmp boty
-    bcc @floor
-@nofloor:
-    lda bopen
-    beq :+
-    lda wpal
-    sta spal
-    jsr resolve_bot
-:   jmp @ceil
-@floor:
-    sta ny
-    lda fpal,x
-    sta spal
-    lda bopen
-    beq :+
-    jsr resolve_bot
-:   lda ny
-    sta ey
-    RISE_AT ny, erise
-    lda #BASE*DISTS
-    adc edist
-    sta eset
-    tax
-    lda ny                      ; its trim is all above the line
-    adc lastadd,y
-    sta t0
-    FIRST_ROW ny
-    sta elo
-    ldy t0
-    ldx rowof,y
-    inx
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   cpx botend
-    bcs :+
-    stx lim
-    jsr floor_rows
-    lda lim
-    sta botend
-:   ldx elo
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   lda botend
-    sta lim
-    cpx lim
-    bcs @ceil
-    stx botend
-    lda wpal
-    sta epa
-    lda spal
-    and #$C0
-    sta epb
-    jsr edge_rows
-
-@ceil:
+    jsr wall_floor
     ldx cur
     lda full,x
     cmp #ROOFED
@@ -1781,71 +2136,7 @@ partly_known:
     bcs exact_ceil
     jmp roofed_wall
 exact_ceil:
-    ldx cur
-    lda lc,x
-    beq @noceil
-    sta lh
-    clc
-    adc s
-    LOOKUP expc
-    cmp topy
-    beq @noceil
-    bcs @ceiling
-@noceil:
-    lda topen
-    beq :+
-    lda wpal
-    sta spal
-    jsr resolve_top
-:   jmp @wall
-@ceiling:
-    sta ny
-    lda cpal,x
-    sta spal
-    lda topen
-    beq :+
-    jsr resolve_top
-:   lda ny
-    sta ey
-    RISE_AT ny, erise
-    lda #MOLDING*DISTS
-    adc edist
-    sta eset
-    tax
-    lda ny                      ; all of this trim is below the line
-    adc firstadd,y
-    sta t0
-    LAST_ROW ny
-    sta ehi
-    ldy t0
-    lda rowof-1,y
-    cmp botend
-    bcc :+
-    lda botend
-:   sta rend
-    cmp toprow
-    beq :+
-    bcc :+
-    jsr ceil_rows
-    lda rend
-    sta toprow
-:   ldx ehi
-    inx
-    cpx botend
-    bcc :+
-    ldx botend
-:   stx lim
-    ldx toprow
-    cpx lim
-    bcs @wall
-    lda lim
-    sta toprow
-    lda spal
-    sta epa
-    lda wpal
-    sta epb
-    jsr edge_rows
-@wall:
+    jsr wall_ceil
     lda toprow
     cmp botend
     bcs :+
@@ -2038,10 +2329,9 @@ open_wall:
     tay
     lda gradeof,y
     sta wgrade
-    lda #$FF                    ; no line of it seen yet
-    sta wrise
-    sta wrise+1
-    sta wrise+2
+    lda #0                      ; no line of it seen yet
+    sta wseen
+    sta wseen+1
     jmp exact_wall
 
 ; What the tables need to know about a wall: `wdp`, `wstyle`, `wfloor`, `wceil`, and `wown`
@@ -2120,41 +2410,31 @@ exact_wall:
     LOOKUP expf
     cmp #160
     bcs @nofloor
-    sta ey
-    lda fpal,x
-    sta spal
-    ldx #0
-    lda wrise
-    bpl :+
-    jsr new_line
-:   lda ey
+    sta boty
+    lda wseen
+    bmi :+
+    jsr new_base
+:   lda boty
     clc
+    adc wplaces
+    sta bplace
+    clc
+    lda boty
+    adc wfirst
+    tay
+    lda rowof,y
+    sta blo
+    lda boty
     adc wlast
     tay
     ldx rowof,y
     inx
-    stx lim
     cpx #ROWEND
     bcs :+
     jsr floor_rows
-:   lda ey
-    clc
-    adc wfirst
-    tay
-    ldx rowof,y
-    stx botend
-    lda wrise
-    sta erise
-    lda #BASE*DISTS
-    clc
-    adc wdist
-    sta eset
-    lda wpal
-    sta epa
-    lda spal
-    and #$C0
-    sta epb
-    jsr edge_rows
+:   lda wpal
+    sta spal
+    jsr resolve_bot
 @nofloor:
 
     ldx cur
@@ -2165,51 +2445,28 @@ exact_wall:
     adc s
     LOOKUP expc
     beq @noceil
-    sta ey
+    sta topy
     lda cpal,x
     sta spal
-    ldx #1
-    lda wrise+1
-    bpl :+
-    jsr new_line
-:   lda ey
+    lda wseen+1
+    bmi :+
+    jsr new_molding
+:   lda topy
     clc
-    adc wfirst+1
-    tay
-    lda rowof,y
-    cmp botend
-    bcc :+
-    lda botend
-:   sta rend
-    cmp toprow
-    beq :+
-    bcc :+
-    jsr ceil_rows
-:   lda ey
+    adc wplaces+1
+    sta tplace
     clc
+    lda topy
     adc wlast+1
     tay
     ldx rowof,y
     inx
-    cpx botend
-    bcc :+
-    ldx botend
-:   stx lim
-    stx toprow
-    ldx rend
-    cpx lim
-    bcs @noceil
-    lda wrise+1
-    sta erise
-    lda #MOLDING*DISTS
-    clc
-    adc wdist
-    sta eset
-    lda spal
-    sta epa
-    lda wpal
-    sta epb
-    jsr edge_rows
+    stx tend
+    lda topy
+    adc wfirst+1
+    tay
+    lda rowof,y
+    jsr ceil_end
 @noceil:
     lda toprow
     cmp botend
@@ -2225,39 +2482,50 @@ exact_wall:
     jmp wall_parts
 :   rts
 
-; Line X of this wall is on the screen for the first time, at `ey`: its rise, and what to add to a
-; height for its first and last row
-new_line:
-    lda ey
-    lsr
-    lsr
-    tay
-    lda (kp),y
-    tay
-    lda wdist
-    cmp #FAR_DIST
-    bcc :+
-    lda gentle,y
-    tay
-:   sty wrise,x
-    lda linesets,x
-    clc
+; A line of this wall is on the screen for the first time: what stays the same all along it, and what to
+; add to a height for its first and last row
+new_base:
+    lda fpal,x
+    sta spal
+    lda boty
+    jsr rise_at
+    sty t1
+    lda #BASE*DISTS
     adc wdist
-    stx t1
     tax
+    jsr near_bot
+    lda bset
+    ldx #0
+    beq new_reach
+new_molding:
+    lda topy
+    jsr rise_at
+    sty t1
+    lda #MOLDING*DISTS
+    adc wdist
+    tax
+    jsr near_top
+    lda tset
+    ldx #1
+new_reach:
+    stx t2
+    tax
+    ldy t1
+    clc
     lda lastadd,y
-    adc reachdown,x             ; carry is clear
-    sta t0
+    adc reachdown,x
+    pha
     lda firstadd,y
     sbc reachup,x               ; the table has one more, for this carry
-    ldx t1
+    ldx t2
     sta wfirst,x
-    lda t0
+    pla
     sta wlast,x
+    lda riseat,y
+    sta wplaces,x
+    lda #$80
+    sta wseen,x
     rts
-; All sets of one of those reach equally far.
-linesets:
-    .byte BASE*DISTS, MOLDING*DISTS
 
 ; The column to the right of `col`, between two that show the same wall
 between:
@@ -2406,11 +2674,9 @@ roofed_wall:
     CODEBANK DRAW_BANK
     lda #STEPS_BANK
     sta $5114
-    lda topen
-    beq :+
-    lda thi
-    cmp rfrom
-    bcc :+
+    lda rfrom
+    cmp tend
+    bcs :+
     jmp exact_ceil              ; a line is in the way
 :   lda topy
     bne :+
@@ -2557,212 +2823,6 @@ project:
     adc s
     LOOKUP expc
     rts
-
-; ---------------------------------------------------------------- lines across a column
-
-; The rows of a line that is drawn now, X..lim-1: its set, rise, and height, and the palettes above and
-; below it. Ends the routine it is in.
-.macro EDGE_ROWS set, rise, at, above, below
-    .local low, high, draw, row, done
-    ldy at
-    lda splitof,y
-    sta split
-    ldy set
-    cpx #ROWMID
-    bcs low
-    lda lim
-    cmp #ROWMID+1
-    bcc high
-    pha                         ; each half of the screen has its own tiles
-    lda #ROWMID
-    sta lim
-    clc
-    jsr high
-    pla
-    sta lim
-    ldx #ROWMID
-    ldy set
-    sec
-low:
-    lda lowbank,y
-    sta $5115
-    lda lowchr,y
-    sta echr
-    lda lowpage,y               ; one less than the page, for the carry
-    bne draw
-high:
-    lda highbank,y
-    sta $5115
-    lda highchr,y
-    sta echr
-    lda highpage,y
-draw:
-    ldy rise
-    adc risepage,y
-    sta ep+1
-    lda at
-    adc riseat,y                ; carry is clear
-    clc
-    adc rowneg-ROW0,x
-    tay
-row:
-    stx rp+1
-    lda (ep),y
-    sty idx
-    ldy col
-    sta (rp),y
-    ldy colx
-    lda below
-    cpx split
-    bcs :+
-    lda above
-:   ora echr
-    sta (rp),y
-    inx
-    cpx lim
-    bcs done
-    lda idx
-    sbc #7                      ; carry is clear
-    tay
-    bcs row
-done:
-    rts
-.endmacro
-
-; Open rows below the line just set up: botend becomes the first, rend their end. Carry set: none.
-rows_below:
-    ldx ehi
-    inx
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   lda botend
-    sta rend
-    cpx botend
-    bcs :+
-    stx botend
-:   rts
-
-; Open rows above it: from rfrom to rend, and toprow moves past them. Carry set: none.
-rows_above:
-    lda elo
-    cmp botend
-    bcc :+
-    lda botend
-:   sta rend
-    ldx toprow
-    stx rfrom
-    cpx rend
-    bcs :+
-    sta toprow
-:   rts
-
-.segment "DRAW"
-
-; A line at `ny`, seen from above or from below. A = its set for distance 0.
-line_below:
-    WAITING_LINE bset, brise, boty, blo, ehi
-    rts
-line_above:
-    WAITING_LINE tset, trise, topy, elo, thi
-    rts
-
-; Floor of sector X from the open bottom up to a new line at `ny`. lh = its log height, A = the
-; line's set for distance 0.
-fill_floor:
-    pha
-    lda fpal,x
-    sta spal
-    jsr resolve_bot
-    pla
-    WAITING_LINE bset, brise, boty, blo, ehi
-    ldx ehi
-    inx
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   cpx botend
-    bcs leave_bot
-    stx rend
-    jsr floor_rows
-    lda rend
-    sta botend
-; The line waits for whatever turns out to be above it.
-leave_bot:
-    lda spal
-    and #$C0
-    sta bpal
-    lda #1
-    sta bopen
-    rts
-
-fill_ceil:
-    pha
-    lda cpal,x
-    sta spal
-    jsr resolve_top
-    pla
-    WAITING_LINE tset, trise, topy, elo, thi
-    lda elo
-    cmp botend
-    bcc :+
-    lda botend
-:   sta rend
-    ldx toprow
-    cpx rend
-    bcs leave_top
-    jsr ceil_rows
-    lda rend
-    sta toprow
-leave_top:
-    lda spal
-    sta tpal
-    lda #1
-    sta topen
-    rts
-
-; The waiting lines meet what is drawn next, whose palette is spal.
-resolve_bot:
-    lda bopen
-    beq no_bot
-    lda #0
-    sta bopen
-    ldx blo
-    cpx toprow
-    bcs :+
-    ldx toprow
-:   lda botend
-    sta lim
-    cpx botend
-    bcc :+
-no_bot:
-    rts
-:   stx botend
-    EDGE_ROWS bset, brise, boty, spal, bpal
-
-resolve_top:
-    lda topen
-    beq no_top
-    lda #0
-    sta topen
-    lda thi
-    cmp botend
-    bcs :+
-    adc #1
-    bcc :++
-:   lda botend
-:   sta lim
-    ldx toprow
-    cpx lim
-    bcc :+
-no_top:
-    rts
-:   sta toprow
-    EDGE_ROWS tset, trise, topy, tpal, spal
-
-; Rows X..lim-1 of the line `eset` at screen y `ey`. epa and epb: palettes above and below it.
-edge_rows:
-    EDGE_ROWS eset, erise, ey, epa, epb
 
 ; ---------------------------------------------------------------- walls
 

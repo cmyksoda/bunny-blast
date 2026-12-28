@@ -104,14 +104,13 @@ copybank:                       ; the code that copies them, for each design
 strip_if_whole:
     FIND_STRIP
     ldy blo
-    lda bopen
-    bne :+
+    bpl :+                      ; a line waits
     ldy botend
 :   tya
     cmp strip_end,x
     bcc @partly
     lda strip_top,x
-    ldy topen
+    ldy tend
     bne :+
     cmp toprow
     bcc @partly
@@ -119,8 +118,7 @@ strip_if_whole:
     jmp strip_whole
 @partly:
     jmp not_whole
-:   cmp thi
-    beq @partly
+:   cmp tend
     bcs @whole
     bcc @partly
 
@@ -256,10 +254,11 @@ not_whole:
 strip_flats:
     lda #STEPS_BANK
     sta $5114
-    lda bopen
-    ora topen
+    lda tend
     ora mixed
     bne strip_lines
+    lda blo
+    bpl strip_lines
     ldx lim
     cpx #ROWEND
     bcs :+

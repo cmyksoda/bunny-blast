@@ -68,26 +68,26 @@ boty:     .res 1
 topy:     .res 1
 botend:   .res 1
 toprow:   .res 1
-; lines waiting for their far side: whether there is one, its set, rise, palette, and last or first
-; row
-bopen:    .res 1
+; Lines waiting for their far side, one from below and one from above: the page with their tiles, what
+; to add to a row's place in it, the set they are from, the palette of their near side, and their first
+; row or the one after their last
+bline:    .res 2
+bplace:   .res 1
 bset:     .res 1
-brise:    .res 1
 bpal:     .res 1
 blo:      .res 1
-topen:    .res 1
+tline:    .res 2
+tplace:   .res 1
 tset:     .res 1
-trise:    .res 1
 tpal:     .res 1
-thi:      .res 1
+tend:     .res 1
 ; the surface or line being drawn
 spal:     .res 1
 ny:       .res 1
 stepy:    .res 1        ; far edge of a step or lintel
 eset:     .res 1
 erise:    .res 1
-elo:      .res 1        ; its first and last row
-ehi:      .res 1
+eplace:   .res 1
 ey:       .res 1
 epa:      .res 1        ; palettes above and below
 epb:      .res 1
@@ -115,11 +115,6 @@ wmode:    .res 1
 wfull:    .res 1        ; FULL: walls around here come from the tables, these ones
 wdp:      .res 2
 wturn:    .res 1        ; for a slanted one, how the view is turned to it
-wslant:   .res 1        ; the last one's
-wscale:   .res 1        ; its scale and place along the cell,
-wplace:   .res 1
-smid:     .res 1        ; and what is halfway to this one's
-umid:     .res 1
 wstyle:   .res 1
 wfloor:   .res 1        ; palettes beside it, the way the tables keep them
 wceil:    .res 1
@@ -132,7 +127,8 @@ flip:     .res 1        ; the same, and picks the mirrored tiles
 place     = t2          ; where along its cell, from the side it is kept from
 wdist:    .res 1
 wgrade:   .res 1
-wrise:    .res 2        ; its base and molding: rise, and what a height needs for rows
+wseen:    .res 2        ; its base and molding: bit 7 once these are known, and what to add to a
+wplaces:  .res 2        ; height for places and rows
 wfirst:   .res 2
 wlast:    .res 2
 fmin:     .res 1        ; how far into its cell the camera is on the ray's lesser axis
@@ -147,7 +143,6 @@ flast:    .res 1        ; rows from the horizon
 cflip:    .res 1        ; turns the floor's palette into the ceiling's
 pu:       .res 2        ; states along u and v, with the camera's place in the low byte
 pw:       .res 2
-ep:       .res 2
 rp:       .res 2
 sp_:      .res 2
 jv:       .res 2
