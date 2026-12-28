@@ -187,6 +187,12 @@ cid:      .res 64
 nowfid:   .res 48       ; `fid`, or $80 for a shut door
 lf:       .res 48       ; log height of the eye above each floor, 0 = not below the eye
 lc:       .res 48
+full:     .res 48       ; FULL or ROOFED
+lxp:      .res 24       ; scale at each gridline, by direction
+lxm:      .res 24
+lyp:      .res 24
+lym:      .res 24
+fflat:    .res 48       ; palette of a floor, and TWIN if it is water
 lines:    .res 5        ; where they are
 counting: .res 1        ; nonzero: the MMC5 went on counting lines while the screen was off
 leanlo:   .res 2        ; `wdp` of walls along the map's axes
@@ -195,12 +201,6 @@ rushed:   .res 1        ; 1: there isn't time for a ray in every odd column
 shift:    .res 1        ; lines the view is scrolled by, 0 to 4
 shown:    .res 1        ; its first line in the tile map
 bobbed:   .res 1        ; the scroll of the next picture
-full:     .res 48       ; FULL or ROOFED
-fflat:    .res 48       ; palette of a floor, and TWIN if it is water
-lxp:      .res 24       ; scale at each gridline, by direction
-lxm:      .res 24
-lyp:      .res 24
-lym:      .res 24
 floortop: .res 32       ; first row of the nearest floor by column, and its sector
 floorcur: .res 32
 ; Odd columns that wait, and from its end back, far ones that wait even longer
