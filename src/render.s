@@ -2248,6 +2248,9 @@ ceil_end:
 side_rows:
     ldy new
     lda rpat,y
+    and #STYLED | SATIN
+    cmp #STYLED | SATIN
+    beq side_satin
     and #STYLED
     bne :+
     lda #C_WALL
@@ -2269,22 +2272,36 @@ side_rows:
     sta wcol
     lda umode
     sta wmode
-    ldy new
-    lda rpat,y
-    and #SATIN
-    beq @plain
-    jsr satin_lean
-    jsr satin_rows
-    jmp @done
-@plain:
     jsr new_strip
     jsr wall
-@done:
+side_done:
     pla
     sta botend
     pla
     sta toprow
     rts
+side_satin:
+    lda toprow
+    pha
+    lda botend
+    pha
+    stx toprow
+    lda rend
+    sta botend
+    lda spal
+    sta wpal
+    FIND_U
+    lda umode
+    sta wmode
+    bmi @slanted
+    LEAN_OF_AXIS
+    ora #$30
+    sta wdp+1
+:   jsr satin_rows
+    jmp side_done
+@slanted:
+    jsr satin_slant
+    jmp :-
 
 ; In `rpat`: hung with satin, and for open sectors
 SATIN = 2
