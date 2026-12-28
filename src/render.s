@@ -1328,7 +1328,7 @@ event:
     lda stepy
     sta ny
     lda #NOSING*DISTS
-    jsr line
+    jsr line_below
     jsr rows_below
     bcs :+
     ldx botend
@@ -1455,7 +1455,7 @@ lintel:
     lda stepy
     sta ny
     lda #LINTEL*DISTS
-    jsr line
+    jsr line_above
     jsr rows_above
     bcs :+
     ldx rfrom
@@ -1576,9 +1576,9 @@ last_haze:
     sec
     rts
 
-; Y = the rise of a line at `ny`. Keeps X, clears carry.
-.macro RISE_AT
-    lda ny
+; Y = the rise of a line at height `at`. Keeps X, clears carry.
+.macro RISE_AT at, rise
+    lda at
     lsr
     lsr
     tay
@@ -1590,24 +1590,40 @@ last_haze:
     lda gentle,y
     tay
     clc
-:   sty erise
+:   sty rise
 .endmacro
 
-; A = first or last row of a line at `ny` with rise Y and set X, page form. Carry must be clear, and
-; the last row leaves it clear.
-.macro FIRST_ROW
-    lda ny
+; A = first or last row of a line at height `at` with rise Y and set X, page form. Carry must be
+; clear, and the last row leaves it clear.
+.macro FIRST_ROW at
+    lda at
     adc firstadd,y              ; one more than half the rise, for the carry
     sbc reachup,x
     tay
     lda rowof,y
 .endmacro
-.macro LAST_ROW
-    lda ny
+.macro LAST_ROW at
+    lda at
     adc lastadd,y
     adc reachdown,x
     tay
     lda rowof,y
+.endmacro
+
+; A line across the column that waits for its far side: a set for distance 0 in A. Its rise and rows
+.macro WAITING_LINE set, rise, at, first, last
+    clc
+    adc edist
+    tax
+    stx set
+    lda ny
+    sta at
+    RISE_AT at, rise
+    LAST_ROW at
+    sta last
+    ldy rise
+    FIRST_ROW at
+    sta first
 .endmacro
 
 ; In `rpat`: hung with satin, and for open sectors
@@ -1713,7 +1729,7 @@ partly_known:
     jsr resolve_bot
 :   lda ny
     sta ey
-    RISE_AT
+    RISE_AT ny, erise
     lda #BASE*DISTS
     adc edist
     sta eset
@@ -1721,7 +1737,7 @@ partly_known:
     lda ny                      ; its trim is all above the line
     adc lastadd,y
     sta t0
-    FIRST_ROW
+    FIRST_ROW ny
     sta elo
     ldy t0
     ldx rowof,y
@@ -1791,7 +1807,7 @@ exact_ceil:
     jsr resolve_top
 :   lda ny
     sta ey
-    RISE_AT
+    RISE_AT ny, erise
     lda #MOLDING*DISTS
     adc edist
     sta eset
@@ -1799,7 +1815,7 @@ exact_ceil:
     lda ny                      ; all of this trim is below the line
     adc firstadd,y
     sta t0
-    LAST_ROW
+    LAST_ROW ny
     sta ehi
     ldy t0
     lda rowof-1,y
@@ -2544,20 +2560,74 @@ project:
 
 ; ---------------------------------------------------------------- lines across a column
 
-; A line at `ny`. A = its kind * DISTS or a set for distance 0; the distance is added here. Gives
-; its set, its rise across the column, and its first and last row.
-line:
+; The rows of a line that is drawn now, X..lim-1: its set, rise, and height, and the palettes above and
+; below it. Ends the routine it is in.
+.macro EDGE_ROWS set, rise, at, above, below
+    .local low, high, draw, row, done
+    ldy at
+    lda splitof,y
+    sta split
+    ldy set
+    cpx #ROWMID
+    bcs low
+    lda lim
+    cmp #ROWMID+1
+    bcc high
+    pha                         ; each half of the screen has its own tiles
+    lda #ROWMID
+    sta lim
     clc
-    adc edist
-    tax
-    stx eset
-    RISE_AT
-    LAST_ROW
-    sta ehi
-    ldy erise
-    FIRST_ROW
-    sta elo
+    jsr high
+    pla
+    sta lim
+    ldx #ROWMID
+    ldy set
+    sec
+low:
+    lda lowbank,y
+    sta $5115
+    lda lowchr,y
+    sta echr
+    lda lowpage,y               ; one less than the page, for the carry
+    bne draw
+high:
+    lda highbank,y
+    sta $5115
+    lda highchr,y
+    sta echr
+    lda highpage,y
+draw:
+    ldy rise
+    adc risepage,y
+    sta ep+1
+    lda at
+    adc riseat,y                ; carry is clear
+    clc
+    adc rowneg-ROW0,x
+    tay
+row:
+    stx rp+1
+    lda (ep),y
+    sty idx
+    ldy col
+    sta (rp),y
+    ldy colx
+    lda below
+    cpx split
+    bcs :+
+    lda above
+:   ora echr
+    sta (rp),y
+    inx
+    cpx lim
+    bcs done
+    lda idx
+    sbc #7                      ; carry is clear
+    tay
+    bcs row
+done:
     rts
+.endmacro
 
 ; Open rows below the line just set up: botend becomes the first, rend their end. Carry set: none.
 rows_below:
@@ -2587,15 +2657,25 @@ rows_above:
     sta toprow
 :   rts
 
+.segment "DRAW"
+
+; A line at `ny`, seen from above or from below. A = its set for distance 0.
+line_below:
+    WAITING_LINE bset, brise, boty, blo, ehi
+    rts
+line_above:
+    WAITING_LINE tset, trise, topy, elo, thi
+    rts
+
 ; Floor of sector X from the open bottom up to a new line at `ny`. lh = its log height, A = the
-; line's kind.
+; line's set for distance 0.
 fill_floor:
     pha
     lda fpal,x
     sta spal
     jsr resolve_bot
     pla
-    jsr line
+    WAITING_LINE bset, brise, boty, blo, ehi
     ldx ehi
     inx
     cpx toprow
@@ -2609,17 +2689,9 @@ fill_floor:
     sta botend
 ; The line waits for whatever turns out to be above it.
 leave_bot:
-    lda eset
-    sta bset
-    lda erise
-    sta brise
-    lda elo
-    sta blo
     lda spal
     and #$C0
     sta bpal
-    lda ny
-    sta boty
     lda #1
     sta bopen
     rts
@@ -2630,7 +2702,7 @@ fill_ceil:
     sta spal
     jsr resolve_top
     pla
-    jsr line
+    WAITING_LINE tset, trise, topy, elo, thi
     lda elo
     cmp botend
     bcc :+
@@ -2643,16 +2715,8 @@ fill_ceil:
     lda rend
     sta toprow
 leave_top:
-    lda eset
-    sta tset
-    lda erise
-    sta trise
-    lda ehi
-    sta thi
     lda spal
     sta tpal
-    lda ny
-    sta topy
     lda #1
     sta topen
     rts
@@ -2660,7 +2724,7 @@ leave_top:
 ; The waiting lines meet what is drawn next, whose palette is spal.
 resolve_bot:
     lda bopen
-    beq @none
+    beq no_bot
     lda #0
     sta bopen
     ldx blo
@@ -2670,25 +2734,15 @@ resolve_bot:
 :   lda botend
     sta lim
     cpx botend
-    bcs @none
-    stx botend
-    lda bset
-    sta eset
-    lda brise
-    sta erise
-    lda boty
-    sta ey
-    lda spal
-    sta epa
-    lda bpal
-    sta epb
-    jmp edge_rows
-@none:
+    bcc :+
+no_bot:
     rts
+:   stx botend
+    EDGE_ROWS bset, brise, boty, spal, bpal
 
 resolve_top:
     lda topen
-    beq @none
+    beq no_top
     lda #0
     sta topen
     lda thi
@@ -2700,87 +2754,15 @@ resolve_top:
 :   sta lim
     ldx toprow
     cpx lim
-    bcs @none
-    sta toprow
-    lda tset
-    sta eset
-    lda trise
-    sta erise
-    lda topy
-    sta ey
-    lda tpal
-    sta epa
-    lda spal
-    sta epb
-    jmp edge_rows
-@none:
+    bcc :+
+no_top:
     rts
+:   sta toprow
+    EDGE_ROWS tset, trise, topy, tpal, spal
 
 ; Rows X..lim-1 of the line `eset` at screen y `ey`. epa and epb: palettes above and below it.
 edge_rows:
-    ldy ey
-    lda splitof,y
-    sta split
-    ldy eset
-    cpx #ROWMID
-    bcs @low
-    lda lim
-    cmp #ROWMID+1
-    bcc @high
-    pha                         ; each half of the screen has its own tiles
-    lda #ROWMID
-    sta lim
-    clc
-    jsr @high
-    pla
-    sta lim
-    ldx #ROWMID
-    ldy eset
-    sec
-@low:
-    lda lowbank,y
-    sta $5115
-    lda lowchr,y
-    sta echr
-    lda lowpage,y               ; one less than the page, for the carry
-    bne @draw
-@high:
-    lda highbank,y
-    sta $5115
-    lda highchr,y
-    sta echr
-    lda highpage,y
-@draw:
-    ldy erise
-    adc risepage,y
-    sta ep+1
-    lda ey
-    adc riseat,y                ; carry is clear
-    clc
-    adc rowneg-ROW0,x
-    tay
-@row:
-    stx rp+1
-    lda (ep),y
-    sty idx
-    ldy col
-    sta (rp),y
-    ldy colx
-    lda epb
-    cpx split
-    bcs :+
-    lda epa
-:   ora echr
-    sta (rp),y
-    inx
-    cpx lim
-    bcs @done
-    lda idx
-    sbc #7                      ; carry is clear
-    tay
-    bcs @row
-@done:
-    rts
+    EDGE_ROWS eset, erise, ey, epa, epb
 
 ; ---------------------------------------------------------------- walls
 
